@@ -139,4 +139,8 @@ pub enum ExrCompression {
     /// Like `B44`, but flat 4x4 blocks take 3 bytes instead of 14.
     B44A,
     Pxr24,
+    /// Lossy DCT in 8x8 blocks (R, G, B as Y, Cb, Cr in a gamma space; quality level 45), 32 lines per block; FLOAT channels are deflated as they are.
+    Dwaa,
+    /// Like `Dwaa` with 256 lines per block.
+    Dwab,
 }

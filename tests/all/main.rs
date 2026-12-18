@@ -39,9 +39,10 @@ mod error_kind;
 mod exif;
 mod exr_deep;
 mod exr_dwa;
+#[cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
+mod exr_dwa_encode;
 mod exr_partial;
 mod external;
-#[cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
 mod float_images;
 mod format_list;
 mod gain_map_libavif;

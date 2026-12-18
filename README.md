@@ -38,7 +38,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | AVIF | yes (animations too) | yes (8/10 bit, alpha) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
-| OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
+| OpenEXR | partial (mip-map levels unsupported) | partial (mip-map levels unsupported) | own |
 | Radiance HDR, PFM, DPX | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
 | PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
@@ -132,7 +132,7 @@ The gaps most likely to matter in an application (the full list is in `docs/TODO
 - **No encoder for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
 - **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, JPEG 2000, OpenEXR and FITS is not implemented.
 - **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, `Decode::repair` (CLI `imagia repair`) writes the recovered picture back as a valid file of the same format (a JPEG from its coefficients without recompression for the gray fill, at quality 95 otherwise; GIF, ICO, ICNS, AVIF and camera raw as PNG), but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode yet.
-- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK in encoders other than JPEG (the image is converted to RGB).
+- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels, DDS volume writing, CMYK in encoders other than JPEG (the image is converted to RGB).
 - **Resizing** (`Image::resize`) is single-threaded unless `resize_threads` is used (bands of output rows; the result may differ from one pass by rounding, up to 2 levels, more where alpha is low).
 - **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
 - **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `docs/TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.

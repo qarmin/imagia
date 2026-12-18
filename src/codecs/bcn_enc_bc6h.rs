@@ -110,7 +110,7 @@ fn refine_endpoints(pixels: &Pixels, members: &[usize], mut ends: [[f32; 3]; 2],
                 sums[1][c] += w * pixels[i][c];
             }
         }
-        let det = aa * bb - ab * ab;
+        let det = aa * bb - ab.powi(2);
         if det.abs() < 1e-6 {
             break;
         }

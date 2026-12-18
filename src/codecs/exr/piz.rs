@@ -436,7 +436,7 @@ impl BitWriter {
     }
 }
 
-fn huffman_encode(data: &[u16]) -> Vec<u8> {
+pub(super) fn huffman_encode(data: &[u16]) -> Vec<u8> {
     let mut counts = vec![0u64; 65537];
     for &v in data {
         counts[usize::from(v)] += 1;

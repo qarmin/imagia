@@ -176,6 +176,8 @@ fn main() {
         ("b44", ExrCompression::B44),
         ("b44a", ExrCompression::B44A),
         ("pxr24", ExrCompression::Pxr24),
+        ("dwaa", ExrCompression::Dwaa),
+        ("dwab", ExrCompression::Dwab),
     ];
     for channels in [3, 4] {
         let image = float_picture(203, 141, channels);

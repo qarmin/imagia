@@ -1,4 +1,4 @@
-//! `OpenEXR` (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
+//! `OpenEXR` (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA and DWAB;
 //! channels R, G, B, A or Y, A (HALF or FLOAT; other channels are skipped). Values are decoded to 16-bit as stored:
 //! clamped to 0..1 and scaled, without gamma or tone mapping. Of tiled files only the full-resolution level is read.
 //! Multi-part files read their first flat part; deep scanline files are flattened by compositing the samples of each pixel
@@ -7,6 +7,7 @@
 mod b44;
 mod deep;
 mod dwa;
+mod dwa_enc;
 mod piz;
 
 use super::DecodeOptions;
@@ -101,6 +102,18 @@ fn undo_predictor(data: &mut [u8]) {
     for i in 1..data.len() {
         data[i] = (i32::from(data[i - 1]) + i32::from(data[i]) - 128) as u8;
     }
+}
+
+fn reorder_and_predict(raw: &[u8]) -> Vec<u8> {
+    let half_len = raw.len().div_ceil(2);
+    let mut split = vec![0u8; raw.len()];
+    for (i, &b) in raw.iter().enumerate() {
+        split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
+    }
+    for i in (1..split.len()).rev() {
+        split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
+    }
+    split
 }
 
 fn interleave(data: &[u8]) -> Vec<u8> {
@@ -730,11 +743,14 @@ pub(crate) fn encode_float_tiled(
         ExrCompression::Pxr24 => 5,
         ExrCompression::B44 => 6,
         ExrCompression::B44A => 7,
+        ExrCompression::Dwaa => 8,
+        ExrCompression::Dwab => 9,
     };
     let lines_per_block = match compression {
         ExrCompression::None | ExrCompression::Zips | ExrCompression::Rle => 1,
         ExrCompression::Zip | ExrCompression::Pxr24 => 16,
-        ExrCompression::Piz | ExrCompression::B44 | ExrCompression::B44A => 32,
+        ExrCompression::Piz | ExrCompression::B44 | ExrCompression::B44A | ExrCompression::Dwaa => 32,
+        ExrCompression::Dwab => 256,
     };
     put_attribute(&mut out, "compression", "compression", &[code]);
     let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
@@ -806,20 +822,17 @@ pub(crate) fn encode_float_tiled(
                 let packed = piz::encode(&raw, &vec![if half { 1 } else { 2 }; names.len()], block_width, rows);
                 if packed.len() < raw.len() { packed } else { raw }
             }
+            ExrCompression::Dwaa | ExrCompression::Dwab => {
+                let packed = dwa_enc::encode(&raw, half, names, block_width, rows);
+                if packed.len() < raw.len() { packed } else { raw }
+            }
             ExrCompression::Pxr24 => {
                 let planes = pxr24_encode(&raw, half, names.len(), block_width, rows);
                 let packed = miniz_oxide::deflate::compress_to_vec_zlib(&planes, 6);
                 if packed.len() < raw.len() { packed } else { raw }
             }
             _ => {
-                let half_len = raw.len().div_ceil(2);
-                let mut split = vec![0u8; raw.len()];
-                for (i, &b) in raw.iter().enumerate() {
-                    split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
-                }
-                for i in (1..split.len()).rev() {
-                    split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
-                }
+                let split = reorder_and_predict(&raw);
                 let packed = if compression == ExrCompression::Rle {
                     rle_encode(&split)
                 } else {
