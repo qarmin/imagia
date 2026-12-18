@@ -369,3 +369,25 @@ fn item_extents_must_lie_inside_the_file() {
     }
     assert!(checked > 5, "{checked}");
 }
+
+#[cfg(feature = "jpeg2000")]
+#[test]
+fn jp2_header_must_agree_with_the_codestream() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg2000", "jp2") {
+        let Some(at) = bytes.windows(4).position(|w| w == b"ihdr") else {
+            continue;
+        };
+        if !strict_ok(&bytes) {
+            continue;
+        }
+        let mut wider = bytes.clone();
+        wider[at + 4 + 7] ^= 1;
+        assert!(!strict_ok(&wider), "{name}");
+        let mut more = bytes;
+        more[at + 4 + 9] ^= 1;
+        assert!(!strict_ok(&more), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 3, "{checked}");
+}

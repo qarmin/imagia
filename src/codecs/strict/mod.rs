@@ -2,6 +2,8 @@
 
 #[cfg(any(feature = "avif", feature = "heif"))]
 mod iloc;
+#[cfg(feature = "jpeg2000")]
+mod jp2;
 #[cfg(feature = "jpeg")]
 mod jpeg;
 #[cfg(feature = "png")]
@@ -79,6 +81,10 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
     #[cfg(any(feature = "avif", feature = "heif"))]
     if matches!(format, Format::Avif | Format::Heif) {
         iloc::check(codec, bytes)?;
+    }
+    #[cfg(feature = "jpeg2000")]
+    if format == Format::Jpeg2000 {
+        jp2::check(codec, bytes)?;
     }
     #[cfg(feature = "jxl")]
     if format == Format::Jxl {
