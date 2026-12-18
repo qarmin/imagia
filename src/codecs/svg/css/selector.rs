@@ -130,7 +130,7 @@ enum SubSelector<'a> {
 
 /// The selector list functions: `:not()` needs none of the compound selectors to match, `:is()` and `:where()` any of them; `:where()` adds no specificity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum MatchList {
+pub enum MatchList {
     Not,
     Is,
     Where,
@@ -436,13 +436,13 @@ fn parse_compound_list(text: &str) -> Option<Vec<SimpleSelector<'_>>> {
             '(' | '[' => depth += 1,
             ')' | ']' => depth = depth.saturating_sub(1),
             ',' if depth == 0 => {
-                list.push(parse_compound(&text[start..i])?);
+                list.push(parse_compound(text.get(start..i)?)?);
                 start = i + 1;
             }
             _ => {}
         }
     }
-    list.push(parse_compound(&text[start..])?);
+    list.push(parse_compound(text.get(start..)?)?);
     Some(list)
 }
 
