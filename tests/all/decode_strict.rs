@@ -391,3 +391,25 @@ fn jp2_header_must_agree_with_the_codestream() {
     }
     assert!(checked > 3, "{checked}");
 }
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn primary_item_must_have_a_location() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"pitm") else {
+                continue;
+            };
+            if !strict_ok(&bytes) {
+                continue;
+            }
+            let id = at + 4 + 4;
+            let mut moved = bytes;
+            moved[id] = 0x7F;
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}

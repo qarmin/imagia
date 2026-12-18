@@ -1,4 +1,4 @@
-//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it.
+//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it and the primary item (`pitm`) has a location.
 
 use super::broken;
 use crate::Result;
@@ -38,7 +38,10 @@ impl Reader<'_> {
 
 pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
     let bad = |m: &str| broken(codec, m);
-    let Some(iloc) = child(file, *b"meta", FULL_BOX_HEADER).and_then(|meta| child(meta, *b"iloc", 0)) else {
+    let Some(meta) = child(file, *b"meta", FULL_BOX_HEADER) else {
+        return Ok(());
+    };
+    let Some(iloc) = child(meta, *b"iloc", 0) else {
         return Ok(());
     };
     let truncated = || bad("item location box is truncated");
@@ -61,8 +64,9 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
     };
     let count = r.uint(if version < 2 { 2 } else { 4 }).ok_or_else(truncated)?;
     let file_len = file.len() as u64;
+    let mut ids = Vec::new();
     for _ in 0..count {
-        r.uint(if version < 2 { 2 } else { 4 }).ok_or_else(truncated)?;
+        ids.push(r.uint(if version < 2 { 2 } else { 4 }).ok_or_else(truncated)?);
         let method = if version == 0 {
             0
         } else {
@@ -86,5 +90,19 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
             }
         }
     }
+    if let Some(primary) = primary_item(meta)
+        && !ids.contains(&primary)
+    {
+        return Err(bad("primary item has no location"));
+    }
     Ok(())
+}
+
+fn primary_item(meta: &[u8]) -> Option<u64> {
+    let pitm = child(meta, *b"pitm", 0)?;
+    let mut r = Reader {
+        bytes: pitm,
+        at: FULL_BOX_HEADER,
+    };
+    r.uint(if *pitm.first()? == 0 { 2 } else { 4 })
 }
