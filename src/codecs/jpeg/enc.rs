@@ -1352,6 +1352,7 @@ fn encode_impl<const AVX2: bool>(
             arithmetic,
             restart,
             cond,
+            trellis,
         )?;
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);

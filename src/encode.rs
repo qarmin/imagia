@@ -98,7 +98,8 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
-    /// `JpegProgressive` with the quantisation of `JpegTrellis`.
+    /// `JpegProgressive` with the quantisation of `JpegTrellis` and the smallest of three scan scripts (libjpeg's
+    /// default, one without successive approximation, one with a single bit of it).
     JpegProgressiveTrellis {
         quality: u8,
         subsampling: Subsampling,

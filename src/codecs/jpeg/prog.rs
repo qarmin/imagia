@@ -246,6 +246,57 @@ fn marker(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
     out.extend_from_slice(payload);
 }
 
+/// The scan scripts tried for `n` components: libjpeg's default and, when `search` is set, one without successive
+/// approximation and one with a single bit of it; the smallest result is kept.
+fn scripts(n: usize, search: bool) -> Vec<Vec<Scan>> {
+    let all: Vec<usize> = (0..n).collect();
+    let dc = |ah, al| Scan {
+        comps: all.clone(),
+        ss: 0,
+        se: 0,
+        ah,
+        al,
+    };
+    let ac = |c: usize, ss, se, ah, al| Scan {
+        comps: vec![c],
+        ss,
+        se,
+        ah,
+        al,
+    };
+    let colour = n == 3;
+    let mut default = vec![dc(0, 1), ac(0, 1, 5, 0, 2)];
+    if colour {
+        default.extend([ac(2, 1, 63, 0, 1), ac(1, 1, 63, 0, 1)]);
+    }
+    default.extend([ac(0, 6, 63, 0, 2), ac(0, 1, 63, 2, 1), dc(1, 0)]);
+    if colour {
+        default.extend([ac(2, 1, 63, 1, 0), ac(1, 1, 63, 1, 0)]);
+    }
+    default.push(ac(0, 1, 63, 1, 0));
+
+    let mut flat = vec![dc(0, 0), ac(0, 1, 5, 0, 0)];
+    if colour {
+        flat.extend([ac(1, 1, 63, 0, 0), ac(2, 1, 63, 0, 0)]);
+    }
+    flat.push(ac(0, 6, 63, 0, 0));
+
+    let mut single = vec![dc(0, 1), ac(0, 1, 8, 0, 1)];
+    if colour {
+        single.extend([ac(1, 1, 63, 0, 1), ac(2, 1, 63, 0, 1)]);
+    }
+    single.push(ac(0, 9, 63, 0, 1));
+    single.extend([ac(0, 1, 63, 1, 0), dc(1, 0)]);
+    if colour {
+        single.extend([ac(1, 1, 63, 1, 0), ac(2, 1, 63, 1, 0)]);
+    }
+    if search {
+        vec![default, flat, single]
+    } else {
+        vec![default]
+    }
+}
+
 pub(super) fn append_scans(
     out: &mut Vec<u8>,
     stash: &[Stored],
@@ -255,6 +306,7 @@ pub(super) fn append_scans(
     arithmetic: bool,
     restart: usize,
     cond: super::arith_enc::Cond,
+    search: bool,
 ) -> Result<()> {
     let blocks: Vec<[i16; 64]> = stash.iter().map(coefficients).collect();
     let mut grids: Vec<Vec<usize>> = comps
@@ -284,69 +336,147 @@ pub(super) fn append_scans(
             }
         }
     }
-    let all: Vec<usize> = (0..comps.len()).collect();
-    let mut script = vec![Scan {
-        comps: all.clone(),
-        ss: 0,
-        se: 0,
-        ah: 0,
-        al: 1,
-    }];
-    let ac = |c: usize, ss, se, ah, al| Scan {
-        comps: vec![c],
-        ss,
-        se,
-        ah,
-        al,
-    };
-    script.push(ac(0, 1, 5, 0, 2));
-    if comps.len() == 3 {
-        script.push(ac(2, 1, 63, 0, 1));
-        script.push(ac(1, 1, 63, 0, 1));
-    }
-    script.push(ac(0, 6, 63, 0, 2));
-    script.push(ac(0, 1, 63, 2, 1));
-    script.push(Scan {
-        comps: all,
-        ss: 0,
-        se: 0,
-        ah: 1,
-        al: 0,
-    });
-    if comps.len() == 3 {
-        script.push(ac(2, 1, 63, 1, 0));
-        script.push(ac(1, 1, 63, 1, 0));
-    }
-    script.push(ac(0, 1, 63, 1, 0));
-
-    for scan in &script {
-        if arithmetic {
-            let scan_blocks: Vec<(u8, u8, [i16; 64])> = if scan.ss == 0 {
-                stash
-                    .iter()
-                    .zip(&blocks)
-                    .filter(|(b, _)| scan.comps.contains(&usize::from(b.comp)))
-                    .map(|(b, block)| (b.comp, b.table, *block))
-                    .collect()
-            } else {
-                grids[scan.comps[0]]
-                    .iter()
-                    .map(|&i| (stash[i].comp, stash[i].table, blocks[i]))
-                    .collect()
-            };
-            let mut dac = Vec::new();
-            for table in 0..2u8 {
-                let used = |f: &dyn Fn(&Scan) -> bool| f(scan) && scan.comps.iter().any(|&c| comps[c].table == table);
-                if used(&|s| s.ss == 0 && s.ah == 0) {
-                    let c = cond.0[usize::from(table)];
-                    dac.extend_from_slice(&[table, c.dc_u << 4 | c.dc_l]);
+    let run = |out: &mut Vec<u8>, script: &[Scan]| -> Result<()> {
+        for scan in script {
+            if arithmetic {
+                let scan_blocks: Vec<(u8, u8, [i16; 64])> = if scan.ss == 0 {
+                    stash
+                        .iter()
+                        .zip(&blocks)
+                        .filter(|(b, _)| scan.comps.contains(&usize::from(b.comp)))
+                        .map(|(b, block)| (b.comp, b.table, *block))
+                        .collect()
+                } else {
+                    grids[scan.comps[0]]
+                        .iter()
+                        .map(|&i| (stash[i].comp, stash[i].table, blocks[i]))
+                        .collect()
+                };
+                let mut dac = Vec::new();
+                for table in 0..2u8 {
+                    let used =
+                        |f: &dyn Fn(&Scan) -> bool| f(scan) && scan.comps.iter().any(|&c| comps[c].table == table);
+                    if used(&|s| s.ss == 0 && s.ah == 0) {
+                        let c = cond.0[usize::from(table)];
+                        dac.extend_from_slice(&[table, c.dc_u << 4 | c.dc_l]);
+                    }
+                    if used(&|s| s.se > 0) {
+                        dac.extend_from_slice(&[0x10 | table, cond.0[usize::from(table)].ac_kx]);
+                    }
                 }
-                if used(&|s| s.se > 0) {
-                    dac.extend_from_slice(&[0x10 | table, cond.0[usize::from(table)].ac_kx]);
+                if !dac.is_empty() {
+                    marker(out, 0xCC, &dac);
+                }
+                let mut sos = vec![scan.comps.len() as u8];
+                for &c in &scan.comps {
+                    let id = comps[c].table;
+                    sos.extend_from_slice(&[c as u8 + 1, selector(scan, id)]);
+                }
+                sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
+                marker(out, 0xDA, &sos);
+                let blocks_per_mcu = if scan.ss == 0 && !single {
+                    comps.iter().map(|c| c.h * c.v).sum::<usize>()
+                } else {
+                    1
+                };
+                out.extend_from_slice(&super::arith_enc::encode_progressive_scan(
+                    &scan_blocks,
+                    usize::from(scan.ss),
+                    usize::from(scan.se),
+                    scan.ah,
+                    scan.al,
+                    super::arith_enc::Restarts {
+                        interval: restart,
+                        blocks_per_mcu,
+                        cond,
+                    },
+                ));
+                continue;
+            }
+            let mut t = Tokens {
+                list: Vec::new(),
+                eobrun: 0,
+                be: Vec::new(),
+                table: 0,
+            };
+            if scan.ss == 0 {
+                let mut last = [0i32; 3];
+                let blocks_per_mcu = if single {
+                    1
+                } else {
+                    comps.iter().map(|c| c.h * c.v).sum::<usize>()
+                };
+                let mut seen = 0usize;
+                for (b, block) in stash.iter().zip(&blocks) {
+                    if !scan.comps.contains(&usize::from(b.comp)) {
+                        continue;
+                    }
+                    if restart > 0
+                        && seen > 0
+                        && seen.is_multiple_of(blocks_per_mcu)
+                        && (seen / blocks_per_mcu).is_multiple_of(restart)
+                    {
+                        t.list.push(Token::Restart);
+                        last = [0; 3];
+                    }
+                    seen += 1;
+                    let value = i32::from(block[0]) >> scan.al;
+                    if scan.ah == 0 {
+                        let diff = value - last[usize::from(b.comp)];
+                        last[usize::from(b.comp)] = value;
+                        let n = bit_length(diff.unsigned_abs());
+                        t.table = b.table;
+                        t.symbol(n);
+                        t.bits((if diff < 0 { diff - 1 } else { diff }) as u32 & ((1 << n) - 1), n);
+                    } else {
+                        t.bits((value & 1) as u32, 1);
+                    }
+                }
+            } else {
+                let ci = scan.comps[0];
+                t.table = comps[ci].table;
+                for (n, &index) in grids[ci].iter().enumerate() {
+                    if restart > 0 && n > 0 && n % restart == 0 {
+                        t.flush_eobrun();
+                        t.list.push(Token::Restart);
+                    }
+                    let zz = &blocks[index];
+                    let nz = stash[index].nonzero;
+                    if scan.ah == 0 {
+                        ac_first(&mut t, zz, nz, usize::from(scan.ss), usize::from(scan.se), scan.al);
+                    } else {
+                        ac_refine(&mut t, zz, nz, usize::from(scan.ss), usize::from(scan.se), scan.al);
+                    }
+                }
+                t.flush_eobrun();
+            }
+
+            let class = u8::from(scan.ss > 0);
+            let mut counts = [[0i64; 256]; 2];
+            for token in &t.list {
+                if let Token::Symbol { table, symbol } = token {
+                    counts[usize::from(*table)][usize::from(*symbol)] += 1;
                 }
             }
-            if !dac.is_empty() {
-                marker(out, 0xCC, &dac);
+            let mut codes = [[(0u32, 0u32); 256]; 2];
+            for (table, count) in counts.iter().enumerate() {
+                if count.iter().all(|&c| c == 0) {
+                    continue;
+                }
+                let (bits, values) = optimal_table(count)?;
+                let mut payload = vec![class << 4 | table as u8];
+                payload.extend_from_slice(&bits);
+                payload.extend_from_slice(&values);
+                marker(out, 0xC4, &payload);
+                let (mut code, mut k) = (0u32, 0usize);
+                for len in 1..=16u32 {
+                    for _ in 0..bits[len as usize - 1] {
+                        codes[table][usize::from(values[k])] = (code, len);
+                        code += 1;
+                        k += 1;
+                    }
+                    code <<= 1;
+                }
             }
             let mut sos = vec![scan.comps.len() as u8];
             for &c in &scan.comps {
@@ -355,137 +485,37 @@ pub(super) fn append_scans(
             }
             sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
             marker(out, 0xDA, &sos);
-            let blocks_per_mcu = if scan.ss == 0 && !single {
-                comps.iter().map(|c| c.h * c.v).sum::<usize>()
-            } else {
-                1
+            let mut sink = BitSink {
+                out: Vec::new(),
+                acc: 0,
+                n: 0,
             };
-            out.extend_from_slice(&super::arith_enc::encode_progressive_scan(
-                &scan_blocks,
-                usize::from(scan.ss),
-                usize::from(scan.se),
-                scan.ah,
-                scan.al,
-                super::arith_enc::Restarts {
-                    interval: restart,
-                    blocks_per_mcu,
-                    cond,
-                },
-            ));
-            continue;
-        }
-        let mut t = Tokens {
-            list: Vec::new(),
-            eobrun: 0,
-            be: Vec::new(),
-            table: 0,
-        };
-        if scan.ss == 0 {
-            let mut last = [0i32; 3];
-            let blocks_per_mcu = if single {
-                1
-            } else {
-                comps.iter().map(|c| c.h * c.v).sum::<usize>()
-            };
-            let mut seen = 0usize;
-            for (b, block) in stash.iter().zip(&blocks) {
-                if !scan.comps.contains(&usize::from(b.comp)) {
-                    continue;
-                }
-                if restart > 0
-                    && seen > 0
-                    && seen.is_multiple_of(blocks_per_mcu)
-                    && (seen / blocks_per_mcu).is_multiple_of(restart)
-                {
-                    t.list.push(Token::Restart);
-                    last = [0; 3];
-                }
-                seen += 1;
-                let value = i32::from(block[0]) >> scan.al;
-                if scan.ah == 0 {
-                    let diff = value - last[usize::from(b.comp)];
-                    last[usize::from(b.comp)] = value;
-                    let n = bit_length(diff.unsigned_abs());
-                    t.table = b.table;
-                    t.symbol(n);
-                    t.bits((if diff < 0 { diff - 1 } else { diff }) as u32 & ((1 << n) - 1), n);
-                } else {
-                    t.bits((value & 1) as u32, 1);
+            let mut restart_index = 0u8;
+            for token in &t.list {
+                match token {
+                    Token::Symbol { table, symbol } => {
+                        let (code, len) = codes[usize::from(*table)][usize::from(*symbol)];
+                        sink.put(code, len);
+                    }
+                    Token::Bits { value, len } => sink.put(*value, u32::from(*len)),
+                    Token::Restart => {
+                        sink.restart(restart_index);
+                        restart_index = (restart_index + 1) & 7;
+                    }
                 }
             }
-        } else {
-            let ci = scan.comps[0];
-            t.table = comps[ci].table;
-            for (n, &index) in grids[ci].iter().enumerate() {
-                if restart > 0 && n > 0 && n % restart == 0 {
-                    t.flush_eobrun();
-                    t.list.push(Token::Restart);
-                }
-                let zz = &blocks[index];
-                let nz = stash[index].nonzero;
-                if scan.ah == 0 {
-                    ac_first(&mut t, zz, nz, usize::from(scan.ss), usize::from(scan.se), scan.al);
-                } else {
-                    ac_refine(&mut t, zz, nz, usize::from(scan.ss), usize::from(scan.se), scan.al);
-                }
-            }
-            t.flush_eobrun();
+            out.extend_from_slice(&sink.finish());
         }
-
-        let class = u8::from(scan.ss > 0);
-        let mut counts = [[0i64; 256]; 2];
-        for token in &t.list {
-            if let Token::Symbol { table, symbol } = token {
-                counts[usize::from(*table)][usize::from(*symbol)] += 1;
-            }
+        Ok(())
+    };
+    let mut best: Option<Vec<u8>> = None;
+    for script in scripts(comps.len(), search) {
+        let mut candidate = Vec::new();
+        run(&mut candidate, &script)?;
+        if best.as_ref().is_none_or(|b| candidate.len() < b.len()) {
+            best = Some(candidate);
         }
-        let mut codes = [[(0u32, 0u32); 256]; 2];
-        for (table, count) in counts.iter().enumerate() {
-            if count.iter().all(|&c| c == 0) {
-                continue;
-            }
-            let (bits, values) = optimal_table(count)?;
-            let mut payload = vec![class << 4 | table as u8];
-            payload.extend_from_slice(&bits);
-            payload.extend_from_slice(&values);
-            marker(out, 0xC4, &payload);
-            let (mut code, mut k) = (0u32, 0usize);
-            for len in 1..=16u32 {
-                for _ in 0..bits[len as usize - 1] {
-                    codes[table][usize::from(values[k])] = (code, len);
-                    code += 1;
-                    k += 1;
-                }
-                code <<= 1;
-            }
-        }
-        let mut sos = vec![scan.comps.len() as u8];
-        for &c in &scan.comps {
-            let id = comps[c].table;
-            sos.extend_from_slice(&[c as u8 + 1, selector(scan, id)]);
-        }
-        sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
-        marker(out, 0xDA, &sos);
-        let mut sink = BitSink {
-            out: Vec::new(),
-            acc: 0,
-            n: 0,
-        };
-        let mut restart_index = 0u8;
-        for token in &t.list {
-            match token {
-                Token::Symbol { table, symbol } => {
-                    let (code, len) = codes[usize::from(*table)][usize::from(*symbol)];
-                    sink.put(code, len);
-                }
-                Token::Bits { value, len } => sink.put(*value, u32::from(*len)),
-                Token::Restart => {
-                    sink.restart(restart_index);
-                    restart_index = (restart_index + 1) & 7;
-                }
-            }
-        }
-        out.extend_from_slice(&sink.finish());
     }
+    out.extend_from_slice(&best.unwrap_or_default());
     Ok(())
 }
