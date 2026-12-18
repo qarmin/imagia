@@ -32,6 +32,7 @@ mod dds_snorm;
 mod decode_report;
 mod decode_rgba;
 mod decode_strict;
+mod decode_strict_simple;
 #[cfg(feature = "dicom-object")]
 mod dicom_display;
 mod dicom_frames;

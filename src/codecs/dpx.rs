@@ -30,6 +30,28 @@ impl Order {
     }
 }
 
+/// The file size field (unset when 0 or all ones) does not exceed the file; writers pad or round it down, so a longer file is accepted.
+pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
+    let order = match bytes.get(..4) {
+        Some(b"SDPX") => true,
+        Some(b"XPDS") => false,
+        _ => return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader)),
+    };
+    let field = bytes
+        .get(16..20)
+        .and_then(|b| <[u8; 4]>::try_from(b).ok())
+        .ok_or_else(|| Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::Truncated))?;
+    let size = if order {
+        u32::from_be_bytes(field)
+    } else {
+        u32::from_le_bytes(field)
+    };
+    if size != 0 && size != u32::MAX && size as usize > bytes.len() {
+        return Err(Error::corrupt(CODEC, "file is shorter than the size field").with_kind(crate::ErrorKind::Truncated));
+    }
+    Ok(())
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < 812 {
         return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));

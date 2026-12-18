@@ -44,6 +44,8 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Psd => psd(bytes),
         #[cfg(feature = "tga")]
         Format::Tga => super::tga::strict(bytes),
+        #[cfg(feature = "dpx")]
+        Format::Dpx => super::dpx::strict(bytes),
         #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
         Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes(format, bytes),
         _ => Ok(()),
