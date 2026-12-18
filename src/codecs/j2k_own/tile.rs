@@ -488,9 +488,9 @@ fn read_packet(
     };
     let rest = header_data
         .get(header_at..)
-        .ok_or_else(|| corrupt("packet past the end of the tile data"))?;
+        .ok_or_else(|| corrupt("packet past the end of the tile data").with_kind(crate::ErrorKind::Truncated))?;
     let mut bits = HeaderBits::new(rest);
-    let truncated = || corrupt("truncated packet header");
+    let truncated = || corrupt("truncated packet header").with_kind(crate::ErrorKind::Truncated);
     let mut contributions: Vec<(usize, usize, Vec<(usize, usize)>)> = Vec::new();
     if bits.bit().ok_or_else(truncated)? {
         for (b, band) in precinct.bands.iter_mut().enumerate() {
@@ -562,9 +562,9 @@ fn read_packet(
     for (b, index, lengths) in contributions {
         let block = &mut precinct.bands[b].blocks[index];
         for (segment, length) in lengths {
-            let chunk = data
-                .get(pos..pos + length)
-                .ok_or_else(|| corrupt("code-block data past the end of the tile"))?;
+            let chunk = data.get(pos..pos + length).ok_or_else(|| {
+                corrupt("code-block data past the end of the tile").with_kind(crate::ErrorKind::Truncated)
+            })?;
             if block.segments.len() <= segment {
                 block.segments.resize(segment + 1, Vec::new());
             }

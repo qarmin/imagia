@@ -1,10 +1,9 @@
-//! Output lookup tables: `B2A0` (or `B2A1`) of type `mft1` (lut8), `mft2` (lut16) or `mBA ` (lutBtoA), from D50 XYZ to three (RGB) or
-//! four (CMYK) device channels, evaluated with multilinear interpolation.
+//! Output lookup tables: `B2A0` (or `B2A1`) of type `mft1` (lut8), `mft2` (lut16) or `mBA ` (lutBtoA), from D50 XYZ to one (gray), three
+//! (RGB) or four (CMYK) device channels, evaluated with multilinear interpolation.
 
 use super::{
     CODEC, Curve, be32, fixed,
     lut::{Pcs, identity, interpolate, read_clut, read_curves, short, table_curve},
-    tag,
 };
 use crate::{Error, Result};
 
@@ -23,11 +22,10 @@ pub(super) struct B2a {
 }
 
 impl B2a {
-    pub(super) fn parse(icc: &[u8]) -> Result<Self> {
-        let d = match tag(icc, *b"B2A0")? {
-            Some(d) => d,
-            None => tag(icc, *b"B2A1")?.ok_or_else(|| Error::unsupported(CODEC, "profile without B2A0 or B2A1"))?,
-        };
+    pub(super) fn parse(icc: &[u8], intent: super::RenderingIntent) -> Result<Self> {
+        let d = intent
+            .table(icc, *b"B2A")?
+            .ok_or_else(|| Error::unsupported(CODEC, "profile without B2A0 or B2A1"))?;
         let pcs_is_lab = match icc.get(20..24) {
             Some(b"Lab ") => true,
             Some(b"XYZ ") => false,
@@ -41,10 +39,10 @@ impl B2a {
     }
 
     fn check_channels(inputs: usize, outputs: usize) -> Result<()> {
-        if inputs != PCS_INPUTS || !(3..=MAX_OUTPUTS).contains(&outputs) {
+        if inputs != PCS_INPUTS || !(1..=MAX_OUTPUTS).contains(&outputs) {
             return Err(Error::unsupported(
                 CODEC,
-                "output lookup table with other than three input and three or four output channels",
+                "output lookup table with other than three input and one to four output channels",
             ));
         }
         Ok(())
@@ -52,7 +50,7 @@ impl B2a {
 
     fn parse_mft(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
         if d.len() < 52 {
-            return Err(Error::corrupt(CODEC, "short lookup table"));
+            return Err(Error::corrupt(CODEC, "short lookup table").with_kind(crate::ErrorKind::Truncated));
         }
         let wide = d.starts_with(b"mft2");
         let (inputs, outputs, grid) = (usize::from(d[8]), usize::from(d[9]), usize::from(d[10]));
@@ -115,7 +113,7 @@ impl B2a {
         let byte = |at: usize| {
             d.get(at)
                 .map(|&v| usize::from(v))
-                .ok_or_else(|| Error::corrupt(CODEC, "short lutBtoA"))
+                .ok_or_else(|| Error::corrupt(CODEC, "short lutBtoA").with_kind(crate::ErrorKind::Truncated))
         };
         let (inputs, outputs) = (byte(8)?, byte(9)?);
         Self::check_channels(inputs, outputs)?;
@@ -140,7 +138,7 @@ impl B2a {
         } else {
             return Err(Error::unsupported(
                 CODEC,
-                "lutBtoA without CLUT for four output channels",
+                "lutBtoA without CLUT for one or four output channels",
             ));
         };
         Ok(Self {

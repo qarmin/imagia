@@ -1,0 +1,197 @@
+//! Lossy JPEG XL encoder: quality against the source and agreement with `djxl` (skipped without the tool).
+#![cfg(feature = "jxl")]
+#![allow(clippy::unwrap_used, clippy::print_stderr)]
+
+use std::process::Command;
+
+use imagia::{ColorType, Decode, Encode, Image};
+
+fn picture(w: usize, h: usize) -> Image {
+    let mut data = Vec::with_capacity(w * h * 3);
+    let mut seed = 12345u32;
+    for y in 0..h {
+        for x in 0..w {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = ((seed >> 24) as f32 - 128.0) * if (x / 40 + y / 40) % 2 == 0 { 0.02 } else { 0.4 };
+            let edge = if x > w / 2 { 60.0 } else { 0.0 };
+            for c in 0..3 {
+                let base = 90.0 + 70.0 * ((x as f32 * 0.05 + c as f32).sin() * (y as f32 * 0.04).cos()) + edge;
+                data.push((base + noise).clamp(0.0, 255.0) as u8);
+            }
+        }
+    }
+    Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap()
+}
+
+fn smooth_picture(w: usize, h: usize) -> Image {
+    let mut data = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+            data.push((40.0 + 150.0 * fx) as u8);
+            data.push((200.0 - 120.0 * fy + 30.0 * (fx * 6.0).sin()) as u8);
+            data.push((90.0 + 60.0 * fx * fy) as u8);
+        }
+    }
+    Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap()
+}
+
+fn psnr(a: &Image, b: &Image) -> f64 {
+    let (a, b) = (a.samples_u16(), b.samples_u16());
+    assert_eq!(a.len(), b.len());
+    let mse = a
+        .iter()
+        .zip(&b)
+        .map(|(&p, &q)| (f64::from(p) - f64::from(q)).powi(2))
+        .sum::<f64>()
+        / a.len() as f64;
+    10.0 * (255.0f64 * 255.0 / mse.max(1e-9)).log10()
+}
+
+#[test]
+fn quality_orders_the_error_and_the_size() {
+    for (w, h) in [(203usize, 141usize), (64, 64), (9, 7)] {
+        let image = picture(w, h);
+        let mut previous = (0.0f64, 0usize);
+        for quality in [30u8, 60, 90] {
+            let bytes = image.encode(Encode::JxlLossy { quality }).unwrap();
+            let decoded = Decode::new(&bytes).run().unwrap();
+            let p = psnr(&image, &decoded);
+            assert!(p >= previous.0 - 0.5, "{w}x{h} q{quality}: {p} after {}", previous.0);
+            assert!(bytes.len() * 10 >= previous.1 * 9, "{w}x{h} q{quality}: size shrank");
+            if w > 100 {
+                assert!(
+                    p > [27.0, 31.0, 36.0][usize::from(quality / 30 - 1)],
+                    "{w}x{h} q{quality}: {p}"
+                );
+            }
+            previous = (p, bytes.len());
+        }
+    }
+}
+
+#[test]
+fn djxl_agrees_with_our_decoder() {
+    if Command::new("djxl").arg("--version").output().is_err() {
+        eprintln!("djxl is missing, skipped");
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/jxl_lossy");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (w, h, smooth) in [
+        (203usize, 141usize, false),
+        (300, 20, false),
+        (17, 300, false),
+        (300, 270, true),
+        (131, 77, true),
+    ] {
+        let image = if smooth { smooth_picture(w, h) } else { picture(w, h) };
+        let bytes = image.encode(Encode::JxlLossy { quality: 75 }).unwrap();
+        let (jxl, png) = (dir.join(format!("{w}x{h}.jxl")), dir.join(format!("{w}x{h}.png")));
+        std::fs::write(&jxl, &bytes).unwrap();
+        let status = Command::new("djxl")
+            .arg(&jxl)
+            .arg(&png)
+            .arg("--quiet")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{w}x{h}: djxl failed");
+        let theirs = Decode::new(&std::fs::read(&png).unwrap()).run().unwrap();
+        let ours = Decode::new(&bytes).run().unwrap();
+        let p = psnr(&ours, &theirs);
+        assert!(p > 45.0, "{w}x{h}: PSNR between the decoders {p}");
+        if smooth {
+            assert!(
+                psnr(&image, &ours) > 33.0,
+                "{w}x{h}: smooth picture far from the source"
+            );
+        }
+    }
+}
+
+fn with_alpha(w: usize, h: usize, color: ColorType, bits16: bool) -> Image {
+    let rgb = picture(w, h);
+    let channels = color.channels();
+    let colour_channels = channels - 1;
+    let mut samples = Vec::with_capacity(w * h * channels);
+    for (i, p) in rgb.as_u8().unwrap().chunks(3).enumerate() {
+        for c in 0..colour_channels {
+            samples.push(u16::from(p[c.min(2)]) * if bits16 { 257 } else { 1 });
+        }
+        let (x, y) = (i % w, i / w);
+        let alpha = if (x / 17 + y / 23) % 3 == 0 {
+            255
+        } else {
+            (x * 3 + y * 5) % 256
+        };
+        samples.push(alpha as u16 * if bits16 { 257 } else { 1 });
+    }
+    if bits16 {
+        Image::from_u16(w as u32, h as u32, 16, color, samples).unwrap()
+    } else {
+        Image::from_u8(w as u32, h as u32, color, samples.iter().map(|&v| v as u8).collect()).unwrap()
+    }
+}
+
+#[test]
+fn alpha_is_stored_exactly() {
+    for (w, h) in [(40usize, 30usize), (300, 270), (257, 9)] {
+        for color in [ColorType::Rgba, ColorType::GrayAlpha] {
+            for bits16 in [false, true] {
+                let image = with_alpha(w, h, color, bits16);
+                let bytes = image.encode(Encode::JxlLossy { quality: 80 }).unwrap();
+                let decoded = Decode::new(&bytes).run().unwrap();
+                assert_eq!(decoded.color(), color, "{w}x{h} {color:?} {bits16}");
+                let (a, b) = (image.samples_u16(), decoded.samples_u16());
+                let channels = color.channels();
+                for (i, (p, q)) in a.iter().zip(&b).enumerate() {
+                    if i % channels == channels - 1 {
+                        assert_eq!(p, q, "{w}x{h} {color:?} {bits16}: alpha of sample {}", i / channels);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn djxl_reads_the_alpha_channel() {
+    if Command::new("djxl").arg("--version").output().is_err() {
+        eprintln!("djxl is missing, skipped");
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/jxl_lossy");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (w, h) in [(40usize, 30usize), (300, 270)] {
+        let image = with_alpha(w, h, ColorType::Rgba, false);
+        let bytes = image.encode(Encode::JxlLossy { quality: 80 }).unwrap();
+        let (jxl, png) = (dir.join(format!("a{w}x{h}.jxl")), dir.join(format!("a{w}x{h}.png")));
+        std::fs::write(&jxl, &bytes).unwrap();
+        let status = Command::new("djxl")
+            .arg(&jxl)
+            .arg(&png)
+            .arg("--quiet")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{w}x{h}: djxl failed");
+        let theirs = Decode::new(&std::fs::read(&png).unwrap()).run().unwrap();
+        assert_eq!(theirs.color(), ColorType::Rgba);
+        let (a, b) = (image.samples_u16(), theirs.samples_u16());
+        assert!(
+            a.chunks(4).zip(b.chunks(4)).all(|(p, q)| p[3] == q[3]),
+            "{w}x{h}: alpha differs"
+        );
+    }
+}
+
+#[test]
+fn lossless_wp_roundtrips_single_and_multi_group() {
+    for (w, h) in [(37, 21), (300, 270)] {
+        let image = picture(w, h);
+        let bytes = image.encode(Encode::JxlLosslessWp).unwrap();
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!(back.as_u8(), image.as_u8(), "{w}x{h}");
+        let plain = image.encode(Encode::Jxl).unwrap();
+        assert!(bytes.len() < plain.len(), "{w}x{h}: {} vs {}", bytes.len(), plain.len());
+    }
+}

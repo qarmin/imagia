@@ -44,8 +44,12 @@ fn boxes(data: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
         if length == 1 {
             let large = data
                 .get(pos + 8..pos + 16)
-                .ok_or_else(|| corrupt("truncated box header"))?;
-            length = u64::from_be_bytes(large.try_into().map_err(|_| corrupt("box header"))?) as usize;
+                .ok_or_else(|| corrupt("truncated box header").with_kind(crate::ErrorKind::Truncated))?;
+            length = u64::from_be_bytes(
+                large
+                    .try_into()
+                    .map_err(|_| corrupt("box header").with_kind(crate::ErrorKind::BadHeader))?,
+            ) as usize;
             header = 16;
         } else if length == 0 {
             length = data.len() - pos;
@@ -66,11 +70,21 @@ fn be(bytes: &[u8]) -> u32 {
 
 fn parse_palette(body: &[u8]) -> Result<Palette> {
     let entries = usize::from(u16::from_be_bytes([
-        *body.first().ok_or_else(|| corrupt("short pclr"))?,
-        *body.get(1).ok_or_else(|| corrupt("short pclr"))?,
+        *body
+            .first()
+            .ok_or_else(|| corrupt("short pclr").with_kind(crate::ErrorKind::Truncated))?,
+        *body
+            .get(1)
+            .ok_or_else(|| corrupt("short pclr").with_kind(crate::ErrorKind::Truncated))?,
     ]));
-    let count = usize::from(*body.get(2).ok_or_else(|| corrupt("short pclr"))?);
-    let depths = body.get(3..3 + count).ok_or_else(|| corrupt("short pclr"))?;
+    let count = usize::from(
+        *body
+            .get(2)
+            .ok_or_else(|| corrupt("short pclr").with_kind(crate::ErrorKind::Truncated))?,
+    );
+    let depths = body
+        .get(3..3 + count)
+        .ok_or_else(|| corrupt("short pclr").with_kind(crate::ErrorKind::Truncated))?;
     let columns: Vec<(u32, bool)> = depths
         .iter()
         .map(|&b| (u32::from(b & 0x7F) + 1, b & 0x80 != 0))
@@ -83,7 +97,10 @@ fn parse_palette(body: &[u8]) -> Result<Palette> {
     for _ in 0..entries {
         for &(depth, signed) in &columns {
             let size = depth.div_ceil(8) as usize;
-            let raw = be(body.get(at..at + size).ok_or_else(|| corrupt("short pclr"))?) as i32;
+            let raw = be(body
+                .get(at..at + size)
+                .ok_or_else(|| corrupt("short pclr").with_kind(crate::ErrorKind::Truncated))?)
+                as i32;
             at += size;
             values.push(if signed && raw >> (depth - 1) & 1 == 1 {
                 raw - (1 << depth)
@@ -125,10 +142,16 @@ fn parse_map(body: &[u8]) -> Result<Vec<ComponentMap>> {
 
 fn parse_definitions(body: &[u8]) -> Result<Vec<ChannelDefinition>> {
     let count = usize::from(u16::from_be_bytes([
-        *body.first().ok_or_else(|| corrupt("short cdef"))?,
-        *body.get(1).ok_or_else(|| corrupt("short cdef"))?,
+        *body
+            .first()
+            .ok_or_else(|| corrupt("short cdef").with_kind(crate::ErrorKind::Truncated))?,
+        *body
+            .get(1)
+            .ok_or_else(|| corrupt("short cdef").with_kind(crate::ErrorKind::Truncated))?,
     ]));
-    let rest = body.get(2..2 + count * 6).ok_or_else(|| corrupt("short cdef"))?;
+    let rest = body
+        .get(2..2 + count * 6)
+        .ok_or_else(|| corrupt("short cdef").with_kind(crate::ErrorKind::Truncated))?;
     Ok(rest
         .as_chunks::<6>()
         .0

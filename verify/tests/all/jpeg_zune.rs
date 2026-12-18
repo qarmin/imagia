@@ -27,6 +27,7 @@ fn zune(jpeg: &[u8], scale: Scale, gray: bool) -> Vec<u8> {
         Scale::Half => Some(JpegScale::Half),
         Scale::Quarter => Some(JpegScale::Quarter),
         Scale::Eighth => Some(JpegScale::Eighth),
+        other => panic!("zune-jpeg has no {other:?} scale"),
     };
     let options = DecoderOptions::default()
         .jpeg_set_out_colorspace(if gray { ColorSpace::Luma } else { ColorSpace::RGB })

@@ -31,6 +31,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if info.bit_depth.is_some_and(|d| d > 8)
         && let Ok(wide) = decoder.decode_primary_16()
     {
+        crate::codecs::strict::declared_size(options, CODEC, (info.width, info.height), (wide.width, wide.height))?;
         return crate::codecs::heif::rgba16_to_image(
             wide.width,
             wide.height,
@@ -40,6 +41,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         );
     }
     let rgba = decoder.decode_primary().map_err(|e| Error::corrupt(CODEC, e))?;
+    crate::codecs::strict::declared_size(options, CODEC, (info.width, info.height), (rgba.width, rgba.height))?;
     from_rgba(rgba.width, rgba.height, rgba.data, info.has_alpha, info.monochrome)
 }
 

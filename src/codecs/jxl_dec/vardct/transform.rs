@@ -82,6 +82,11 @@ impl TransformType {
         }
     }
 
+    /// The value of the transform in the `DctSelect` image.
+    pub(crate) fn type_id(self) -> i32 {
+        ALL.iter().position(|&k| k == self).unwrap_or(0) as i32
+    }
+
     /// Index into the 17 dequantisation matrix sets (shared by a transform and its transpose).
     pub(crate) fn dequant_index(self) -> usize {
         use TransformType::{
@@ -471,6 +476,21 @@ fn write_llf(kind: TransformType, lf: &dyn Fn(usize, usize) -> f32, buf: &mut [f
             buf[y * stride + x] /= SCALE_F[y << (5 - logbh)] * SCALE_F[x << (5 - logbw)];
         }
     }
+}
+
+/// Inverse of `write_llf` for an encoder: turns the low frequency coefficients in the top-left `bw` by `bh` corner of `buf` into the LF samples of the block's 8x8 cells, in place.
+pub(crate) fn lf_from_llf(kind: TransformType, buf: &mut [f32], stride: usize) {
+    if kind.has_single_dc() {
+        return;
+    }
+    let (bw, bh) = kind.size_in_blocks();
+    let (logbw, logbh) = (bw.trailing_zeros() as usize, bh.trailing_zeros() as usize);
+    for y in 0..bh {
+        for x in 0..bw {
+            buf[y * stride + x] *= SCALE_F[y << (5 - logbh)] * SCALE_F[x << (5 - logbw)];
+        }
+    }
+    idct_2d(buf, stride, bw, bh);
 }
 
 /// Turns the coefficients of one varblock into samples. `buf` is the `8 * bw` by `8 * bh` block with stride `stride`, the HF coefficients already in place; `lf(x, y)` gives the LF samples of the block's 8x8 cells.

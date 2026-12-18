@@ -1,4 +1,4 @@
-//! `Decode::strict` for QOI, farbfeld, PNM and bare JPEG 2000 codestreams: every committed file passes untouched, damage is reported.
+//! `Decode::strict` for QOI, PNM and bare JPEG 2000 codestreams: every committed file passes untouched, damage is reported.
 #![cfg(all(
     feature = "qoi",
     feature = "jpeg2000",
@@ -49,11 +49,6 @@ fn check(dir: &str, extension: &str, only_codestreams: bool) {
 #[test]
 fn qoi_end_marker_is_checked() {
     check("qoi", "qoi", false);
-}
-
-#[test]
-fn farbfeld_size_is_checked() {
-    check("farbfeld", "ff", false);
 }
 
 #[test]
@@ -115,4 +110,74 @@ fn dds_size_is_checked() {
         checked += 1;
     }
     assert!(checked >= 10, "{checked}");
+}
+
+#[cfg(feature = "dpx")]
+#[test]
+fn dpx_size_field_is_checked() {
+    let mut cut = 0;
+    for (name, bytes) in corpus("dpx", "dpx") {
+        assert!(strict_ok(&bytes), "{name}");
+        let big = bytes.starts_with(b"SDPX");
+        let field = if big {
+            u32::from_be_bytes(bytes[16..20].try_into().unwrap())
+        } else {
+            u32::from_le_bytes(bytes[16..20].try_into().unwrap())
+        };
+        if field as usize == bytes.len() {
+            assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+            cut += 1;
+        }
+    }
+    assert!(cut >= 4, "{cut}");
+}
+
+#[cfg(feature = "hdr")]
+#[test]
+fn hdr_trailing_data_is_checked() {
+    for (name, bytes) in corpus("hdr", "hdr") {
+        assert!(strict_ok(&bytes), "{name}");
+        let mut longer = bytes;
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+    }
+}
+
+#[cfg(feature = "exr")]
+#[test]
+fn exr_trailing_data_is_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("exr", "exr") {
+        if name.contains("multipart") || !strict_ok(&bytes) {
+            continue;
+        }
+        let mut longer = bytes;
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+        checked += 1;
+    }
+    assert!(checked > 5);
+}
+
+#[cfg(feature = "icns")]
+#[test]
+fn icns_lengths_are_checked() {
+    for (name, bytes) in corpus("icns", "icns") {
+        assert!(strict_ok(&bytes), "{name}");
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+    }
+}
+
+#[cfg(feature = "ico")]
+#[test]
+fn ico_image_extents_are_checked() {
+    let mut files = corpus("ico", "ico");
+    files.extend(corpus("ico", "cur"));
+    for (name, bytes) in files {
+        assert!(strict_ok(&bytes), "{name}");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+    }
 }

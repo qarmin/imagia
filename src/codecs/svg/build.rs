@@ -12,7 +12,7 @@ use super::{
     },
     css::StyleSheet,
     props::{self, Props},
-    raster::{BlendMode, Color, Path, Transform},
+    raster::{BlendMode, Color, MaskType, Path, Transform},
     refs::Slot,
     shapes::{self, Shape},
     style::{self, ContextPaint, PaintItem, PaintSpec, Style},
@@ -118,7 +118,7 @@ pub(super) struct Builder<'a> {
     pub sheet: StyleSheet<'a>,
     pub gradients: HashMap<&'a str, Option<Paint>>,
     pub clips: HashMap<&'a str, Option<Rc<ClipPath>>>,
-    pub masks: HashMap<&'a str, Option<Rc<Mask>>>,
+    pub masks: HashMap<(&'a str, Option<MaskType>), Option<Rc<Mask>>>,
     pub patterns: HashMap<&'a str, Option<Rc<tree::Pattern>>>,
     pub cuts: Option<std::collections::HashSet<super::refs::PaintSlot>>,
     pub resolving: Vec<&'a str>,
@@ -302,13 +302,13 @@ impl<'a> Builder<'a> {
             Some(vb) => viewbox::transform(vb, aspect_ratio(root), width, height),
             None => Transform::identity(),
         });
+        let units = Units {
+            viewport: Viewport { width, height },
+            font_size: scope.style.font_size,
+            dpi: scope.style.dpi,
+        };
         if props.get("transform").and_then(transform).is_some_and(is_drawable) {
             let origin = props.get("transform-origin").unwrap_or(ROOT_TRANSFORM_ORIGIN);
-            let units = Units {
-                viewport: Viewport { width, height },
-                font_size: scope.style.font_size,
-                dpi: scope.style.dpi,
-            };
             group.transform = transform_at_origin(props.get("transform"), Some(origin), units);
         }
         if props.get("display") != Some("none") && conditions_pass(root) {
@@ -331,6 +331,17 @@ impl<'a> Builder<'a> {
             self.children(root, &scope, &mut inner.children)?;
             self.effects(root, &mut group, &props, &scope)?;
             group.children.push(tree::Node::Group(inner));
+            if let Some(ts) = transform_box::transform_in_box(
+                &group,
+                TransformBox::parse(props.get("transform-box")),
+                props.get("transform"),
+                props.get("transform-origin"),
+                units,
+            )
+            .filter(|ts| is_drawable(*ts))
+            {
+                group.transform = ts;
+            }
             if props.get("filter").is_some() {
                 let bbox = super::render::object_bbox(&group.children);
                 match self.filters(&props, &scope, bbox) {
@@ -501,7 +512,7 @@ impl<'a> Builder<'a> {
         if let Some(id) = props.get("mask").and_then(func_iri)
             && !self.cycle_cuts().contains(&(node.id(), Slot::Mask))
         {
-            group.mask = self.mask(id, scope)?;
+            group.mask = self.mask(id, scope, super::refs::mask_mode(props.get("mask-mode")))?;
         }
         group.blend = props.get("mix-blend-mode").map_or(BlendMode::Normal, style::blend_mode);
         group.isolate = props.get("isolation") == Some("isolate");

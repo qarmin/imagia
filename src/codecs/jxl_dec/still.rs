@@ -46,7 +46,9 @@ impl FrameStream {
         let stream = container::codestream(bytes)?;
         let body = stream
             .strip_prefix(&[0xFF, 0x0A])
-            .ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature"))?
+            .ok_or_else(|| {
+                Error::corrupt(CODEC, "missing codestream signature").with_kind(crate::ErrorKind::BadHeader)
+            })?
             .to_vec();
         let mut reader = BitReader::new(&body);
         let Preamble { header, icc } = read_preamble(&mut reader)?;
@@ -184,7 +186,10 @@ fn render_frame(
     lf_frames: &[Option<[SamplePlane; 3]>; 4],
 ) -> Result<Rendered> {
     let probe = FrameHeader::parse(
-        &mut BitReader::new(body.get(at..).ok_or_else(|| Error::corrupt(CODEC, "truncated frame"))?),
+        &mut BitReader::new(
+            body.get(at..)
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated frame").with_kind(crate::ErrorKind::Truncated))?,
+        ),
         image,
     )?;
     if image.metadata.xyb_encoded || probe.encoding == Encoding::VarDct {

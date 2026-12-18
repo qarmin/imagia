@@ -153,9 +153,9 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                 .checked_add(len)
                 .map(|end| if options.partial { end.min(tiff.data.len()) } else { end })
                 .and_then(|end| tiff.data.get(offset..end))
-                .ok_or_else(|| corrupt("strip outside the file"))?;
+                .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
             if width * height > len.saturating_mul(8) {
-                return Err(corrupt("PEF stream too short for its size"));
+                return Err(corrupt("PEF stream too short for its size").with_kind(crate::ErrorKind::Truncated));
             }
             decompress(data, width, height, &lookup, options.partial)?
         }
@@ -172,7 +172,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let data = tiff
                 .data
                 .get(offset..offset.saturating_add(width * height * 3 / 2))
-                .ok_or_else(|| corrupt("PEF strip outside the file"))?;
+                .ok_or_else(|| corrupt("PEF strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
             let mut out = Vec::with_capacity(width * height);
             super::samples::unpack(data, 12, false, width * height, &mut out)?;
             out

@@ -136,9 +136,12 @@ fn parts(header: &[u8]) -> Result<Vec<(Part, usize)>> {
         let size = usize::from(u16::from_be_bytes([hi, lo]));
         let h = header
             .get(at..at + 4 + size)
-            .ok_or_else(|| corrupt("CR3 sample header"))?;
-        let len = be32(h, 4).ok_or_else(|| corrupt("CR3 sample header"))? as usize;
-        let field = |f: Option<usize>| f.ok_or_else(|| corrupt("CR3 sample header field"));
+            .ok_or_else(|| corrupt("CR3 sample header").with_kind(crate::ErrorKind::BadHeader))?;
+        let len =
+            be32(h, 4).ok_or_else(|| corrupt("CR3 sample header").with_kind(crate::ErrorKind::BadHeader))? as usize;
+        let field = |f: Option<usize>| {
+            f.ok_or_else(|| corrupt("CR3 sample header field").with_kind(crate::ErrorKind::BadHeader))
+        };
         let part = match kind {
             0x01 => Part::Tile { qp_len: 0, qp_pad: 0 },
             0x11 => Part::Tile {
@@ -239,10 +242,10 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     let end = if options.partial { end.min(bytes.len()) } else { end };
     let sample = bytes
         .get(offset..end)
-        .ok_or_else(|| corrupt("CR3 sensor data outside the file"))?;
+        .ok_or_else(|| corrupt("CR3 sensor data outside the file").with_kind(crate::ErrorKind::Truncated))?;
     let head = sample
         .get(..header.header_len)
-        .ok_or_else(|| corrupt("CR3 sample header"))?;
+        .ok_or_else(|| corrupt("CR3 sample header").with_kind(crate::ErrorKind::BadHeader))?;
     let (tiles_x, tiles_y) = (width.div_ceil(tw), height.div_ceil(th));
     let levels = usize::from(header.levels);
     if levels > 0 && tiles_y > 1 {
@@ -383,7 +386,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         }
     });
     if damaged && !options.partial {
-        return Err(corrupt("CR3 sensor data ends early"));
+        return Err(corrupt("CR3 sensor data ends early").with_kind(crate::ErrorKind::Truncated));
     }
     let identity = canon_box(moov, *b"CMT1").and_then(|cmt1| {
         let tiff = Tiff::parse(cmt1).ok()?;

@@ -172,7 +172,7 @@ struct Walk {
 
 fn walk(bytes: &[u8], ignore_checksums: bool) -> Result<Walk> {
     if !bytes.starts_with(SIGNATURE) {
-        return Err(corrupt("bad signature"));
+        return Err(corrupt("bad signature").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut walk = Walk {
         header: Vec::new(),

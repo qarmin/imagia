@@ -30,7 +30,7 @@ fn next_known_chunk(bytes: &[u8], from: usize) -> Option<usize> {
 /// With `partial`, a chunk header that is no `FourCC` or a size that runs past the file is resynchronised at the next known chunk.
 fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
     if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
-        return Err(corrupt("not a RIFF/WEBP file"));
+        return Err(corrupt("not a RIFF/WEBP file").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut chunks = Vec::new();
     let mut at = 12;
@@ -105,7 +105,7 @@ fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOption
     let plane = match info & 3 {
         0 => data
             .get(..width * height)
-            .ok_or_else(|| corrupt("ALPH chunk too short"))?
+            .ok_or_else(|| corrupt("ALPH chunk too short").with_kind(crate::ErrorKind::Truncated))?
             .to_vec(),
         1 => super::vp8l::decode_alpha_plane(data, width, height, &options.limits)?,
         _ => return Err(corrupt("unknown ALPH compression")),
@@ -115,7 +115,9 @@ fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOption
 
 fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_ok: bool) -> Result<Bitstream> {
     // the VP8 decoder allocates from the header sizes, so the limits must be applied before it runs
-    let head = vp8.get(6..10).ok_or_else(|| corrupt("short VP8 chunk"))?;
+    let head = vp8
+        .get(6..10)
+        .ok_or_else(|| corrupt("short VP8 chunk").with_kind(crate::ErrorKind::Truncated))?;
     let (w, h) = (
         u32::from(u16::from_le_bytes([head[0], head[1]]) & 0x3FFF),
         u32::from(u16::from_le_bytes([head[2], head[3]]) & 0x3FFF),
@@ -616,7 +618,7 @@ impl Frames {
             has_alpha = head[0] & 0x10 != 0;
             (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
         } else if !options.partial {
-            return Err(corrupt("short VP8X chunk"));
+            return Err(corrupt("short VP8X chunk").with_kind(crate::ErrorKind::Truncated));
         }
         if options.partial {
             let (bound_w, bound_h) = frame_bounds(&anmf, options);
@@ -654,7 +656,7 @@ impl Frames {
         let bytes = Arc::clone(&self.bytes);
         let body = &bytes[start..end];
         if body.len() < 24 {
-            return Err(corrupt("short ANMF chunk"));
+            return Err(corrupt("short ANMF chunk").with_kind(crate::ErrorKind::Truncated));
         }
         let (width, height) = (self.width, self.height);
         let mut rect = Rect {
@@ -686,7 +688,7 @@ impl Frames {
             return Err(corrupt("frame outside the canvas"));
         }
         if frame.width as usize != rect.width || frame.height as usize != rect.height {
-            return Err(corrupt("frame size differs from its header"));
+            return Err(corrupt("frame size differs from its header").with_kind(crate::ErrorKind::BadHeader));
         }
         crate::animation::check_total(self.produced + 1, self.frame_bytes(), &options)?;
         let canvas = &mut self.canvas;

@@ -20,6 +20,22 @@ pub(super) enum Anchor {
     End,
 }
 
+/// Base direction and `unicode-bidi: bidi-override` of a span; shaping applies them to the whole chunk text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub(super) struct BidiStyle {
+    pub rtl: bool,
+    pub force: bool,
+}
+
+impl BidiStyle {
+    pub fn parse(direction: Option<&str>, unicode_bidi: Option<&str>) -> Self {
+        Self {
+            rtl: direction.map(str::trim) == Some("rtl"),
+            force: matches!(unicode_bidi.map(str::trim), Some("bidi-override" | "isolate-override")),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Baseline {
     #[default]
@@ -90,6 +106,7 @@ pub(super) struct DecorationStyle {
     pub fill: Option<Fill>,
     pub stroke: Option<Stroke>,
     pub stroke_first: bool,
+    pub line_style: super::decoration::LineStyle,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,8 +134,11 @@ pub(super) struct SpanStyle {
     pub stroke_first: bool,
     pub font: FontSpec,
     pub size: f32,
-    pub small_caps: bool,
+    pub caps: super::transform::FontVariantCaps,
+    pub transform: super::transform::TextTransform,
+    pub features: Vec<super::features::FontFeature>,
     pub kerning: bool,
+    pub bidi: BidiStyle,
     pub optical_sizing: bool,
     pub decoration: [Option<DecorationStyle>; 3],
     pub visible: bool,

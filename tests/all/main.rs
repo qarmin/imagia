@@ -32,6 +32,10 @@ mod dds_snorm;
 mod decode_report;
 mod decode_rgba;
 mod decode_strict;
+mod decode_strict_jpeg_variants;
+mod decode_strict_simple;
+#[cfg(feature = "dicom-object")]
+mod dicom_display;
 mod dicom_frames;
 #[cfg(feature = "dicom-rs")]
 mod dicom_rs_adapter;
@@ -39,9 +43,11 @@ mod error_kind;
 mod exif;
 mod exr_deep;
 mod exr_dwa;
+#[cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
+mod exr_dwa_encode;
 mod exr_partial;
 mod external;
-#[cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
+mod ffmpeg_writers;
 mod float_images;
 mod format_list;
 mod gain_map_libavif;
@@ -90,12 +96,14 @@ mod jpeg_restart;
 mod jpeg_resync;
 mod jpeg_scale_eighths;
 mod jpeg_transform;
+mod jpeg_trellis;
 mod jpeg_wide_scaled;
 mod jpeg_yuv;
 mod jpegls_extras;
 mod jpegls_partial;
 mod jxl_cicp;
 mod jxl_float_libjxl;
+mod jxl_lossy;
 #[cfg(feature = "jxl")]
 mod jxl_partial;
 mod low_depth_encode;
@@ -163,6 +171,7 @@ mod simple_formats;
 mod svg;
 #[cfg(feature = "svg")]
 mod svg_hostile;
+mod svg_text;
 mod target_size;
 #[cfg(all(feature = "png", feature = "tiff"))]
 mod threading;
@@ -194,5 +203,6 @@ mod tiff_reference_black_white;
 #[cfg(feature = "tiff")]
 mod tiff_variants;
 mod tiff_ycbcr;
+mod webp_lossy_quality;
 #[cfg(feature = "webp")]
 mod webp_resync;

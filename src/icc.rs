@@ -1,8 +1,8 @@
 //! Conversion of pixels with an embedded ICC profile to sRGB. Reads matrix/TRC profiles (RGB with `rXYZ`, `gXYZ`,
 //! `bXYZ` and three tone curves), RGB profiles with an `A2B0`/`A2B1` lookup table (lut8, lut16, lutAtoB) and gray
 //! profiles (`kTRC`); CMYK profiles (a four-channel `A2B0`) convert through [`cmyk_to_srgb`]. The
-//! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours. [`convert_profile`]
-//! goes from any of these profiles to another one (matrix/TRC, gray `kTRC`, or an RGB or CMYK `B2A0` table).
+//! conversion goes through D50 XYZ with the perceptual tables (relative colorimetric intent for matrix profiles) and clips out-of-gamut colours. [`convert_profile`]
+//! goes from any of these profiles to another one, [`convert_profile_with`] with a [`RenderingIntent`] (matrix/TRC, gray `kTRC`, or an RGB or CMYK `B2A0` table).
 
 use lut::Lut;
 
@@ -13,7 +13,8 @@ mod convert;
 mod lut;
 mod space;
 
-pub use convert::convert_profile;
+use convert::Adjust;
+pub use convert::{convert_profile, convert_profile_with};
 pub use space::{ColourSpace, colour_space};
 
 const CODEC: &str = "icc";
@@ -95,7 +96,7 @@ struct Profile {
 fn be32(d: &[u8], at: usize) -> Result<u32> {
     d.get(at..at + 4)
         .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated profile"))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated profile").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn fixed(d: &[u8], at: usize) -> Result<f64> {
@@ -108,7 +109,7 @@ fn tag(icc: &[u8], sig: [u8; 4]) -> Result<Option<&[u8]>> {
         let at = 132 + 12 * i;
         let entry = icc
             .get(at..at + 12)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated tag table"))?;
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated tag table").with_kind(crate::ErrorKind::Truncated))?;
         if entry[..4] == sig {
             let offset = be32(icc, at + 4)? as usize;
             let size = be32(icc, at + 8)? as usize;
@@ -133,13 +134,15 @@ fn curve(d: &[u8]) -> Result<Curve> {
             match n {
                 0 => Ok(Curve::Identity),
                 1 => {
-                    let raw = d.get(12..14).ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
+                    let raw = d
+                        .get(12..14)
+                        .ok_or_else(|| Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated))?;
                     Ok(Curve::Gamma(f64::from(u16::from_be_bytes([raw[0], raw[1]])) / 256.0))
                 }
                 _ => {
                     let raw = d
                         .get(12..12 + 2 * n)
-                        .ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
+                        .ok_or_else(|| Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated))?;
                     Ok(Curve::Table(
                         raw.as_chunks::<2>()
                             .0
@@ -154,7 +157,7 @@ fn curve(d: &[u8]) -> Result<Curve> {
             let kind = d
                 .get(8..10)
                 .map(|s| u16::from_be_bytes([s[0], s[1]]))
-                .ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
+                .ok_or_else(|| Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated))?;
             let count = match kind {
                 0 => 1,
                 1 => 3,
@@ -173,11 +176,44 @@ fn curve(d: &[u8]) -> Result<Curve> {
     }
 }
 
-fn parse(icc: &[u8]) -> Result<Profile> {
+/// The table set of a profile used for a conversion: `A2B0`/`B2A0` perceptual, `A2B1`/`B2A1` relative colorimetric, `A2B2`/`B2A2` saturation.
+/// A profile without the chosen table falls back to the perceptual one, then to the relative colorimetric one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderingIntent {
+    #[default]
+    Perceptual,
+    RelativeColorimetric,
+    Saturation,
+    /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent).
+    AbsoluteColorimetric,
+    /// The relative colorimetric tables with black point compensation: the XYZ range between the black of the source and the
+    /// black of the target (the device black seen through the lookup table, zero for matrix profiles) is mapped linearly.
+    RelativeColorimetricBlackPoint,
+}
+
+impl RenderingIntent {
+    fn table(self, icc: &[u8], direction: [u8; 3]) -> Result<Option<&[u8]>> {
+        let preferred = match self {
+            Self::Perceptual => b'0',
+            Self::RelativeColorimetric | Self::AbsoluteColorimetric | Self::RelativeColorimetricBlackPoint => b'1',
+            Self::Saturation => b'2',
+        };
+        for digit in [preferred, b'0', b'1'] {
+            if let Some(t) = tag(icc, [direction[0], direction[1], direction[2], digit])? {
+                return Ok(Some(t));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn parse_with(icc: &[u8], intent: RenderingIntent) -> Result<Profile> {
     if icc.get(36..40) != Some(b"acsp") {
         return Err(Error::corrupt(CODEC, "not an ICC profile"));
     }
-    let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
+    let space = icc
+        .get(16..20)
+        .ok_or_else(|| Error::corrupt(CODEC, "short profile").with_kind(crate::ErrorKind::Truncated))?;
     let missing = || Error::unsupported(CODEC, "profile without matrix and tone curves");
     match space {
         b"GRAY" => {
@@ -190,7 +226,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
                     matrix: [[0.0; 3]; 3],
                 })
             } else {
-                let lut = Lut::parse(icc)?;
+                let lut = Lut::parse(icc, intent)?;
                 if lut.inputs() != 1 {
                     return Err(missing());
                 }
@@ -206,7 +242,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
         b"RGB " if tag(icc, *b"rXYZ")?.is_none() => Ok(Profile {
             gray: false,
             cmyk: false,
-            lut: Some(Lut::parse(icc)?),
+            lut: Some(Lut::parse(icc, intent)?),
             curves: Vec::new(),
             matrix: [[0.0; 3]; 3],
         }),
@@ -231,7 +267,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
             })
         }
         b"CMYK" => {
-            let lut = Lut::parse(icc)?;
+            let lut = Lut::parse(icc, intent)?;
             if lut.inputs() != CMYK_CHANNELS {
                 return Err(Error::unsupported(
                     CODEC,
@@ -261,7 +297,14 @@ fn srgb_encode(v: f64) -> f64 {
 
 /// Converts `image` (whose pixels are described by the ICC profile `icc`) to sRGB, keeping the bit depth and alpha.
 pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
-    let profile = parse(icc)?;
+    to_srgb_with(image, icc, RenderingIntent::default())
+}
+
+/// [`to_srgb`] with the lookup tables of `intent`; the absolute intent scales the XYZ by the media white point of the
+/// profile and black point compensation maps its black to zero (sRGB has no lookup tables to choose).
+pub fn to_srgb_with(image: &Image, icc: &[u8], intent: RenderingIntent) -> Result<Image> {
+    let profile = parse_with(icc, intent)?;
+    let adjust = Adjust::to_srgb(&profile, icc, intent)?;
     let color = image.color();
     if profile.cmyk {
         return Err(Error::InvalidArgument(
@@ -298,21 +341,37 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     let samples = image.samples_u16();
     let mut out = samples.clone();
     let quantise = |v: f64| (srgb_encode(v) * max + 0.5) as u16;
+    let to_rgb = |xyz: [f64; 3], dst: &mut [u16]| {
+        let xyz = adjust.apply(xyz);
+        for (i, d) in dst.iter_mut().take(3).enumerate() {
+            *d = quantise(XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+        }
+    };
+    let adjusted = adjust != Adjust::NONE;
     for (src, dst) in samples.chunks_exact(channels).zip(out.chunks_exact_mut(channels)) {
         if let (Some(lut), true) = (&profile.lut, profile.gray) {
             let xyz = lut.to_xyz(&[f64::from(src[0]) / max]);
-            dst[0] = quantise(XYZ_D50_TO_SRGB[1].iter().zip(&xyz).map(|(a, b)| a * b).sum());
-        } else if let Some(lut) = &profile.lut {
-            let xyz = lut.to_xyz(&[0, 1, 2].map(|i| f64::from(src[i]) / max));
-            for (i, d) in dst.iter_mut().take(3).enumerate() {
-                *d = quantise(XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+            if adjusted {
+                let adjusted_xyz = adjust.apply(xyz);
+                dst[0] = quantise(adjusted_xyz[1]);
+            } else {
+                dst[0] = quantise(XYZ_D50_TO_SRGB[1].iter().zip(&xyz).map(|(a, b)| a * b).sum());
             }
+        } else if let Some(lut) = &profile.lut {
+            to_rgb(lut.to_xyz(&[0, 1, 2].map(|i| f64::from(src[i]) / max)), dst);
         } else if profile.gray {
             dst[0] = quantise(f64::from(tables[0][usize::from(src[0])]));
         } else {
             let lin = [0, 1, 2].map(|i| f64::from(tables[i][usize::from(src[i])]));
-            for (i, d) in dst.iter_mut().take(3).enumerate() {
-                *d = quantise(m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2]);
+            if adjusted {
+                to_rgb(
+                    profile.matrix.map(|row| row.iter().zip(&lin).map(|(a, b)| a * b).sum()),
+                    dst,
+                );
+            } else {
+                for (i, d) in dst.iter_mut().take(3).enumerate() {
+                    *d = quantise(m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2]);
+                }
             }
         }
     }
@@ -323,7 +382,21 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
 /// `bits` (1 to 16) bits to an RGB sRGB image of the same depth with the CMYK ICC profile `icc` (a four-channel `A2B0`
 /// or `A2B1` lookup table).
 pub fn cmyk_to_srgb(width: u32, height: u32, bits: u8, cmyk: &[u16], icc: &[u8]) -> Result<Image> {
-    let profile = parse(icc)?;
+    cmyk_to_srgb_with(width, height, bits, cmyk, icc, RenderingIntent::default())
+}
+
+/// [`cmyk_to_srgb`] with the lookup table of `intent` (absolute scaling and black point compensation as in
+/// [`to_srgb_with`]).
+pub fn cmyk_to_srgb_with(
+    width: u32,
+    height: u32,
+    bits: u8,
+    cmyk: &[u16],
+    icc: &[u8],
+    intent: RenderingIntent,
+) -> Result<Image> {
+    let profile = parse_with(icc, intent)?;
+    let adjust = Adjust::to_srgb(&profile, icc, intent)?;
     let lut = profile
         .lut
         .as_ref()
@@ -341,7 +414,7 @@ pub fn cmyk_to_srgb(width: u32, height: u32, bits: u8, cmyk: &[u16], icc: &[u8])
     let max = f64::from(crate::image::max_value(bits));
     let mut out = Vec::with_capacity(pixels * 3);
     for src in cmyk.as_chunks::<CMYK_CHANNELS>().0 {
-        let xyz = lut.to_xyz(&[0, 1, 2, 3].map(|i| f64::from(src[i]) / max));
+        let xyz = adjust.apply(lut.to_xyz(&[0, 1, 2, 3].map(|i| f64::from(src[i]) / max)));
         for row in &XYZ_D50_TO_SRGB {
             let linear: f64 = row.iter().zip(&xyz).map(|(a, b)| a * b).sum();
             out.push((srgb_encode(linear) * max + 0.5) as u16);

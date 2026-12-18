@@ -201,7 +201,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, ifd: &Ifd, width: usize, height: usize, pa
             return Err(corrupt("RW2 stripe offset"));
         };
         if data.len() < bits.div_ceil(8) && !partial {
-            return Err(corrupt("RW2 data too short"));
+            return Err(corrupt("RW2 data too short").with_kind(crate::ErrorKind::Truncated));
         }
         let mut reader = Bits::new(data);
         'rows: for pair in 0..rows / 2 {
@@ -210,7 +210,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, ifd: &Ifd, width: usize, height: usize, pa
                     let difference = match reader.value(&table) {
                         Ok(v) if reader.used <= bits => v,
                         _ if partial => break 'rows,
-                        Ok(_) => return Err(corrupt("RW2 data too short")),
+                        Ok(_) => return Err(corrupt("RW2 data too short").with_kind(crate::ErrorKind::Truncated)),
                         Err(e) => return Err(e),
                     };
                     let at = row * width + left + column;

@@ -6,7 +6,12 @@ pub enum Error {
     #[error("{what} needs the `{feature}` feature of imagia")]
     FeatureDisabled { what: &'static str, feature: &'static str },
     #[error("{codec}: corrupt or invalid data: {message}")]
-    Corrupt { codec: &'static str, message: String },
+    Corrupt {
+        codec: &'static str,
+        message: String,
+        /// What kind of damage; [`ErrorKind::Corrupt`] when the codec does not say.
+        kind: ErrorKind,
+    },
     #[error("{codec}: unsupported: {message}")]
     Unsupported { codec: &'static str, message: String },
     #[error("{what} {value} exceeds the limit {limit}")]
@@ -48,7 +53,7 @@ pub enum ErrorKind {
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
-    /// Classifies the error; damage kinds are derived from the codec's message, so a codec that words its error differently gives [`ErrorKind::Corrupt`].
+    /// Classifies the error; a codec that does not name the kind of damage gives [`ErrorKind::Corrupt`].
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
         match self {
@@ -56,36 +61,9 @@ impl Error {
             Self::FeatureDisabled { .. } | Self::Unsupported { .. } => ErrorKind::Unsupported,
             Self::LimitExceeded { .. } => ErrorKind::LimitExceeded,
             Self::InvalidArgument(_) => ErrorKind::InvalidArgument,
-            Self::File { kind, .. } => *kind,
             Self::Io(_) => ErrorKind::Io,
             Self::Panic { .. } => ErrorKind::Internal,
-            Self::Corrupt { message, .. } => {
-                let message = message.to_ascii_lowercase();
-                let has = |words: &[&str]| words.iter().any(|word| message.contains(word));
-                if has(&[
-                    "truncated",
-                    "unexpected end",
-                    "unexpected eof",
-                    "ends early",
-                    "too short",
-                    "past the end",
-                    "shorter than",
-                    "outside the file",
-                    "missing eoi",
-                    "missing iend",
-                    "missing trailer",
-                    "missing end",
-                    "unterminated",
-                ]) {
-                    ErrorKind::Truncated
-                } else if has(&["crc", "checksum", "adler"]) {
-                    ErrorKind::BadChecksum
-                } else if has(&["magic", "signature", "header", "not a "]) {
-                    ErrorKind::BadHeader
-                } else {
-                    ErrorKind::Corrupt
-                }
-            }
+            Self::File { kind, .. } | Self::Corrupt { kind, .. } => *kind,
         }
     }
 
@@ -93,7 +71,17 @@ impl Error {
         Self::Corrupt {
             codec,
             message: message.to_string(),
+            kind: ErrorKind::Corrupt,
         }
+    }
+
+    /// Sets the damage kind of a corrupt-data error; other errors are returned unchanged.
+    #[must_use]
+    pub(crate) fn with_kind(mut self, damage: ErrorKind) -> Self {
+        if let Self::Corrupt { kind, .. } = &mut self {
+            *kind = damage;
+        }
+        self
     }
 
     pub(crate) fn unsupported(codec: &'static str, message: impl std::fmt::Display) -> Self {

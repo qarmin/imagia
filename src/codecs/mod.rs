@@ -27,6 +27,8 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
+#[cfg(feature = "tiff")]
+mod fail;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(feature = "gif")]
@@ -99,6 +101,8 @@ mod vp8l;
 #[cfg(feature = "webp")]
 mod vp8l_enc;
 #[cfg(feature = "webp")]
+mod vp8l_parse;
+#[cfg(feature = "webp")]
 mod webp;
 #[cfg(feature = "webp")]
 mod webp_placed;
@@ -170,6 +174,8 @@ pub(crate) struct DecodeOptions {
     pub orient: bool,
     /// TIFF: convert CMYK samples through the CMYK ICC profile of the file.
     pub to_srgb: bool,
+    /// With `to_srgb`: the rendering intent of the CMYK profile tables.
+    pub intent: crate::RenderingIntent,
     /// Partial decode of JPEG without a frame header: width and height of the picture.
     pub size_hint: Option<(u32, u32)>,
     /// Vector formats: the box the picture is fitted into, keeping the aspect ratio.
@@ -197,6 +203,7 @@ impl Default for DecodeOptions {
             raw_preview_min_long_edge: 0,
             orient: false,
             to_srgb: false,
+            intent: crate::RenderingIntent::default(),
             size_hint: None,
             render_size: None,
             #[cfg(feature = "svg")]
@@ -577,9 +584,12 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::PngInterlaced
             | Encode::Jxl
             | Encode::JxlLossy { .. }
+            | Encode::JxlLosslessWp
             | Encode::JxlCicp { .. }
             | Encode::Jpeg { .. }
             | Encode::JpegOptimized { .. }
+            | Encode::JpegTrellis { .. }
+            | Encode::JpegProgressiveTrellis { .. }
             | Encode::JpegYcck { .. }
             | Encode::JpegRestart { .. }
             | Encode::JpegProgressive { .. }
@@ -686,6 +696,12 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
+        Encode::JpegTrellis { quality, subsampling } => jpeg::enc::encode_trellis(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
+        Encode::JpegProgressiveTrellis { quality, subsampling } => {
+            jpeg::enc::encode_progressive_trellis(image, quality, subsampling)
+        }
         #[cfg(feature = "jpeg-lossless")]
         Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
         #[cfg(feature = "jpeg-ls")]
@@ -712,7 +728,11 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::PngWith { level, filter } => Ok(png::encode_with(
             image,
             png::Settings {
-                deflate: png::Deflate::Level(level.min(10)),
+                deflate: if level > 10 {
+                    png::Deflate::Optimal
+                } else {
+                    png::Deflate::Level(level)
+                },
                 threads,
                 filter: match filter {
                     crate::PngFilter::Adaptive => None,
@@ -948,7 +968,9 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]
-        Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality),
+        Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality, threads),
+        #[cfg(feature = "jxl")]
+        Encode::JxlLosslessWp => jxl::encode_lossless_wp(image, threads),
         #[cfg(feature = "jxl")]
         Encode::JxlCicp { primaries, transfer } => jxl::encode_cicp(image, primaries, transfer, threads),
         #[cfg(feature = "rle")]
@@ -1119,6 +1141,17 @@ fn jpegls_oversize_dimensions(bytes: &[u8], mut at: usize) -> Option<(u32, u32)>
         at += 2 + len;
     }
     None
+}
+
+/// The damage kind of a failed zlib stream: a cut stream is truncated, a wrong Adler-32 is a checksum failure.
+#[cfg(any(feature = "png", feature = "psd", feature = "tiff", feature = "exr"))]
+pub(crate) fn zlib_error_kind(status: miniz_oxide::inflate::TINFLStatus) -> crate::ErrorKind {
+    use miniz_oxide::inflate::TINFLStatus;
+    match status {
+        TINFLStatus::FailedCannotMakeProgress | TINFLStatus::NeedsMoreInput => crate::ErrorKind::Truncated,
+        TINFLStatus::Adler32Mismatch => crate::ErrorKind::BadChecksum,
+        _ => crate::ErrorKind::Corrupt,
+    }
 }
 
 /// `decompress_to_vec_zlib_with_limit` through `fdeflate` into a buffer of the expected size; `miniz_oxide` handles what it rejects (and gives the partial output of damaged streams).

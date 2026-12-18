@@ -92,7 +92,7 @@ fn chunks(
         let len = match offset.checked_add(len) {
             Some(end) if end <= tiff.data.len() => len,
             _ if partial || (compressed && expected == 1) => tiff.data.len().saturating_sub(offset),
-            _ => return Err(corrupt("chunk outside the file")),
+            _ => return Err(corrupt("chunk outside the file").with_kind(crate::ErrorKind::Truncated)),
         };
         list.push(Chunk {
             offset,
@@ -195,7 +195,7 @@ pub(super) fn read_image(
         let data = tiff
             .data
             .get(c.offset..c.offset + c.len)
-            .ok_or_else(|| corrupt("chunk outside the file"))?;
+            .ok_or_else(|| corrupt("chunk outside the file").with_kind(crate::ErrorKind::Truncated))?;
         samples::decode_chunk(data, c.width, c.height, &format, options)
     });
     let mut pixels = vec![0_u16; w * h * spp];

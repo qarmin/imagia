@@ -38,7 +38,7 @@ impl Bits {
 pub(crate) fn strip(codestream: &[u8]) -> Result<Option<Vec<u8>>> {
     let body = codestream
         .strip_prefix(&SIGNATURE)
-        .ok_or_else(|| Error::corrupt("jxl", "missing codestream signature"))?;
+        .ok_or_else(|| Error::corrupt("jxl", "missing codestream signature").with_kind(crate::ErrorKind::BadHeader))?;
     let mut reader = BitReader::new(body);
     let header = ImageHeader::parse(&mut reader)?;
     if !header.metadata.colour.want_icc {

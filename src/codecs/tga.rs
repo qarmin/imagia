@@ -96,7 +96,7 @@ fn read_pixels(
     partial: bool,
 ) -> Result<(Vec<u8>, usize)> {
     let total = count * bytes_per_pixel;
-    let truncated = || Error::corrupt(CODEC, "truncated pixel data");
+    let truncated = || Error::corrupt(CODEC, "truncated pixel data").with_kind(crate::ErrorKind::Truncated);
     if !rle {
         return match data.get(..total) {
             Some(raw) => Ok((raw.to_vec(), count)),
@@ -153,7 +153,9 @@ fn read_pixels(
 /// Pixel data ends where the type and size say, then comes nothing or a v2 footer whose extension and developer offsets lie between the pixel data and the footer.
 pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| Error::corrupt(CODEC, m);
-    let h = parse(bytes).filter(valid).ok_or_else(|| bad("bad header"))?;
+    let h = parse(bytes)
+        .filter(valid)
+        .ok_or_else(|| bad("bad header").with_kind(crate::ErrorKind::BadHeader))?;
     let map_bytes = if h.map_type == 1 {
         h.map_len * usize::from(h.map_depth).div_ceil(8)
     } else {
@@ -166,7 +168,9 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
     if h.kind >= 8 {
         let mut produced = 0;
         while produced < total {
-            let packet = *bytes.get(end).ok_or_else(|| bad("truncated pixel data"))?;
+            let packet = *bytes
+                .get(end)
+                .ok_or_else(|| bad("truncated pixel data").with_kind(crate::ErrorKind::Truncated))?;
             let n = usize::from(packet & 0x7F) + 1;
             end += 1 + if packet & 0x80 != 0 {
                 bytes_per_pixel
@@ -182,7 +186,7 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
         end += total;
     }
     if end > bytes.len() {
-        return Err(bad("truncated pixel data"));
+        return Err(bad("truncated pixel data").with_kind(crate::ErrorKind::Truncated));
     }
     let footer_at = bytes.len().checked_sub(FOOTER.len()).filter(|&at| at >= end);
     let footer = footer_at.filter(|&at| bytes[at + 8..] == FOOTER[8..]);
@@ -199,7 +203,7 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
         let o = offset(at);
         if o != 0 {
             if o < end || o >= footer_at {
-                return Err(bad("extension or developer area outside the file"));
+                return Err(bad("extension or developer area outside the file").with_kind(crate::ErrorKind::Truncated));
             }
             first = first.min(o);
         }
@@ -212,7 +216,8 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let h = parse(bytes).ok_or_else(|| Error::corrupt(CODEC, "missing header"))?;
+    let h =
+        parse(bytes).ok_or_else(|| Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader))?;
     if !valid(&h) {
         return Err(Error::unsupported(
             CODEC,
@@ -226,12 +231,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let map_bytes = if h.map_type == 1 { h.map_len * map_entry } else { 0 };
     let map = bytes
         .get(map_start..map_start + map_bytes)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated colour map"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated colour map").with_kind(crate::ErrorKind::Truncated))?;
     let data = &bytes[map_start + map_bytes..];
     let bytes_per_pixel = usize::from(h.depth).div_ceil(8);
     let (raw, read) = read_pixels(data, w * ht, bytes_per_pixel, h.kind >= 8, options.partial)?;
-    if options.partial && h.descriptor & 0x20 != 0 && read < w * ht {
-        crate::report::record_rows(read / w.max(1), ht);
+    if options.partial && read < w * ht {
+        if h.descriptor & 0x20 != 0 {
+            crate::report::record_rows(read / w.max(1), ht);
+        } else {
+            crate::report::record_rows_from_bottom(read / w.max(1), ht);
+        }
     }
     let indexed = h.kind & 3 == 1;
     let gray = h.kind & 3 == 3;

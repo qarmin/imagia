@@ -122,6 +122,138 @@ fn css_structural_pseudo_classes_and_not() {
 }
 
 #[test]
+fn css_substring_attribute_selectors() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect { fill: red }
+                [data-k^="foo"] { fill: green }
+                [data-k$="baz"] { fill: #00f }
+                [data-k*="a"][data-k*="r"] { fill: #ff0 }
+                [data-k^=""] { fill: #0ff }
+            </style>
+            <rect data-k="foobar" width="10" height="10"/><rect data-k="foobaz" x="10" width="10" height="10"/>
+            <rect data-k="xyz" x="20" width="10" height="10"/><rect data-k="nope" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [255, 255, 0, 255]);
+    assert_pixel(&image, 15, 5, [0, 0, 255, 255]);
+    assert_pixel(&image, 25, 5, RED);
+    assert_pixel(&image, 35, 5, RED);
+}
+
+#[test]
+fn css_attribute_case_flags() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">
+            <style>
+                rect { fill: red }
+                [data-k="foobar" i] { fill: green }
+                [data-k^="FOO" s] { fill: #00f }
+            </style>
+            <rect data-k="FooBar" width="10" height="10"/><rect data-k="foobar" x="10" width="10" height="10"/>
+            <rect data-k="other" x="20" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 15, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 25, 5, RED);
+}
+
+#[test]
+fn css_has_selector() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                svg { fill: red }
+                g:has(.x) { fill: green }
+                g:has(> .y) { fill: #00f }
+                rect:has(+ .z) { fill: #ff0 }
+            </style>
+            <g><g><rect class="x" width="10" height="10"/></g></g>
+            <g><rect class="y" x="10" width="10" height="10"/></g>
+            <rect x="20" width="10" height="10"/><rect class="z" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 15, 5, [0, 0, 255, 255]);
+    assert_pixel(&image, 25, 5, [255, 255, 0, 255]);
+    assert_pixel(&image, 35, 5, RED);
+}
+
+#[test]
+fn css_nth_child_of_selector() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect { fill: red }
+                :nth-child(2 of .a) { fill: green }
+                :nth-last-child(1 of .a) { fill: #00f }
+            </style>
+            <rect class="a" width="10" height="10"/><rect x="10" width="10" height="10"/>
+            <rect class="a" x="20" width="10" height="10"/><rect class="a" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, RED);
+    assert_pixel(&image, 15, 5, RED);
+    assert_pixel(&image, 25, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 35, 5, [0, 0, 255, 255]);
+}
+
+#[test]
+fn css_general_sibling_combinator() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">
+            <style>
+                rect { fill: red }
+                .mark ~ rect { fill: green }
+                [class~=mark]~rect:last-child { fill: #00f }
+            </style>
+            <rect width="10" height="10"/><rect class="mark" x="10" width="10" height="10"/>
+            <rect x="20" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [255, 0, 0, 255]);
+    assert_pixel(&image, 15, 5, [255, 0, 0, 255]);
+    assert_pixel(&image, 25, 5, [0, 0, 255, 255]);
+}
+
+#[test]
+fn css_is_where_and_not_lists() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect { fill: red }
+                :is(.a, .b) { fill: green }
+                :where(.b) { fill: #ff0 }
+                rect:not(.a, .b, .c) { fill: #00f }
+                .c:is(.c, [x="30"]) { fill: #0ff }
+            </style>
+            <rect class="a" width="10" height="10"/><rect class="b" x="10" width="10" height="10"/>
+            <rect x="20" width="10" height="10"/><rect class="c" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, GREEN);
+    assert_pixel(&image, 15, 5, GREEN);
+    assert_pixel(&image, 25, 5, [0, 0, 255, 255]);
+    assert_pixel(&image, 35, 5, [0, 255, 255, 255]);
+}
+
+#[test]
+fn css_of_type_pseudo_classes() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect, circle { fill: red }
+                rect:first-of-type { fill: green }
+                rect:last-of-type { fill: #00f }
+                circle:only-of-type { fill: #ff0 }
+                rect:nth-of-type(2) { fill: #0ff }
+            </style>
+            <rect width="10" height="10"/><circle cx="15" cy="5" r="5"/>
+            <rect x="20" width="10" height="10"/><rect x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, GREEN);
+    assert_pixel(&image, 15, 5, [255, 255, 0, 255]);
+    assert_pixel(&image, 25, 5, [0, 255, 255, 255]);
+    assert_pixel(&image, 35, 5, [0, 0, 255, 255]);
+}
+
+#[test]
 fn viewbox_scales_and_centres() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 10 10">
@@ -166,6 +298,22 @@ fn css_style_attribute_and_inheritance() {
     assert_pixel(&image, 0, 0, RED);
     assert_pixel(&image, 1, 0, GREEN);
     assert_pixel(&image, 2, 0, [0, 0, 255, 255]);
+}
+
+#[test]
+fn css_custom_properties_inherit_and_fall_back() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="1">
+            <style>:root { --c: red; --d: var(--c) } rect { fill: var(--d) } .f { fill: var(--none, green) }
+            .o { --c: blue }</style>
+            <rect width="1" height="1"/><rect class="f" x="1" width="1" height="1"/>
+            <g class="o"><rect x="2" width="1" height="1"/></g>
+            <rect x="3" width="1" height="1" style="fill: var(--missing)"/></svg>"#,
+    );
+    assert_pixel(&image, 0, 0, RED);
+    assert_pixel(&image, 1, 0, GREEN);
+    assert_pixel(&image, 2, 0, RED);
+    assert_pixel(&image, 3, 0, [0, 0, 0, 255]);
 }
 
 #[test]
@@ -527,6 +675,18 @@ fn markers_follow_the_path_direction() {
 }
 
 #[test]
+fn marker_mid_skips_the_curves_an_arc_is_split_into() {
+    let arc = render(&format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">{MARKER_DEFS}<path d="M 2 10 A 8 8 0 0 1 18 10" fill="none" marker-mid="url(#m)" marker-end="url(#m)"/></svg>"#
+    ));
+    assert_pixel(&arc, 10, 1, [0, 0, 0, 0]);
+    let polyline = render(&format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">{MARKER_DEFS}<path d="M 2 10 A 8 8 0 0 1 10 2 L 18 10" fill="none" marker-mid="url(#m)"/></svg>"#
+    ));
+    assert_pixel(&polyline, 10, 1, [255, 0, 0, 255]);
+}
+
+#[test]
 fn markers_only_on_set_properties_and_recursion_is_cut() {
     let none = render(&format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">{MARKER_DEFS}<path d="M 4 10 L 16 10" marker="url(#m)"/></svg>"#
@@ -747,6 +907,39 @@ fn transform_box_moves_the_origin_to_the_element_box() {
 }
 
 #[test]
+fn transform_box_applies_to_clip_path_elements() {
+    let svg = |attrs: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><clipPath id="c" transform="rotate(90)" transform-origin="50% 50%" {attrs}><rect width="20" height="10"/></clipPath><rect width="20" height="20" fill="red" clip-path="url(#c)"/></svg>"#
+        )
+    };
+    let view = render(&svg(""));
+    assert_pixel(&view, 17, 5, RED);
+    assert_pixel(&view, 2, 5, CLEAR);
+    let fill = render(&svg(r#"transform-box="fill-box""#));
+    assert_pixel(&fill, 10, 12, RED);
+    assert_pixel(&fill, 2, 12, CLEAR);
+    assert_pixel(&fill, 17, 5, CLEAR);
+}
+
+#[test]
+fn transform_box_applies_to_the_root_element() {
+    let svg = |attrs: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" transform="rotate(90)" transform-origin="50% 50%" {attrs}><rect width="20" height="10" fill="red"/></svg>"#
+        )
+    };
+    let view = render(&svg(""));
+    assert_pixel(&view, 17, 5, RED);
+    assert_pixel(&view, 2, 5, CLEAR);
+    let fill = render(&svg(r#"transform-box="fill-box""#));
+    assert_pixel(&fill, 10, 12, RED);
+    assert_pixel(&fill, 10, 2, RED);
+    assert_pixel(&fill, 2, 12, CLEAR);
+    assert_pixel(&fill, 17, 5, CLEAR);
+}
+
+#[test]
 fn filter_url_to_nothing_draws_the_element_unfiltered() {
     let image = render(
         r#"<svg viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20" fill="red" filter="url(#missing)"/></svg>"#,
@@ -775,4 +968,19 @@ fn hidden_element_does_not_close_a_marker_cycle() {
 <path d="M 20 50 L 80 50" stroke="black" marker-start="url(#b)"/></svg>"#,
     );
     assert_pixel(&image, 5, 40, RED);
+}
+
+#[test]
+fn mask_mode_is_css_only_and_takes_the_first_item() {
+    let svg = |extra: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <mask id="m"><rect width="10" height="10" fill="black"/></mask>
+            <rect width="10" height="10" fill="green" mask="url(#m)" {extra}/></svg>"#
+        )
+    };
+    assert_pixel(&render(&svg("style=\"mask-mode:alpha, luminance\"")), 5, 5, GREEN);
+    assert_pixel(&render(&svg("style=\"mask-mode:match-source\"")), 5, 5, [0, 0, 0, 0]);
+    assert_pixel(&render(&svg("style=\"mask-mode:alpha, bogus\"")), 5, 5, [0, 0, 0, 0]);
+    assert_pixel(&render(&svg("mask-mode=\"alpha\"")), 5, 5, [0, 0, 0, 0]);
 }

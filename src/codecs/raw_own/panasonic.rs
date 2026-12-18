@@ -148,7 +148,7 @@ fn decode_blocks(
 ) -> Result<Vec<u16>> {
     let blocks = pixels.div_ceil(per_block);
     if data.len() < blocks * BLOCK_BYTES && !partial {
-        return Err(corrupt("RW2 data too short"));
+        return Err(corrupt("RW2 data too short").with_kind(crate::ErrorKind::Truncated));
     }
     let mut samples = vec![0_u16; blocks * per_block];
     let mut chunk = vec![0_u8; CHUNK];
@@ -176,7 +176,7 @@ fn decode_linear_blocks(
 ) -> Result<Vec<u16>> {
     let blocks = pixels.div_ceil(per_block);
     if data.len() < blocks * BLOCK_BYTES && !partial {
-        return Err(corrupt("RW2 data too short"));
+        return Err(corrupt("RW2 data too short").with_kind(crate::ErrorKind::Truncated));
     }
     let mut samples = vec![0_u16; blocks * per_block];
     for (bytes, dest) in data

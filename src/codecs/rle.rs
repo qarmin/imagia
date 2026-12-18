@@ -47,7 +47,7 @@ pub(crate) fn encode(image: &Image) -> Vec<u8> {
 /// RLE carries no dimensions: they come from the DICOM header (Rows, Columns, Bits Stored, Samples per Pixel).
 pub(crate) fn decode(stream: &[u8], width: u32, height: u32, bits: u8, color: ColorType) -> Result<Image> {
     if stream.len() < 64 {
-        return Err(Error::corrupt(CODEC, "no RLE header"));
+        return Err(Error::corrupt(CODEC, "no RLE header").with_kind(crate::ErrorKind::BadHeader));
     }
     let header: Vec<usize> = stream[..64]
         .as_chunks::<4>()
@@ -195,13 +195,13 @@ fn unpack(mut data: &[u8], len: usize) -> Result<Vec<u8>> {
     while out.len() < len {
         let (&n, rest) = data
             .split_first()
-            .ok_or_else(|| Error::corrupt(CODEC, "segment too short"))?;
+            .ok_or_else(|| Error::corrupt(CODEC, "segment too short").with_kind(crate::ErrorKind::Truncated))?;
         data = rest;
         match n {
             0..=127 => {
                 let k = usize::from(n) + 1;
                 if data.len() < k {
-                    return Err(Error::corrupt(CODEC, "literal past the end"));
+                    return Err(Error::corrupt(CODEC, "literal past the end").with_kind(crate::ErrorKind::Truncated));
                 }
                 out.extend_from_slice(&data[..k]);
                 data = &data[k..];
@@ -210,7 +210,7 @@ fn unpack(mut data: &[u8], len: usize) -> Result<Vec<u8>> {
             _ => {
                 let (&v, rest) = data
                     .split_first()
-                    .ok_or_else(|| Error::corrupt(CODEC, "run past the end"))?;
+                    .ok_or_else(|| Error::corrupt(CODEC, "run past the end").with_kind(crate::ErrorKind::Truncated))?;
                 data = rest;
                 out.resize(out.len() + 257 - usize::from(n), v);
             }

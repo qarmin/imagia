@@ -61,7 +61,10 @@ pub(crate) fn decode_vardct_frame(
     lf_frame: Option<&[SamplePlane; 3]>,
     partial: bool,
 ) -> Result<VarDctFrame> {
-    let mut head = BitReader::new(data.get(at..).ok_or_else(|| bad("truncated frame"))?);
+    let mut head = BitReader::new(
+        data.get(at..)
+            .ok_or_else(|| bad("truncated frame").with_kind(crate::ErrorKind::Truncated))?,
+    );
     let header = FrameHeader::parse(&mut head, image)?;
     if header.encoding != Encoding::VarDct {
         return Err(Error::unsupported(CODEC, "modular frame in the VarDCT decoder"));
@@ -71,7 +74,7 @@ pub(crate) fn decode_vardct_frame(
     let start = at + head.bit_position() / 8;
     let size = start - at + toc.total_size;
     if start + toc.total_size > data.len() && (!partial || toc.is_single()) {
-        return Err(bad("truncated frame"));
+        return Err(bad("truncated frame").with_kind(crate::ErrorKind::Truncated));
     }
 
     let num_lf = header.num_lf_groups();

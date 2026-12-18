@@ -237,6 +237,17 @@ impl Image {
 
     /// Largest size that fits in `max_width` x `max_height`, aspect kept; never enlarges.
     pub fn resize_to_fit(&self, max_width: u32, max_height: u32, filter: Filter) -> Result<Self> {
+        self.resize_to_fit_threads(max_width, max_height, filter, 1)
+    }
+
+    /// [`Image::resize_to_fit`] on up to `threads` threads (0 = all cores), see [`Image::resize_threads`].
+    pub fn resize_to_fit_threads(
+        &self,
+        max_width: u32,
+        max_height: u32,
+        filter: Filter,
+        threads: usize,
+    ) -> Result<Self> {
         let scale =
             (f64::from(max_width) / f64::from(self.width())).min(f64::from(max_height) / f64::from(self.height()));
         if scale >= 1.0 {
@@ -244,7 +255,7 @@ impl Image {
         }
         let w = ((f64::from(self.width()) * scale).round() as u32).max(1);
         let h = ((f64::from(self.height()) * scale).round() as u32).max(1);
-        self.resize(w, h, filter)
+        self.resize_threads(w, h, filter, threads)
     }
 }
 

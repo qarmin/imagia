@@ -80,7 +80,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let data = tiff
         .data
         .get(start..start.saturating_add(row_bytes * height))
-        .ok_or_else(|| corrupt("KDC data too short"))?;
+        .ok_or_else(|| corrupt("KDC data too short").with_kind(crate::ErrorKind::Truncated))?;
     let mut samples = Vec::with_capacity(width * height);
     samples::unpack(data, 12, false, width * height, &mut samples)?;
 

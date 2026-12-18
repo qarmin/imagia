@@ -7,6 +7,20 @@ use super::support::{ColorType, EncodingError, LittleEndian, WriteBytesExt};
 use super::yuv::{convert_image_y, convert_image_yuv};
 use super::{Frame, transform};
 
+mod modes;
+mod rate;
+
+const FILTER_BASE: u32 = 8;
+const FILTER_PER_QUANT_PERCENT: u32 = 30;
+const FILTER_MAX: u32 = 63;
+/// Index offsets of the quantisers, measured as bytes at equal PSNR: the chroma errors are amplified by the YUV to RGB matrix.
+const UV_QUANT_DELTA: i8 = -10;
+const Y2_QUANT_DELTA: i8 = 6;
+/// Bits the empty blocks of a skipped macroblock cost without the skip flag, measured on photos and flat pictures.
+const SKIPPED_BLOCK_BITS: f64 = 3.0;
+mod tokens;
+use tokens::{TokenStats, put_token};
+
 // currently in decoder it actually stores this information on the macroblock but that's confusing
 // because it doesn't update the macroblock, just the complexity values as we decode
 // this is used as the complexity per 13.3 in the decoder
@@ -74,6 +88,13 @@ struct Vp8Encoder<W> {
     quantization_indices: QuantizationIndices,
 
     token_probs: TokenProbTables,
+    rate_model: rate::RateModel,
+    /// Set during the counting pass, which writes nothing.
+    token_stats: Option<TokenStats>,
+    /// Whether the macroblock being coded has any non zero level.
+    mb_has_coeffs: bool,
+    /// Macroblocks without any non zero level, found in the counting pass.
+    skipped: Vec<bool>,
 
     top_complexity: Vec<Complexity>,
     left_complexity: Complexity,
@@ -112,6 +133,10 @@ impl<W: Write> Vp8Encoder<W> {
             quantization_indices: QuantizationIndices::default(),
 
             token_probs: Default::default(),
+            token_stats: None,
+            rate_model: rate::RateModel::new(&COEFF_PROBS),
+            mb_has_coeffs: false,
+            skipped: Vec::new(),
 
             top_complexity: Vec::new(),
             left_complexity: Complexity::default(),
@@ -222,13 +247,17 @@ impl<W: Write> Vp8Encoder<W> {
             .write_optional_signed_value(4, self.quantization_indices.uvac_delta);
     }
 
-    // the default token probabilities are never updated
     fn encode_updated_token_probabilities(&mut self) {
-        for is in COEFF_UPDATE_PROBS.iter() {
-            for js in is.iter() {
-                for ks in js.iter() {
-                    for prob in ks.iter() {
-                        self.encoder.write_bool(false, *prob);
+        for (i, is) in COEFF_UPDATE_PROBS.iter().enumerate() {
+            for (j, js) in is.iter().enumerate() {
+                for (k, ks) in js.iter().enumerate() {
+                    for (l, prob) in ks.iter().enumerate() {
+                        let new = self.token_probs[i][j][k][l];
+                        let changed = new != COEFF_PROBS[i][j][k][l];
+                        self.encoder.write_bool(changed, *prob);
+                        if changed {
+                            self.encoder.write_literal(8, new);
+                        }
                     }
                 }
             }
@@ -432,11 +461,10 @@ impl<W: Write> Vp8Encoder<W> {
 
         // convert to zigzag and quantize
         // this is the only lossy part of the encoding
+        let levels = self.rate_model.quantise(plane, block, i32::from(dc_quant), i32::from(ac_quant), first_coeff);
         let mut zigzag_block = [0i32; 16];
         for i in first_coeff..16 {
-            let zigzag_index = usize::from(ZIGZAG[i]);
-            let quant = if zigzag_index > 0 { ac_quant } else { dc_quant };
-            zigzag_block[i] = block[zigzag_index] / i32::from(quant);
+            zigzag_block[i] = levels[usize::from(ZIGZAG[i])];
         }
 
         // get index of last coefficient that isn't 0
@@ -460,7 +488,7 @@ impl<W: Write> Vp8Encoder<W> {
 
             let token = match coeff.abs() {
                 0 => {
-                    encoder.write_with_tree_start_index(token_tree, token_probs, DCT_0, start_index_token_tree);
+                    put_token(encoder, &mut self.token_stats, (plane as usize, band, complexity), token_probs, DCT_0, start_index_token_tree);
 
                     // never going to have an end of block after a 0, so skip checking next coeff
                     skip_eob = true;
@@ -469,7 +497,7 @@ impl<W: Write> Vp8Encoder<W> {
 
                 // just encode as literal
                 literal @ 1..=4 => {
-                    encoder.write_with_tree_start_index(token_tree, token_probs, literal as i8, start_index_token_tree);
+                    put_token(encoder, &mut self.token_stats, (plane as usize, band, complexity), token_probs, literal as i8, start_index_token_tree);
 
                     skip_eob = false;
                     literal as i8
@@ -487,7 +515,7 @@ impl<W: Write> Vp8Encoder<W> {
                         _ => unreachable!(),
                     };
 
-                    encoder.write_with_tree_start_index(token_tree, token_probs, category, start_index_token_tree);
+                    put_token(encoder, &mut self.token_stats, (plane as usize, band, complexity), token_probs, category, start_index_token_tree);
 
                     let category_probs = PROB_DCT_CAT[(category - DCT_CAT1) as usize];
 
@@ -504,7 +532,9 @@ impl<W: Write> Vp8Encoder<W> {
                             break;
                         }
                         let extra_bool = extra & mask > 0;
-                        encoder.write_bool(extra_bool, prob);
+                        if self.token_stats.is_none() {
+                            encoder.write_bool(extra_bool, prob);
+                        }
                         mask >>= 1;
                     }
 
@@ -517,7 +547,9 @@ impl<W: Write> Vp8Encoder<W> {
             // encode sign if token is not zero
             if token != DCT_0 {
                 // note flag means coeff is negative
-                encoder.write_flag(!coeff.is_positive());
+                if self.token_stats.is_none() {
+                    encoder.write_flag(!coeff.is_positive());
+                }
             }
 
             complexity = match token {
@@ -532,11 +564,68 @@ impl<W: Write> Vp8Encoder<W> {
             let band_index = usize::max(first_coeff, end_of_block_index);
             let band = usize::from(COEFF_BANDS[band_index]);
             let probabilities = &probs[band][complexity];
-            encoder.write_with_tree(&DCT_TOKEN_TREE, probabilities, DCT_EOB);
+            put_token(encoder, &mut self.token_stats, (plane as usize, band, complexity), probabilities, DCT_EOB, 0);
         }
 
+        self.mb_has_coeffs |= end_of_block_index > 0;
         // whether the block has a non zero coefficient
         end_of_block_index > 0
+    }
+
+    fn reset_pass(&mut self) {
+        let partitions = self.partitions.len();
+        self.encoder = ArithmeticEncoder::new();
+        self.partitions = (0..partitions).map(|_| ArithmeticEncoder::new()).collect();
+        self.top_complexity = vec![Complexity::default(); usize::from(self.macroblock_width)];
+        self.top_b_pred = vec![IntraMode::default(); 4 * usize::from(self.macroblock_width)];
+        self.top_border_y = vec![127u8; usize::from(self.macroblock_width) * 16 + 4];
+        self.top_border_u = vec![127u8; usize::from(self.macroblock_width) * 8];
+        self.top_border_v = vec![127u8; usize::from(self.macroblock_width) * 8];
+    }
+
+    fn encode_macroblocks(&mut self) {
+        // encode residual partitions first
+        for mby in 0..self.macroblock_height {
+            let partition_index = usize::from(mby) % self.partitions.len();
+            // reset left complexity / bpreds for left of image
+            self.left_complexity = Complexity::default();
+            self.left_b_pred = [IntraMode::default(); 4];
+
+            self.left_border_y = [129u8; 16 + 1];
+            self.left_border_u = [129u8; 8 + 1];
+            self.left_border_v = [129u8; 8 + 1];
+
+            for mbx in 0..self.macroblock_width {
+                let mut macroblock_info = self.choose_macroblock_info(mbx.into(), mby.into());
+                let index = usize::from(mby) * usize::from(self.macroblock_width) + usize::from(mbx);
+                macroblock_info.coeffs_skipped =
+                    self.macroblock_no_skip_coeff.is_some() && self.skipped.get(index).copied().unwrap_or(false);
+
+                self.write_macroblock_header(&macroblock_info, mbx.into());
+
+                let y_block_data = self.transform_luma_block(mbx.into(), mby.into(), &macroblock_info);
+                let (u_block_data, v_block_data) =
+                    self.transform_chroma_blocks(mbx.into(), mby.into(), macroblock_info.chroma_mode);
+                if macroblock_info.coeffs_skipped {
+                    // the Y2 complexity is kept by the B mode, which has no Y2 block
+                    self.left_complexity.clear(macroblock_info.luma_mode != LumaMode::B);
+                    self.top_complexity[usize::from(mbx)].clear(macroblock_info.luma_mode != LumaMode::B);
+                } else {
+                    self.mb_has_coeffs = false;
+                    self.encode_residual_data(
+                        &macroblock_info,
+                        partition_index,
+                        mbx as usize,
+                        &y_block_data,
+                        &u_block_data,
+                        &v_block_data,
+                    );
+                    if self.token_stats.is_some() {
+                        self.skipped.push(!self.mb_has_coeffs);
+                    }
+                }
+            }
+        }
     }
 
     fn encode_image(
@@ -570,47 +659,24 @@ impl<W: Write> Vp8Encoder<W> {
 
         self.setup_encoding(lossy_quality, width, height, y_bytes, u_bytes, v_bytes);
 
+        self.token_stats = Some(TokenStats::new());
+        self.encode_macroblocks();
+        self.token_probs = self.token_stats.take().map_or(COEFF_PROBS, |stats| stats.fitted());
+        self.rate_model = rate::RateModel::new(&self.token_probs);
+        self.reset_pass();
+        let total = self.skipped.len();
+        let skipped = self.skipped.iter().filter(|&&s| s).count();
+        let share = skipped as f64 / total.max(1) as f64;
+        let flag_bits = if skipped == 0 || skipped == total {
+            0.0
+        } else {
+            -(share * share.log2() + (1.0 - share) * (1.0 - share).log2()) * total as f64
+        };
+        self.macroblock_no_skip_coeff = (skipped as f64 * SKIPPED_BLOCK_BITS > flag_bits && skipped > 0)
+            .then(|| ((total - skipped) * 256 / total).clamp(1, 255) as u8);
+
         self.encode_compressed_frame_header();
-
-        // encode residual partitions first
-        for mby in 0..self.macroblock_height {
-            let partition_index = usize::from(mby) % self.partitions.len();
-            // reset left complexity / bpreds for left of image
-            self.left_complexity = Complexity::default();
-            self.left_b_pred = [IntraMode::default(); 4];
-
-            self.left_border_y = [129u8; 16 + 1];
-            self.left_border_u = [129u8; 8 + 1];
-            self.left_border_v = [129u8; 8 + 1];
-
-            for mbx in 0..self.macroblock_width {
-                let macroblock_info = self.choose_macroblock_info(mbx.into(), mby.into());
-
-                // write macroblock headers
-                self.write_macroblock_header(&macroblock_info, mbx.into());
-
-                if !macroblock_info.coeffs_skipped {
-                    let y_block_data = self.transform_luma_block(mbx.into(), mby.into(), &macroblock_info);
-
-                    let (u_block_data, v_block_data) =
-                        self.transform_chroma_blocks(mbx.into(), mby.into(), macroblock_info.chroma_mode);
-
-                    self.encode_residual_data(
-                        &macroblock_info,
-                        partition_index,
-                        mbx as usize,
-                        &y_block_data,
-                        &u_block_data,
-                        &v_block_data,
-                    );
-                } else {
-                    // since coeffs are all zero, need to set all complexities to 0
-                    // except if the luma mode is B then won't set Y2
-                    self.left_complexity.clear(macroblock_info.luma_mode != LumaMode::B);
-                    self.top_complexity[usize::from(mbx)].clear(macroblock_info.luma_mode != LumaMode::B);
-                }
-            }
-        }
+        self.encode_macroblocks();
 
         let compressed_header_encoder = std::mem::take(&mut self.encoder);
         let compressed_header_bytes = compressed_header_encoder.flush_and_get_buffer();
@@ -622,19 +688,6 @@ impl<W: Write> Vp8Encoder<W> {
         self.write_partitions()?;
 
         Ok(())
-    }
-
-    fn choose_macroblock_info(&self, _mbx: usize, _mby: usize) -> MacroblockInfo {
-        let (luma_mode, luma_bpred) = (LumaMode::DC, None);
-        let chroma_mode = ChromaMode::DC;
-
-        MacroblockInfo {
-            luma_mode,
-            luma_bpred,
-            chroma_mode,
-            segment_id: None,
-            coeffs_skipped: false,
-        }
     }
 
     // sets up the encoding of the encoder by setting all the encoder params based on the width and height
@@ -666,8 +719,8 @@ impl<W: Write> Vp8Encoder<W> {
             pixel_type: 0,
 
             filter_type: false,
-            filter_level: 63,
-            sharpness_level: 7,
+            filter_level: 0,
+            sharpness_level: 0,
         };
 
         self.top_complexity = vec![Complexity::default(); usize::from(mb_width)];
@@ -682,10 +735,17 @@ impl<W: Write> Vp8Encoder<W> {
         }
 
         let quant_index: u8 = (127 - u16::from(lossy_quality) * 127 / 100) as u8;
+        self.frame.filter_level = (FILTER_BASE + u32::from(quant_index) * FILTER_PER_QUANT_PERCENT / 100).min(FILTER_MAX) as u8;
         let quant_index_usize: usize = quant_index as usize;
 
+        let (y2, uv_delta) = (Y2_QUANT_DELTA, UV_QUANT_DELTA);
+        let shifted = |delta: i8| (i32::from(quant_index) + i32::from(delta)).clamp(0, 127) as usize;
         let quantization_indices = QuantizationIndices {
             yac_abs: quant_index,
+            y2dc_delta: (y2 != 0).then_some(y2),
+            y2ac_delta: (y2 != 0).then_some(y2),
+            uvdc_delta: (uv_delta != 0).then_some(uv_delta),
+            uvac_delta: (uv_delta != 0).then_some(uv_delta),
             ..Default::default()
         };
         self.quantization_indices = quantization_indices;
@@ -693,10 +753,10 @@ impl<W: Write> Vp8Encoder<W> {
         let segment = Segment {
             ydc: DC_QUANT[quant_index_usize],
             yac: AC_QUANT[quant_index_usize],
-            y2dc: DC_QUANT[quant_index_usize] * 2,
-            y2ac: ((i32::from(AC_QUANT[quant_index_usize]) * 155 / 100) as i16).max(8),
-            uvdc: DC_QUANT[quant_index_usize],
-            uvac: AC_QUANT[quant_index_usize],
+            y2dc: DC_QUANT[shifted(y2)] * 2,
+            y2ac: ((i32::from(AC_QUANT[shifted(y2)]) * 155 / 100) as i16).max(8),
+            uvdc: DC_QUANT[shifted(uv_delta)].min(132),
+            uvac: AC_QUANT[shifted(uv_delta)],
             ..Default::default()
         };
         self.segments[0] = segment;
@@ -774,20 +834,18 @@ impl<W: Write> Vp8Encoder<W> {
         let mut coeffs0 = get_coeffs0_from_block(&luma_blocks);
         // wht transform the y2 block and quantize it
         transform::wht4x4(&mut coeffs0);
-        for (index, value) in coeffs0.iter_mut().enumerate() {
-            let quant = if index > 0 { segment.y2ac } else { segment.y2dc };
-            *value /= i32::from(quant);
-        }
+        coeffs0 = self.rate_model.quantise(Plane::Y2, &coeffs0, i32::from(segment.y2dc), i32::from(segment.y2ac), 0);
 
         // quantize the y blocks
         for y_block in luma_blocks.chunks_exact_mut(16) {
-            for (index, y_value) in y_block.iter_mut().enumerate() {
-                if index == 0 {
-                    *y_value = 0;
-                } else {
-                    *y_value /= i32::from(segment.yac);
-                }
-            }
+            let block: [i32; 16] = (*y_block).try_into().expect("blocks of 16");
+            y_block.copy_from_slice(&self.rate_model.quantise(
+                Plane::YCoeff1,
+                &block,
+                i32::from(segment.ydc),
+                i32::from(segment.yac),
+                1,
+            ));
         }
 
         Luma16x16Coeffs {
@@ -928,9 +986,9 @@ impl<W: Write> Vp8Encoder<W> {
                 luma_blocks[block_index..][..16].copy_from_slice(&current_subblock);
 
                 // quantize and de-quantize the subblock
-                for (index, y_value) in current_subblock.iter_mut().enumerate() {
-                    let quant = if index > 0 { segment.yac } else { segment.ydc };
-                    *y_value = (*y_value / i32::from(quant)) * i32::from(quant);
+                let levels = self.rate_model.quantise(Plane::YCoeff0, &current_subblock, i32::from(segment.ydc), i32::from(segment.yac), 0);
+                for (index, (y_value, level)) in current_subblock.iter_mut().zip(levels).enumerate() {
+                    *y_value = level * i32::from(if index > 0 { segment.yac } else { segment.ydc });
                 }
                 transform::idct4x4(&mut current_subblock);
                 add_residue(&mut y_with_border, &current_subblock, y0, x0, stride);
@@ -1021,10 +1079,14 @@ impl<W: Write> Vp8Encoder<W> {
         let segment = self.segments[0];
 
         for (block, coeff_block) in chroma_blocks.chunks_exact(16).zip(chroma_coeffs.chunks_exact_mut(16)) {
-            for ((index, &value), coeff) in block.iter().enumerate().zip(coeff_block.iter_mut()) {
-                let quant = if index > 0 { segment.uvac } else { segment.uvdc };
-                *coeff = value / i32::from(quant);
-            }
+            let block: [i32; 16] = block.try_into().expect("blocks of 16");
+            coeff_block.copy_from_slice(&self.rate_model.quantise(
+                Plane::Chroma,
+                &block,
+                i32::from(segment.uvdc),
+                i32::from(segment.uvac),
+                0,
+            ));
         }
 
         chroma_coeffs

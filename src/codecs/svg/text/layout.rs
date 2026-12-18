@@ -6,6 +6,7 @@ use std::{collections::HashMap, rc::Rc};
 use unicode_script::{Script, UnicodeScript};
 
 use super::{
+    decoration::LineStyle,
     fonts::{FontCache, Metrics, Resolved},
     model::{Anchor, Baseline, Chunk, Flow, Layout, LengthAdjust, Line, Shift, SpanStyle, WritingMode},
     path_flow,
@@ -393,23 +394,33 @@ fn decoration_spans(span_start: usize, span_end: usize, clusters: &[Cluster]) ->
     spans
 }
 
-fn decoration_path(dy: f32, thickness: f32, spans: &[DecorationSpan], transform: Transform) -> Option<Path> {
-    let mut builder = PathBuilder::new();
+fn decoration_path(
+    dy: f32,
+    thickness: f32,
+    line_style: LineStyle,
+    spans: &[DecorationSpan],
+    transform: Transform,
+) -> Option<Path> {
     let mut any = false;
+    let mut builder = PathBuilder::new();
     for span in spans {
         if !(span.width > 0.0 && thickness > 0.0) {
             continue;
         }
-        let Some(rect) = Rect::from_xywh(0.0, -thickness / 2.0, span.width, thickness) else {
+        let mut run = PathBuilder::new();
+        if !line_style.add_run(&mut run, span.width, thickness) {
+            continue;
+        }
+        let Some(path) = run
+            .finish()
+            .and_then(|p| p.transform(span.transform.pre_translate(0.0, dy)))
+        else {
             continue;
         };
-        let ts = span.transform.pre_translate(0.0, dy);
-        if let Some(path) = PathBuilder::from_rect(rect).transform(ts) {
-            for segment in path.segments() {
-                push_segment(&mut builder, segment);
-            }
-            any = true;
+        for segment in path.segments() {
+            push_segment(&mut builder, segment);
         }
+        any = true;
     }
     if !any {
         return None;
@@ -436,7 +447,7 @@ fn decoration(
     spans: &[DecorationSpan],
     span_ts: Transform,
 ) -> Option<Path> {
-    style.decoration(line)?;
+    let line_style = style.decoration(line)?.line_style;
     let size = style.size;
     let offset = match (line, mode) {
         (Line::Underline, WritingMode::LeftToRight) => -metrics.underline_position(size),
@@ -446,14 +457,14 @@ fn decoration(
         (Line::LineThrough, WritingMode::LeftToRight) => -metrics.line_through_position(size),
         (Line::LineThrough, WritingMode::TopToBottom) => 0.0,
     };
-    decoration_path(offset, metrics.underline_thickness(size), spans, span_ts)
+    decoration_path(offset, metrics.underline_thickness(size), line_style, spans, span_ts)
 }
 
-/// The union of the boxes (ascent to descent, advance wide) of the visible clusters, before the span moves them.
-/// The spans of a chunk only translate or turn it by a right angle, so the box of a span is this one transformed.
-fn clusters_box(clusters: &[Cluster]) -> Option<Rect> {
+/// The union of the boxes (ascent to descent, advance wide) of the visible clusters of one span, before the span
+/// moves them. The spans of a chunk only translate or turn them by a right angle, so the box is this one transformed.
+fn clusters_box<'a>(clusters: impl Iterator<Item = &'a Cluster>) -> Option<Rect> {
     let mut bounds: Option<Rect> = None;
-    for cluster in clusters.iter().filter(|c| c.visible) {
+    for cluster in clusters.filter(|c| c.visible) {
         let advance = if cluster.advance <= 0.0 { 1.0 } else { cluster.advance };
         let Some(rect) = Rect::from_xywh(0.0, -cluster.ascent, advance, cluster.height()) else {
             continue;
@@ -493,7 +504,6 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
         if layout.writing_mode == WritingMode::TopToBottom && matches!(chunk.flow, Flow::Linear) {
             text_ts = rotate_at(text_ts, QUARTER_TURN, x, y);
         }
-        let local_box = clusters_box(&clusters);
         let mut members: Vec<Vec<usize>> = vec![Vec::new(); chunk.spans.len()];
         for (i, cluster) in clusters.iter().enumerate() {
             if let Some(index) = chunk.span_index(cluster.byte_idx) {
@@ -527,6 +537,7 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
                     union(&mut bbox, b);
                 }
             }
+            let local_box = clusters_box(members[span_index].iter().map(|i| &clusters[*i]));
             let Some(span_bounds) = local_box.and_then(|b| b.transform(span_ts)) else {
                 continue;
             };

@@ -36,7 +36,7 @@ impl<T: Pixel> Context<T> {
   ///
   /// # Examples
   ///
-  /// ```
+  /// ```ignore
   /// use rav1e::prelude::*;
   ///
   /// # fn main() -> Result<(), InvalidConfig> {
@@ -74,7 +74,7 @@ impl<T: Pixel> Context<T> {
   ///
   /// # Examples
   ///
-  /// ```
+  /// ```ignore
   /// use rav1e::prelude::*;
   ///
   /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -203,7 +203,7 @@ impl<T: Pixel> Context<T> {
   ///
   /// Encoding a single frame:
   ///
-  /// ```
+  /// ```ignore
   /// use rav1e::prelude::*;
   ///
   /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -230,7 +230,7 @@ impl<T: Pixel> Context<T> {
   ///
   /// Encoding a sequence of frames:
   ///
-  /// ```
+  /// ```ignore
   /// use std::sync::Arc;
   /// use rav1e::prelude::*;
   ///

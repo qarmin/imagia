@@ -230,6 +230,10 @@ impl PathBuilder {
         }
     }
 
+    pub fn segment_count(&self) -> usize {
+        self.verbs.len()
+    }
+
     fn push(&mut self, verb: Verb, points: &[Point]) {
         if points.iter().any(|p| !p.is_finite()) {
             self.invalid = true;

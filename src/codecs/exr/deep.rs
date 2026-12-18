@@ -20,7 +20,10 @@ pub(super) struct Part<'a> {
 
 fn i64_size(c: &mut Reader) -> Result<usize> {
     let lo = c.take(8)?;
-    let value = i64::from_le_bytes(lo.try_into().map_err(|_| corrupt("truncated deep chunk"))?);
+    let value = i64::from_le_bytes(
+        lo.try_into()
+            .map_err(|_| corrupt("truncated deep chunk").with_kind(crate::ErrorKind::Truncated))?,
+    );
     usize::try_from(value).map_err(|_| corrupt("bad deep chunk size"))
 }
 
@@ -51,7 +54,7 @@ fn sample_counts(
         .map(|b| u32::from_le_bytes(*b))
         .collect();
     if values.len() < w * h {
-        return Err(corrupt("short deep sample count table"));
+        return Err(corrupt("short deep sample count table").with_kind(crate::ErrorKind::Truncated));
     }
     let row_counts = || -> Option<(Vec<u32>, usize)> {
         let mut counts = Vec::with_capacity(w * h);

@@ -10,8 +10,10 @@ use crate::error::{CliError, Result};
 pub enum Encoder {
     Jpeg,
     JpegOptimized,
+    JpegTrellis,
     JpegYcck,
     JpegProgressive,
+    JpegProgressiveTrellis,
     JpegRestart,
     JpegProgressiveRestart,
     JpegArithmetic,
@@ -42,6 +44,7 @@ pub enum Encoder {
     Htj2k,
     Htj2kLossy,
     Jxl,
+    JxlLosslessWp,
     JxlLossy,
     JxlCicp,
     HeifJpeg,
@@ -669,11 +672,19 @@ impl Reader<'_> {
                 quality: self.quality(),
                 subsampling: self.subsampling(),
             },
+            Encoder::JpegTrellis => Encode::JpegTrellis {
+                quality: self.quality(),
+                subsampling: self.subsampling(),
+            },
             Encoder::JpegYcck => Encode::JpegYcck {
                 quality: self.quality(),
                 subsampling: self.subsampling(),
             },
             Encoder::JpegProgressive => Encode::JpegProgressive {
+                quality: self.quality(),
+                subsampling: self.subsampling(),
+            },
+            Encoder::JpegProgressiveTrellis => Encode::JpegProgressiveTrellis {
                 quality: self.quality(),
                 subsampling: self.subsampling(),
             },
@@ -845,6 +856,7 @@ impl Reader<'_> {
                 }
             }
             Encoder::Jxl => Encode::Jxl,
+            Encoder::JxlLosslessWp => Encode::JxlLosslessWp,
             Encoder::JxlLossy => Encode::JxlLossy {
                 quality: self.quality(),
             },
@@ -973,6 +985,8 @@ impl Encoder {
             self,
             Self::Jpeg
                 | Self::JpegOptimized
+                | Self::JpegTrellis
+                | Self::JpegProgressiveTrellis
                 | Self::JpegYcck
                 | Self::JpegProgressive
                 | Self::JpegRestart
@@ -1010,6 +1024,8 @@ mod tests {
         match how {
             Encode::Jpeg { .. } => Encoder::Jpeg,
             Encode::JpegOptimized { .. } => Encoder::JpegOptimized,
+            Encode::JpegTrellis { .. } => Encoder::JpegTrellis,
+            Encode::JpegProgressiveTrellis { .. } => Encoder::JpegProgressiveTrellis,
             Encode::JpegYcck { .. } => Encoder::JpegYcck,
             Encode::JpegRestart { .. } => Encoder::JpegRestart,
             Encode::JpegProgressiveRestart { .. } => Encoder::JpegProgressiveRestart,
@@ -1060,6 +1076,7 @@ mod tests {
             | Encode::Htj2kPrecincts { quality: Some(_), .. }
             | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,
+            Encode::JxlLosslessWp => Encoder::JxlLosslessWp,
             Encode::JxlLossy { .. } => Encoder::JxlLossy,
             Encode::JxlCicp { .. } => Encoder::JxlCicp,
             Encode::Rle => Encoder::Rle,

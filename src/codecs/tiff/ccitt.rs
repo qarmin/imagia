@@ -282,7 +282,10 @@ impl Bits<'_> {
         loop {
             let (mut code, mut len) = (0u16, 0u8);
             let run = loop {
-                code = (code << 1) | self.bit().ok_or_else(|| bad("truncated data"))?;
+                code = (code << 1)
+                    | self
+                        .bit()
+                        .ok_or_else(|| bad("truncated data").with_kind(crate::ErrorKind::Truncated))?;
                 len += 1;
                 if let Some(&run) = table.get(&(len, code)) {
                     break run;
@@ -308,7 +311,11 @@ enum TwoD {
 fn two_d_mode(bits: &mut Bits) -> Result<TwoD> {
     let mut code = 0u32;
     for len in 1..=7 {
-        code = (code << 1) | u32::from(bits.bit().ok_or_else(|| bad("truncated data"))?);
+        code = (code << 1)
+            | u32::from(
+                bits.bit()
+                    .ok_or_else(|| bad("truncated data").with_kind(crate::ErrorKind::Truncated))?,
+            );
         match (len, code) {
             (1, 1) => return Ok(TwoD::Vertical(0)),
             (3, 0b011) => return Ok(TwoD::Vertical(1)),

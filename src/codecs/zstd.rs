@@ -12,7 +12,7 @@ mod huff;
 mod xxh;
 pub(crate) use enc::compress;
 
-type Fail = &'static str;
+use crate::codecs::fail::Fail;
 
 const LL_DEFAULT: [i16; 36] = [
     4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1,
@@ -89,7 +89,7 @@ impl Forward<'_> {
 
     fn take(&mut self, n: u32) -> Result<u32, Fail> {
         if self.bit + n as usize > self.data.len() * 8 {
-            return Err("truncated FSE table description");
+            return Err(Fail::truncated("truncated FSE table description"));
         }
         let v = self.peek(n);
         self.bit += n as usize;
@@ -108,7 +108,7 @@ impl<'a> Backward<'a> {
     fn new(data: &'a [u8]) -> Result<Self, Fail> {
         let last = *data.last().ok_or("empty bit stream")?;
         if last == 0 {
-            return Err("bit stream without its end marker");
+            return Err("bit stream without its end marker".into());
         }
         let remaining = (data.len() * 8) as isize - last.leading_zeros() as isize - 1;
         Ok(Self { data, remaining })
@@ -189,14 +189,14 @@ impl Fse {
             }
         }
         if pos != 0 {
-            return Err("FSE counts do not fill the table");
+            return Err("FSE counts do not fill the table".into());
         }
         for entry in &mut table {
             let s = usize::from(entry.symbol);
             let state = next[s];
             next[s] += 1;
             if state == 0 {
-                return Err("bad FSE counts");
+                return Err("bad FSE counts".into());
             }
             let bits = log - state.ilog2();
             entry.bits = bits as u8;
@@ -210,7 +210,7 @@ impl Fse {
         let mut r = Forward { data, bit: 0 };
         let log = r.take(4)? + 5;
         if log > max_log {
-            return Err("FSE accuracy too high");
+            return Err("FSE accuracy too high".into());
         }
         let mut remaining = (1_i32 << log) + 1;
         let mut threshold = 1_i32 << log;
@@ -218,7 +218,7 @@ impl Fse {
         let mut counts: Vec<i16> = Vec::new();
         while remaining > 1 {
             if counts.len() > max_symbol {
-                return Err("too many FSE symbols");
+                return Err("too many FSE symbols".into());
             }
             let max = 2 * threshold - 1 - remaining;
             let low = r.peek(bits - 1) as i32;
@@ -247,7 +247,7 @@ impl Fse {
             }
         }
         if remaining != 1 || counts.len() > max_symbol + 1 {
-            return Err("bad FSE table description");
+            return Err("bad FSE table description".into());
         }
         Ok((Self::from_counts(&counts, log)?, r.bit.div_ceil(8)))
     }
@@ -302,15 +302,19 @@ impl Huffman {
         let header = *data.first().ok_or("missing Huffman tree")?;
         let (mut weights, used) = if header < 128 {
             let size = usize::from(header);
-            let stream = data.get(1..1 + size).ok_or("truncated Huffman tree")?;
+            let stream = data.get(1..1 + size).ok_or(Fail::truncated("truncated Huffman tree"))?;
             let (fse, table_len) = Fse::read(stream, 6, 255)?;
-            let mut r = Backward::new(stream.get(table_len..).ok_or("truncated Huffman tree")?)?;
+            let mut r = Backward::new(
+                stream
+                    .get(table_len..)
+                    .ok_or(Fail::truncated("truncated Huffman tree"))?,
+            )?;
             let mut a = State::new(&fse, &mut r);
             let mut b = State::new(&fse, &mut r);
             let mut w = Vec::new();
             loop {
                 if w.len() > 255 {
-                    return Err("too many Huffman weights");
+                    return Err("too many Huffman weights".into());
                 }
                 w.push(a.symbol());
                 a.update(&mut r);
@@ -328,7 +332,9 @@ impl Huffman {
             (w, 1 + size)
         } else {
             let count = usize::from(header - 127);
-            let bytes = data.get(1..1 + count.div_ceil(2)).ok_or("truncated Huffman tree")?;
+            let bytes = data
+                .get(1..1 + count.div_ceil(2))
+                .ok_or(Fail::truncated("truncated Huffman tree"))?;
             let w = (0..count)
                 .map(|i| {
                     if i % 2 == 0 {
@@ -341,16 +347,16 @@ impl Huffman {
             (w, 1 + count.div_ceil(2))
         };
         if weights.len() > 255 || weights.iter().any(|&w| w > HUF_MAX_BITS as u8) {
-            return Err("bad Huffman weights");
+            return Err("bad Huffman weights".into());
         }
         let total: u32 = weights.iter().filter(|&&w| w > 0).map(|&w| 1 << (w - 1)).sum();
         if total == 0 {
-            return Err("empty Huffman tree");
+            return Err("empty Huffman tree".into());
         }
         let bits = 32 - total.leading_zeros();
         let left = (1 << bits) - total;
         if !left.is_power_of_two() || bits > HUF_MAX_BITS {
-            return Err("bad Huffman weights");
+            return Err("bad Huffman weights".into());
         }
         weights.push(left.trailing_zeros() as u8 + 1);
         let mut table = vec![(0_u8, 0_u8); 1 << bits];
@@ -373,7 +379,7 @@ impl Huffman {
             out.push(s);
         }
         if r.remaining != 0 {
-            return Err("Huffman stream size mismatch");
+            return Err("Huffman stream size mismatch".into());
         }
         Ok(())
     }
@@ -389,7 +395,7 @@ struct Frame {
 }
 
 fn le(data: &[u8], n: usize) -> Result<u64, Fail> {
-    let b = data.get(..n).ok_or("truncated zstd header")?;
+    let b = data.get(..n).ok_or(Fail::truncated("truncated zstd header"))?;
     Ok(b.iter().rev().fold(0, |v, &x| (v << 8) | u64::from(x)))
 }
 
@@ -409,7 +415,7 @@ fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), F
             continue;
         }
         if magic != MAGIC {
-            return Err("not a zstd frame");
+            return Err("not a zstd frame".into());
         }
         at = frame(data, at + 4, out, limit)?;
     }
@@ -418,18 +424,18 @@ fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), F
 }
 
 fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<usize, Fail> {
-    let descriptor = *data.get(at).ok_or("truncated zstd header")?;
+    let descriptor = *data.get(at).ok_or(Fail::truncated("truncated zstd header"))?;
     at += 1;
     let single = descriptor & 0x20 != 0;
     if descriptor & 0x08 != 0 {
-        return Err("reserved zstd frame bit");
+        return Err("reserved zstd frame bit".into());
     }
     if !single {
         at += 1;
     }
     let dict_bytes = [0, 1, 2, 4][usize::from(descriptor & 3)];
     if dict_bytes > 0 && le(data.get(at..).unwrap_or_default(), dict_bytes)? != 0 {
-        return Err("zstd dictionaries are not supported");
+        return Err("zstd dictionaries are not supported".into());
     }
     at += dict_bytes;
     let fcs_bytes = match descriptor >> 6 {
@@ -452,22 +458,22 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
         let size = header >> 3;
         match (header >> 1) & 3 {
             0 => {
-                out.extend_from_slice(data.get(at..at + size).ok_or("truncated zstd block")?);
+                out.extend_from_slice(data.get(at..at + size).ok_or(Fail::truncated("truncated zstd block"))?);
                 at += size;
             }
             1 => {
                 if size > MAX_BLOCK {
-                    return Err("zstd block too large");
+                    return Err("zstd block too large".into());
                 }
-                let b = *data.get(at).ok_or("truncated zstd block")?;
+                let b = *data.get(at).ok_or(Fail::truncated("truncated zstd block"))?;
                 out.resize(out.len() + size, b);
                 at += 1;
             }
             2 => {
                 if size > MAX_BLOCK {
-                    return Err("zstd block too large");
+                    return Err("zstd block too large".into());
                 }
-                let block = data.get(at..at + size).ok_or("truncated zstd block")?;
+                let block = data.get(at..at + size).ok_or(Fail::truncated("truncated zstd block"))?;
                 let before = out.len();
                 if let Err(e) = compressed_block(block, out, start, &mut state) {
                     out.truncate(before);
@@ -475,7 +481,7 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
                 }
                 at += size;
             }
-            _ => return Err("reserved zstd block type"),
+            _ => return Err("reserved zstd block type".into()),
         }
         if last {
             finished = true;
@@ -489,7 +495,7 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
         let stored = le(data.get(at..).unwrap_or_default(), 4)?;
         at += 4;
         if finished && xxh::xxh64(&out[start..]) & 0xFFFF_FFFF != stored {
-            return Err("zstd content checksum mismatch");
+            return Err(Fail::checksum("zstd content checksum mismatch"));
         }
     }
     Ok(at)
@@ -506,13 +512,15 @@ fn literals(block: &[u8], state: &mut Frame) -> Result<(Vec<u8>, usize), Fail> {
             _ => ((le(block, 3)? >> 4) as usize, 3),
         };
         if size > MAX_BLOCK {
-            return Err("too many literals");
+            return Err("too many literals".into());
         }
         return if kind == 0 {
-            let lit = block.get(header..header + size).ok_or("truncated literals")?;
+            let lit = block
+                .get(header..header + size)
+                .ok_or(Fail::truncated("truncated literals"))?;
             Ok((lit.to_vec(), header + size))
         } else {
-            let b = *block.get(header).ok_or("truncated literals")?;
+            let b = *block.get(header).ok_or(Fail::truncated("truncated literals"))?;
             Ok((vec![b; size], header + 1))
         };
     }
@@ -526,9 +534,11 @@ fn literals(block: &[u8], state: &mut Frame) -> Result<(Vec<u8>, usize), Fail> {
     let regen = ((h >> 4) & mask) as usize;
     let comp = ((h >> (4 + field)) & mask) as usize;
     if regen > MAX_BLOCK {
-        return Err("too many literals");
+        return Err("too many literals".into());
     }
-    let mut body = block.get(header..header + comp).ok_or("truncated literals")?;
+    let mut body = block
+        .get(header..header + comp)
+        .ok_or(Fail::truncated("truncated literals"))?;
     if kind == 2 {
         let (tree, used) = Huffman::read(body)?;
         state.huffman = Some(tree);
@@ -547,11 +557,11 @@ fn literals(block: &[u8], state: &mut Frame) -> Result<(Vec<u8>, usize), Fail> {
             le(&body[2..], 2)? as usize,
             le(&body[4..], 2)? as usize,
         ];
-        let mut rest = body.get(6..).ok_or("truncated literals")?;
+        let mut rest = body.get(6..).ok_or(Fail::truncated("truncated literals"))?;
         let each = regen.div_ceil(4);
         let last = regen.checked_sub(3 * each).ok_or("too few literals for four streams")?;
         for s in sizes {
-            let stream = rest.get(..s).ok_or("truncated literal stream")?;
+            let stream = rest.get(..s).ok_or(Fail::truncated("truncated literal stream"))?;
             tree.decode_stream(stream, &mut lit, each)?;
             rest = &rest[s..];
         }
@@ -574,7 +584,9 @@ fn table(
             Ok(0)
         }
         1 => {
-            *slot = Some(Fse::rle(*data.first().ok_or("truncated sequence table")?));
+            *slot = Some(Fse::rle(
+                *data.first().ok_or(Fail::truncated("truncated sequence table"))?,
+            ));
             Ok(1)
         }
         2 => {
@@ -585,7 +597,7 @@ fn table(
         _ => slot
             .as_ref()
             .map(|_| 0)
-            .ok_or("repeated sequence table without a previous one"),
+            .ok_or(Fail::from("repeated sequence table without a previous one")),
     }
 }
 
@@ -625,15 +637,15 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
         }
         1..128 => (usize::from(b0), 1),
         128..255 => (
-            (usize::from(b0 - 128) << 8) + usize::from(*rest.get(1).ok_or("truncated")?),
+            (usize::from(b0 - 128) << 8) + usize::from(*rest.get(1).ok_or(Fail::truncated("truncated"))?),
             2,
         ),
         255 => (le(&rest[1..], 2)? as usize + 0x7F00, 3),
     };
-    rest = rest.get(header..).ok_or("truncated sequences")?;
-    let modes = *rest.first().ok_or("truncated sequences")?;
+    rest = rest.get(header..).ok_or(Fail::truncated("truncated sequences"))?;
+    let modes = *rest.first().ok_or(Fail::truncated("truncated sequences"))?;
     if modes & 3 != 0 {
-        return Err("reserved sequence mode bits");
+        return Err("reserved sequence mode bits".into());
     }
     rest = &rest[1..];
     let n = table(modes >> 6, rest, &mut state.ll, (&LL_DEFAULT, 6), 9, 35)?;
@@ -643,7 +655,7 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
     let n = table((modes >> 2) & 3, rest, &mut state.ml, (&ML_DEFAULT, 6), 9, 52)?;
     rest = &rest[n..];
     let (Some(ll_t), Some(of_t), Some(ml_t)) = (&state.ll, &state.of, &state.ml) else {
-        return Err("missing sequence tables");
+        return Err("missing sequence tables".into());
     };
     let mut r = Backward::new(rest)?;
     let mut ll = State::new(ll_t, &mut r);
@@ -657,7 +669,7 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
         let ll_code = usize::from(ll.symbol());
         let ml_code = usize::from(ml.symbol());
         if of_code > 31 || ll_code > 35 || ml_code > 52 {
-            return Err("bad sequence code");
+            return Err("bad sequence code".into());
         }
         let offset_value = (1_u64 << of_code) as usize + r.take(of_code) as usize;
         let match_len = if ml_code < 32 {
@@ -679,7 +691,7 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
         }
         let offset = resolve_offset(offset_value, lit_len, reps)?;
         if out.len() - block_start + lit_len + match_len > MAX_BLOCK {
-            return Err("zstd block content too large");
+            return Err("zstd block content too large".into());
         }
         let literals = lit
             .get(lit_at..lit_at + lit_len)
@@ -687,7 +699,7 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
         out.extend_from_slice(literals);
         lit_at += lit_len;
         if offset > out.len() - frame_start {
-            return Err("zstd offset beyond the frame");
+            return Err("zstd offset beyond the frame".into());
         }
         let from = out.len() - offset;
         if offset >= match_len {
@@ -699,7 +711,7 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
         }
     }
     if r.remaining != 0 {
-        return Err("sequence stream size mismatch");
+        return Err("sequence stream size mismatch".into());
     }
     out.extend_from_slice(&lit[lit_at..]);
     Ok(())
@@ -708,6 +720,23 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorKind;
+
+    #[test]
+    fn a_cut_frame_is_truncated_and_a_bad_content_checksum_is_reported() {
+        let data: Vec<u8> = (0..5000_u32).map(|i| (i * i / 7) as u8).collect();
+        let frame = compress(&data);
+        for cut in [3, 12] {
+            let err = decompress(&frame[..frame.len() - cut], data.len()).unwrap_err();
+            assert_eq!(err.into_error("test").kind(), ErrorKind::Truncated, "cut {cut}");
+        }
+        let mut bad = frame;
+        let last = bad.len() - 1;
+        bad[last] ^= 0xFF;
+        if let Err(err) = decompress(&bad, data.len()) {
+            assert_eq!(err.into_error("test").kind(), ErrorKind::BadChecksum);
+        }
+    }
 
     #[test]
     fn default_distributions_fill_their_tables() {

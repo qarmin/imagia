@@ -20,7 +20,7 @@ fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
         if length == 1 {
             let large = bytes
                 .get(pos + 8..pos + 16)
-                .ok_or_else(|| corrupt("truncated box header"))?;
+                .ok_or_else(|| corrupt("truncated box header").with_kind(crate::ErrorKind::Truncated))?;
             length = u64::from_be_bytes(large.try_into().expect("8 bytes")) as usize;
             header = 16;
         } else if length == 0 {

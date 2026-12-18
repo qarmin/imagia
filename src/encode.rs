@@ -92,6 +92,18 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// Like `JpegOptimized` with rate distortion optimised quantisation (levels that cost many bits for little error
+    /// are lowered or dropped): about 5 to 10 percent smaller files at the same PSNR; slower.
+    JpegTrellis {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// `JpegProgressive` with the quantisation of `JpegTrellis` and the smallest of three scan scripts (libjpeg's
+    /// default, one without successive approximation, one with a single bit of it).
+    JpegProgressiveTrellis {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Sequential Huffman JPEG with a restart marker (DRI) every `interval` MCUs, optionally with per-image tables;
     /// the same pixels as `Jpeg`.
     JpegRestart {
@@ -184,7 +196,7 @@ pub enum Encode {
     },
     /// PNG with level 1 compression for photo-like data (when a sample shows it is about as small) and level 4 otherwise.
     Png,
-    /// PNG with the deflate level (0 to 10; 1 is fdeflate, several times faster than the others and about as small on photos) and a row filter strategy; palette reduction as in `Png`.
+    /// PNG with the deflate level (0 to 11; 11 is an own deflate with an iterated shortest-path choice of the matches (about 5 percent smaller than 10 on drawings, several times slower, as small as Zopfli); 1 is fdeflate, several times faster than the others and about as small on photos) and a row filter strategy; palette reduction as in `Png`.
     PngWith {
         level: u8,
         filter: PngFilter,
@@ -346,7 +358,9 @@ pub enum Encode {
         decompositions: u8,
     },
     Jxl,
-    /// JPEG XL `VarDCT` (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
+    /// Lossless JPEG XL with a `YCoCg` transform, the weighted predictor and rANS: smaller files than `Jxl`, slower.
+    JxlLosslessWp,
+    /// JPEG XL `VarDCT` (XYB colour, 8x8 to 32x32 transforms, adaptive quantiser, Gaborish and EPF); alpha is stored exactly; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
         quality: u8,
     },
@@ -443,6 +457,8 @@ impl Encode {
         match self {
             Self::Jpeg { .. }
             | Self::JpegOptimized { .. }
+            | Self::JpegTrellis { .. }
+            | Self::JpegProgressiveTrellis { .. }
             | Self::JpegRestart { .. }
             | Self::JpegProgressiveRestart { .. }
             | Self::JpegArithmeticRestart { .. }
@@ -483,7 +499,7 @@ impl Encode {
             | Self::Htj2kSize { .. }
             | Self::Htj2kPrecincts { .. }
             | Self::Htj2kTiled { .. } => Format::Htj2k,
-            Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
+            Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } | Self::JxlLosslessWp => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
             Self::Pnm | Self::PnmAscii | Self::Pfm => Format::Pnm,

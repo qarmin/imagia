@@ -113,6 +113,49 @@ fn main() {
             near: 0,
             rows: other[4..].parse().unwrap(),
         },
+        "jxl" => Encode::Jxl,
+        "png" => Encode::Png,
+        "png4" => Encode::PngWith {
+            level: 4,
+            filter: imagia::PngFilter::Adaptive,
+        },
+        "png1" => Encode::PngWith {
+            level: 1,
+            filter: imagia::PngFilter::Adaptive,
+        },
+        "png10none" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::None,
+        },
+        "png10sub" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Sub,
+        },
+        "png10up" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Up,
+        },
+        "png10average" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Average,
+        },
+        "png10paeth" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Paeth,
+        },
+        "png11" => Encode::PngWith {
+            level: 11,
+            filter: imagia::PngFilter::Adaptive,
+        },
+        "png11up" => Encode::PngWith {
+            level: 11,
+            filter: imagia::PngFilter::Up,
+        },
+        "png10" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Adaptive,
+        },
+        "jxlwp" => Encode::JxlLosslessWp,
         "jlss0" => Encode::JpegLsSample { near: 0 },
         "jlss3" => Encode::JpegLsSample { near: 3 },
         "jlsp3" => Encode::JpegLsSeparate { near: 3 },

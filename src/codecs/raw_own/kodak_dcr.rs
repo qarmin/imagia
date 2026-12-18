@@ -175,7 +175,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         .ok()
         .zip(usize::try_from(count).ok())
         .and_then(|(o, c)| tiff.data.get(o..o.checked_add(c)?))
-        .ok_or_else(|| corrupt("strip outside the file"))?;
+        .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
     let starts = row_starts(data, width, height)?;
     let mut samples = vec![0_u16; width * height];
     crate::threading::for_each_chunk_mut(&mut samples, width * 64, options.threads, |band, rows| {

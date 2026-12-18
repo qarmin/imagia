@@ -1,0 +1,332 @@
+//! Sections of the lossy frame: headers, LF global (with the alpha stream), LF groups with the block metadata.
+
+use super::{
+    B_QM_SCALE, Coefficients, EPF_ITERATIONS, EPF_SHARPNESS, GROUP_PIXELS, LF_GROUP_BLOCKS, X_QM_SCALE, bits::BitSink,
+    entropy, modular,
+};
+use crate::codecs::jxl_dec::modular::predictor::Predictor;
+
+pub(super) fn lf_global(global_scale: u32, dc_quant: u32, alpha: Option<&AlphaPlane>) -> BitSink {
+    let mut out = BitSink::new();
+    out.flag(true);
+    out.u32_dist(global_scale, [(11, 1), (11, 2049), (12, 4097), (16, 8193)]);
+    out.u32_dist(dc_quant, [(0, 16), (5, 1), (8, 1), (16, 1)]);
+    out.flag(false);
+    out.put(4, 0);
+    out.put(4, 0);
+    out.put(4, 0);
+    out.put(4, 0);
+    let map: Vec<u8> = (0..39).map(|i| (i / 13) as u8).collect();
+    entropy::write_cluster_map(&mut out, &map, 3);
+    out.flag(true);
+    out.flag(false);
+    if let Some(alpha) = alpha {
+        if alpha.width <= GROUP_PIXELS && alpha.height <= GROUP_PIXELS {
+            alpha.write_rect(&mut out, 0, 0, alpha.width, alpha.height);
+        } else {
+            modular::write_empty_stream(&mut out, &alpha_tree());
+        }
+    }
+    out
+}
+
+pub(super) struct AlphaPlane {
+    pub(super) width: usize,
+    pub(super) height: usize,
+    data: Vec<i32>,
+}
+
+impl AlphaPlane {
+    pub(super) fn new(plane: &[u16], width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            data: plane.iter().map(|&v| i32::from(v)).collect(),
+        }
+    }
+
+    pub(super) fn write_rect(&self, out: &mut BitSink, x0: usize, y0: usize, w: usize, h: usize) {
+        let data: Vec<i32> = (0..h)
+            .flat_map(|y| {
+                self.data[(y0 + y) * self.width + x0..(y0 + y) * self.width + x0 + w]
+                    .iter()
+                    .copied()
+            })
+            .collect();
+        let channel = modular::Channel {
+            width: w,
+            height: h,
+            data: &data,
+        };
+        let tree = match data.split_first() {
+            Some((&first, rest)) if rest.iter().all(|&v| v == first) => modular::Tree::Leaf(Predictor::Zero, first),
+            _ => alpha_tree(),
+        };
+        modular::write_adaptive_stream(out, &[channel], &tree);
+    }
+}
+
+const DC_ERROR_SPLITS: [i32; 5] = [2, 6, 16, 40, 100];
+
+/// Weighted predictor with the leaf chosen by the size of its recent errors.
+fn by_error() -> modular::Tree {
+    use modular::{PROPERTY_MAX_ERROR, Tree};
+    let mut tree = Tree::Leaf(Predictor::SelfCorrecting, 0);
+    for &split in &DC_ERROR_SPLITS {
+        tree = Tree::Split {
+            property: PROPERTY_MAX_ERROR,
+            value: split,
+            above: Box::new(Tree::Leaf(Predictor::SelfCorrecting, 0)),
+            below: Box::new(tree),
+        };
+    }
+    tree
+}
+
+fn alpha_tree() -> modular::Tree {
+    by_error()
+}
+
+fn dc_tree() -> modular::Tree {
+    use modular::{PROPERTY_CHANNEL, Tree};
+    let by_error = by_error;
+    let split_channel = |value: i32, above: Tree, below: Tree| Tree::Split {
+        property: PROPERTY_CHANNEL,
+        value,
+        above: Box::new(above),
+        below: Box::new(below),
+    };
+    split_channel(1, by_error(), split_channel(0, by_error(), by_error()))
+}
+
+pub(super) fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize) -> BitSink {
+    let (bw, bh) = blocks;
+    let (x0, y0) = ((index % per_row) * LF_GROUP_BLOCKS, (index / per_row) * LF_GROUP_BLOCKS);
+    let (w, h) = (LF_GROUP_BLOCKS.min(bw - x0), LF_GROUP_BLOCKS.min(bh - y0));
+    let mut planes: [Vec<i32>; 3] = std::array::from_fn(|_| Vec::with_capacity(w * h));
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..3 {
+                planes[c].push(coeffs.dc[c][(y0 + y) * bw + x0 + x]);
+            }
+        }
+    }
+    let mut out = BitSink::new();
+    out.put(2, 0);
+    let channel = |data| modular::Channel {
+        width: w,
+        height: h,
+        data,
+    };
+    modular::write_adaptive_stream(
+        &mut out,
+        &[
+            channel(&planes[1][..]),
+            channel(&planes[0][..]),
+            channel(&planes[2][..]),
+        ],
+        &dc_tree(),
+    );
+    let mut kinds = Vec::new();
+    let mut multipliers = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let block = &coeffs.blocks[coeffs.owner[(y0 + y) * bw + x0 + x]];
+            if (block.x, block.y) == (x0 + x, y0 + y) {
+                kinds.push(block.kind.type_id());
+                multipliers.push(block.mul as i32 - 1);
+            }
+        }
+    }
+    let nb_blocks = kinds.len();
+    let nb_bits = (w * h).next_power_of_two().trailing_zeros();
+    out.put(nb_bits, (nb_blocks - 1) as u64);
+    let zeros = vec![0i32; (w * h * 2).max((w.div_ceil(8)) * (h.div_ceil(8)))];
+    let cfl = (w * 8).div_ceil(64) * (h * 8).div_ceil(64);
+    let cfl_size = ((w * 8).div_ceil(64), (h * 8).div_ceil(64));
+    let block_info: Vec<i32> = kinds.into_iter().chain(multipliers).collect();
+    let sharpness = vec![EPF_SHARPNESS; w * h];
+    let meta = [
+        modular::Channel {
+            width: cfl_size.0,
+            height: cfl_size.1,
+            data: &zeros[..cfl],
+        },
+        modular::Channel {
+            width: cfl_size.0,
+            height: cfl_size.1,
+            data: &zeros[..cfl],
+        },
+        modular::Channel {
+            width: nb_blocks,
+            height: 2,
+            data: &block_info,
+        },
+        modular::Channel {
+            width: w,
+            height: h,
+            data: &sharpness,
+        },
+    ];
+    let leaf = |offset| modular::Node::Leaf {
+        predictor: Predictor::Zero,
+        offset,
+    };
+    let tree = [
+        modular::Node::Decision { property: 0, value: 1 },
+        modular::Node::Decision { property: 0, value: 2 },
+        leaf(0),
+        leaf(EPF_SHARPNESS),
+        modular::Node::Decision { property: 2, value: 0 },
+        modular::Node::Leaf {
+            predictor: Predictor::Gradient,
+            offset: 0,
+        },
+        leaf(0),
+    ];
+    let leaf_of = |channel: usize, _x: usize, y: usize| match (channel, y) {
+        (0 | 1, _) => 0,
+        (3, _) => 1,
+        (_, 0) => 3,
+        _ => 2,
+    };
+    modular::write_leaf_stream(&mut out, &meta, &tree, Predictor::Zero, false, &leaf_of);
+    out
+}
+
+pub(super) fn image_header(w: usize, h: usize, bits: u8, gray: bool, alpha: bool) -> BitSink {
+    image_header_with(w, h, bits, gray, alpha, true)
+}
+
+pub(super) fn image_header_with(w: usize, h: usize, bits: u8, gray: bool, alpha: bool, xyb: bool) -> BitSink {
+    let mut out = BitSink::new();
+    out.put(16, 0x0AFF);
+    out.flag(false);
+    let size = [(9, 1), (13, 1), (18, 1), (30, 1)];
+    out.u32_dist(h as u32, size);
+    out.put(3, 0);
+    out.u32_dist(w as u32, size);
+    out.flag(false);
+    out.flag(false);
+    out.flag(false);
+    if bits == 8 {
+        out.put(2, 0);
+    } else {
+        out.put(2, 0b11);
+        out.put(6, u64::from(bits - 1));
+    }
+    out.flag(bits <= 14);
+    if alpha {
+        out.put(2, 1);
+        if bits == 8 {
+            out.flag(true);
+        } else {
+            out.flag(false);
+            out.put(2, 0);
+            out.flag(false);
+            out.put(2, 0b11);
+            out.put(6, u64::from(bits - 1));
+            out.put(2, 0);
+            out.put(2, 0);
+            out.flag(false);
+        }
+    } else {
+        out.put(2, 0);
+    }
+    out.flag(xyb);
+    if gray {
+        out.flag(false);
+        out.flag(false);
+        out.put(2, 1);
+        out.put(2, 1);
+        out.flag(false);
+        out.put(2, 2);
+        out.put(4, 13 - 2);
+        out.put(2, 1);
+    } else {
+        out.flag(true);
+    }
+    out.put(2, 0);
+    out.flag(true);
+    out.pad_to_byte();
+    out
+}
+
+pub(super) fn frame_header(sections: &[usize], alpha: bool) -> BitSink {
+    let mut out = BitSink::new();
+    out.flag(false);
+    out.put(2, 0);
+    out.flag(false);
+    out.put(2, 0);
+    out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
+    out.put(3, u64::from(X_QM_SCALE));
+    out.put(3, u64::from(B_QM_SCALE));
+    out.put(2, 0);
+    out.flag(false);
+    out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
+    out.flag(true);
+    out.put(2, 0);
+    out.flag(false);
+    out.flag(true);
+    out.flag(false);
+    out.put(2, EPF_ITERATIONS);
+    if EPF_ITERATIONS > 0 {
+        for _ in 0..3 {
+            out.flag(false);
+        }
+    }
+    out.put(2, 0);
+    out.put(2, 0);
+    out.flag(false);
+    out.pad_to_byte();
+    for &size in sections {
+        out.u32_dist(size as u32, [(10, 0), (14, 1024), (22, 17408), (30, 4_211_712)]);
+    }
+    out.pad_to_byte();
+    out
+}
+
+/// Header of a modular frame of a non-XYB image: 256 pixel groups, no loop filters; `alpha` adds the extra channel's fields.
+pub(super) fn modular_frame_header(sections: &[usize], alpha: bool) -> BitSink {
+    let mut out = BitSink::new();
+    out.flag(false);
+    out.put(2, 0);
+    out.flag(true);
+    out.put(2, 0);
+    out.flag(false);
+    out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
+    out.put(2, 1);
+    out.put(2, 0);
+    out.flag(false);
+    out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
+    out.flag(true);
+    out.put(2, 0);
+    out.flag(false);
+    out.flag(false);
+    out.put(2, 0);
+    out.put(2, 0);
+    out.put(2, 0);
+    out.flag(false);
+    out.pad_to_byte();
+    for &size in sections {
+        out.u32_dist(size as u32, [(10, 0), (14, 1024), (22, 17408), (30, 4_211_712)]);
+    }
+    out.pad_to_byte();
+    out
+}
+
+pub(super) fn by_error_tree() -> modular::Tree {
+    by_error()
+}

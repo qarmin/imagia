@@ -30,14 +30,36 @@ impl Order {
     }
 }
 
+/// The file size field (unset when 0 or all ones) does not exceed the file; writers pad or round it down, so a longer file is accepted.
+pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
+    let order = match bytes.get(..4) {
+        Some(b"SDPX") => true,
+        Some(b"XPDS") => false,
+        _ => return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader)),
+    };
+    let field = bytes
+        .get(16..20)
+        .and_then(|b| <[u8; 4]>::try_from(b).ok())
+        .ok_or_else(|| Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::Truncated))?;
+    let size = if order {
+        u32::from_be_bytes(field)
+    } else {
+        u32::from_le_bytes(field)
+    };
+    if size != 0 && size != u32::MAX && size as usize > bytes.len() {
+        return Err(Error::corrupt(CODEC, "file is shorter than the size field").with_kind(crate::ErrorKind::Truncated));
+    }
+    Ok(())
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < 812 {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let o = Order(match &bytes[..4] {
         b"SDPX" => true,
         b"XPDS" => false,
-        _ => return Err(Error::corrupt(CODEC, "missing header")),
+        _ => return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader)),
     });
     let (offset, elements) = (o.u32(bytes, 4), o.u16(bytes, 770));
     let (w, h) = (o.u32(bytes, 772), o.u32(bytes, 776));
@@ -81,14 +103,32 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     // writers differ on padding rows to 32-bit words (ImageMagick does for 8-bit, not for 16-bit): take the padded layout when the file is long enough
     let padded = row_bytes.div_ceil(4) * 4;
-    let row_stride = if bytes.len().saturating_sub(start) >= padded * h {
+    let declared_len = if options.partial { o.u32(bytes, 16) } else { 0 };
+    let row_stride = if bytes
+        .len()
+        .saturating_sub(start)
+        .max(declared_len.saturating_sub(start))
+        >= padded * h
+    {
         padded
     } else {
         row_bytes
     };
-    let data = bytes
-        .get(start..start + row_stride * h)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+    let available = bytes.get(start..).unwrap_or_default();
+    let rows_read = if options.partial {
+        if available.is_empty() {
+            return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated));
+        }
+        (available.len() / row_stride).min(h)
+    } else {
+        h
+    };
+    let data = available
+        .get(..row_stride * rows_read)
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))?;
+    if rows_read < h {
+        crate::report::record_rows(rows_read, h);
+    }
     let mut out: Vec<u16> = Vec::with_capacity(samples_per_row * h);
     for row in data.chunks_exact(row_stride) {
         match (depth, packing) {
@@ -109,6 +149,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             })),
         }
     }
+    out.resize(samples_per_row * h, 0);
     Image::from_samples(w as u32, h as u32, bits, color, out)
 }
 

@@ -65,9 +65,9 @@ impl Huffman {
             let count = usize::from(bits[len - 1]);
             valoffset[len] = k as i32 - code;
             for _ in 0..count {
-                let symbol = *values
-                    .get(k)
-                    .ok_or_else(|| corrupt("Huffman table shorter than its counts"))?;
+                let symbol = *values.get(k).ok_or_else(|| {
+                    corrupt("Huffman table shorter than its counts").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 if code >= 1 << len {
                     return Err(corrupt("Huffman code overflow"));
                 }
@@ -527,15 +527,19 @@ impl Parser<'_> {
                 _ => {}
             }
             let len = usize::from(u16::from_be_bytes([
-                *data.get(self.at + 2).ok_or_else(|| corrupt("short"))?,
-                *data.get(self.at + 3).ok_or_else(|| corrupt("short"))?,
+                *data
+                    .get(self.at + 2)
+                    .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
+                *data
+                    .get(self.at + 3)
+                    .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
             ]));
             let Some(seg) = data.get(self.at + 4..self.at + 2 + len) else {
                 if self.partial && matches!(marker, 0xE0..=0xEF | 0xFE) {
                     self.at = self.next_known_marker(self.at + 2);
                     continue;
                 }
-                return Err(corrupt("segment past the end"));
+                return Err(corrupt("segment past the end").with_kind(crate::ErrorKind::Truncated));
             };
             let next = self.at + 2 + len;
             match marker {
@@ -555,9 +559,11 @@ impl Parser<'_> {
                         let counts: [u8; 16] = seg
                             .get(p + 1..p + 17)
                             .and_then(|b| b.try_into().ok())
-                            .ok_or_else(|| corrupt("short DHT"))?;
+                            .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                         let n: usize = counts.iter().map(|&b| usize::from(b)).sum();
-                        let values = seg.get(p + 17..p + 17 + n).ok_or_else(|| corrupt("short DHT"))?;
+                        let values = seg
+                            .get(p + 17..p + 17 + n)
+                            .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                         self.stream.huffman.push(HuffSpec {
                             class,
                             slot,
@@ -572,7 +578,9 @@ impl Parser<'_> {
                     while p < seg.len() {
                         let (pq, tq) = (seg[p] >> 4, usize::from(seg[p] & 3));
                         let size = if pq == 0 { 64 } else { 128 };
-                        let body = seg.get(p + 1..p + 1 + size).ok_or_else(|| corrupt("short DQT"))?;
+                        let body = seg
+                            .get(p + 1..p + 1 + size)
+                            .ok_or_else(|| corrupt("short DQT").with_kind(crate::ErrorKind::Truncated))?;
                         for k in 0..64 {
                             self.stream.qt[tq][NATURAL_ORDER[k]] = if pq == 0 {
                                 u16::from(body[k])
@@ -631,13 +639,16 @@ impl Parser<'_> {
     }
 
     fn read_scan(&self, seg: &[u8], frame: &Frame, start: usize) -> Result<Scan> {
-        let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
+        let ns = usize::from(
+            *seg.first()
+                .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+        );
         if ns == 0 || ns > MAX_COMPS_IN_SCAN || ns > frame.comps.len() {
             return Err(corrupt("SOS component count"));
         }
         let tail = seg
             .get(1 + 2 * ns..1 + 2 * ns + 3)
-            .ok_or_else(|| corrupt("short SOS"))?;
+            .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?;
         let mut comps = Vec::with_capacity(ns);
         let (mut td, mut ta) = ([0; MAX_COMPS_IN_SCAN], [0; MAX_COMPS_IN_SCAN]);
         for k in 0..ns {
@@ -679,7 +690,10 @@ impl Parser<'_> {
 
 /// A baseline frame named by the components of the first SOS, for a stream whose SOF is gone.
 fn assumed_frame(sos: &[u8], width: usize, height: usize, sampling: (usize, usize)) -> Result<Frame> {
-    let ns = usize::from(*sos.first().ok_or_else(|| corrupt("short SOS"))?);
+    let ns = usize::from(
+        *sos.first()
+            .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+    );
     if !matches!(ns, 1 | 3) || sos.len() < 1 + 2 * ns {
         return Err(corrupt("SOS component count"));
     }
@@ -1338,7 +1352,7 @@ fn decode_sequential<const AVX2: bool>(
                     step = decode_mcu::<AVX2>(&mut bits, &mut frame.comps, geo, tables, &mut preds, (mx, my));
                 }
                 if step.is_ok() && damage != Damage::Tolerate && bits.overrun() {
-                    step = Err(corrupt("truncated scan"));
+                    step = Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
                 }
                 if let Err(e) = step {
                     if !partial || index == 0 {
@@ -1481,7 +1495,7 @@ fn decode_sequential_banded<const AVX2: bool>(
                 let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
                 decode_mcu::<AVX2>(&mut bits, &mut comps, geo, tables, &mut preds, (mx, my))?;
                 if damage == Damage::Reject && bits.overrun() {
-                    return Err(corrupt("truncated scan"));
+                    return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
                 }
                 mcu_count += 1;
             }
@@ -1606,7 +1620,7 @@ fn collect_coefficients(
             } else {
                 decoded?;
                 if damage == Damage::Reject && bits.overrun() {
-                    return Err(corrupt("truncated scan"));
+                    return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
                 }
             }
             stop_at = bits.at;
@@ -2058,7 +2072,7 @@ impl Walk<'_> {
     /// A partial decode does not take blocks that were read from the zero padding after the end of the data.
     fn check_overrun(&self, bits: &Bits<'_>) -> Result<()> {
         if self.partial && bits.overrun() {
-            return Err(corrupt("truncated scan"));
+            return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
         }
         Ok(())
     }

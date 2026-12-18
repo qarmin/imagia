@@ -207,7 +207,7 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
     let p: Vec<i32> = (0..4)
         .map(|i| word(2 + 2 * i).map(i32::from))
         .collect::<Option<_>>()
-        .ok_or_else(|| corrupt("short NEF linearization tag"))?;
+        .ok_or_else(|| corrupt("short NEF linearization tag").with_kind(crate::ErrorKind::Truncated))?;
     let max = 1_usize << bits;
     let curve_end = 12 + 2 * usize::from(word(10).unwrap_or(0));
     let split = if curve_end <= 562 { word(562).unwrap_or(0) } else { 0 };
@@ -221,7 +221,7 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
         (0x44, Some(n)) if (2..=1025).contains(&n) => (0..usize::from(n))
             .map(|i| word(12 + 2 * i))
             .collect::<Option<_>>()
-            .ok_or_else(|| corrupt("short NEF curve"))?,
+            .ok_or_else(|| corrupt("short NEF curve").with_kind(crate::ErrorKind::Truncated))?,
         _ => Vec::new(),
     };
     let curve = if points.len() >= 2 {
@@ -336,7 +336,7 @@ fn decompress(
             if partial {
                 return Ok(out);
             }
-            return Err(corrupt("NEF stream ends early"));
+            return Err(corrupt("NEF stream ends early").with_kind(crate::ErrorKind::Truncated));
         }
     }
     Ok(out)
@@ -356,7 +356,7 @@ fn sixteen_bit_words(
             .ok()
             .zip(usize::try_from(len).ok())
             .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
-            .ok_or_else(|| corrupt("strip outside the file"))?;
+            .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
         out.extend(data.as_chunks::<2>().0.iter().map(|c| {
             if tiff.little {
                 u16::from_le_bytes(*c)
@@ -366,7 +366,7 @@ fn sixteen_bit_words(
         }));
     }
     if out.len() < width * height {
-        return Err(corrupt("NEF strips shorter than the image"));
+        return Err(corrupt("NEF strips shorter than the image").with_kind(crate::ErrorKind::Truncated));
     }
     out.truncate(width * height);
     Ok(out)
@@ -438,12 +438,12 @@ fn packed_in_little_words(
             .ok()
             .zip(usize::try_from(len).ok())
             .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
-            .ok_or_else(|| corrupt("strip outside the file"))?;
+            .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
         data.extend_from_slice(strip);
     }
     let stride = (width * usize::from(bits)).div_ceil(8);
     if data.len() < stride * height {
-        return Err(corrupt("NEF strips shorter than the image"));
+        return Err(corrupt("NEF strips shorter than the image").with_kind(crate::ErrorKind::Truncated));
     }
     for word in data.as_chunks_mut::<4>().0 {
         word.reverse();
@@ -527,7 +527,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                     let data = tiff
                         .data
                         .get(offset..offset + padded * height)
-                        .ok_or_else(|| corrupt("strip outside the file"))?;
+                        .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
                     stored_width = width.div_ceil(10) * 10;
                     let mut out = Vec::with_capacity(stored_width * height);
                     for group in data.as_chunks::<16>().0 {
@@ -546,9 +546,9 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                         .checked_add(len)
                         .map(|end| if options.partial { end.min(tiff.data.len()) } else { end })
                         .and_then(|end| tiff.data.get(offset..end))
-                        .ok_or_else(|| corrupt("strip outside the file"))?;
+                        .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
                     if width * height > len.saturating_mul(4) {
-                        return Err(corrupt("NEF stream too short for its size"));
+                        return Err(corrupt("NEF stream too short for its size").with_kind(crate::ErrorKind::Truncated));
                     }
                     decompress(data, width, height, bits, &lin, options.partial)?
                 }
@@ -566,7 +566,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let data = offset
                 .checked_add(len)
                 .and_then(|end| tiff.data.get(offset..end))
-                .ok_or_else(|| corrupt("strip outside the file"))?;
+                .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
             if len >= width * height * 2 {
                 data.as_chunks::<2>()
                     .0

@@ -27,16 +27,37 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     (space, depth, data)
 }
 
-pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
-    if !matches!(image.color(), ColorType::Rgb | ColorType::Gray) {
-        return Err(Error::unsupported(CODEC, "lossy encoding of images with alpha"));
+pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result<Vec<u8>> {
+    if image.color() == ColorType::Cmyk {
+        return Err(Error::unsupported(CODEC, "lossy encoding of CMYK images"));
     }
+    let mut planes = image.planes();
+    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
     super::jxl_lossy::encode(
-        &image.planes(),
+        &planes,
+        alpha.as_deref(),
         image.width() as usize,
         image.height() as usize,
         image.bits(),
         quality,
+        threads,
+    )
+}
+
+/// Lossless with the weighted predictor and rANS (`jxl_lossy::lossless`): smaller than `encode`, slower.
+pub(crate) fn encode_lossless_wp(image: &Image, threads: usize) -> Result<Vec<u8>> {
+    if image.color() == ColorType::Cmyk {
+        return Err(Error::unsupported(CODEC, "CMYK images"));
+    }
+    let mut planes = image.planes();
+    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    super::jxl_lossy::lossless::encode(
+        &planes,
+        alpha.as_deref(),
+        image.width() as usize,
+        image.height() as usize,
+        image.bits(),
+        threads,
     )
 }
 

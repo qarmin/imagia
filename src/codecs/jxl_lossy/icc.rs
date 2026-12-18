@@ -48,7 +48,7 @@ fn write_stream(out: &mut BitSink, stream: &[u8]) {
         (b2, b1) = (b1, byte);
     }
     out.u64_value(stream.len() as u64);
-    let coder = Coder::build(CONTEXTS, [&tokens[..]]);
+    let mut coder = Coder::build(CONTEXTS, [&tokens[..]]);
     coder.write_header(out);
     for &(ctx, value) in &tokens {
         coder.put(out, ctx, value);
@@ -62,7 +62,7 @@ pub(crate) fn embed(codestream: &[u8], profile: &[u8]) -> Result<Vec<u8>> {
     }
     let body = codestream
         .strip_prefix(&SIGNATURE)
-        .ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature").with_kind(crate::ErrorKind::BadHeader))?;
     let mut reader = BitReader::new(body);
     let header = ImageHeader::parse(&mut reader)?;
     let header_end = reader.bit_position();

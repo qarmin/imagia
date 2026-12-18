@@ -72,8 +72,10 @@ pub(crate) enum Deflate {
     /// `miniz_oxide` at a level 0 to 10 in parallel blocks, except level 1: fdeflate, a few times faster than miniz's
     /// level 1 and about as small on photos, much larger on drawings and text.
     Level(u8),
-    /// Level 1 when a sample of the data compresses about as well with fdeflate as with miniz's level 1, else level 4.
+    /// Level 1 when a sample of the data compresses about as well with fdeflate as with miniz's levels 1 and 4, else level 4.
     Auto,
+    /// An iterated shortest-path choice of the matches (`optimal.rs`): several times slower than level 10 and a few percent smaller.
+    Optimal,
 }
 
 /// Bytes `Deflate::Auto` compresses both ways to decide; smaller inputs always take level 4.
@@ -86,16 +88,36 @@ fn fast_is_enough(data: &[u8]) -> bool {
     let sample = &data[data.len() / 2 - SAMPLE / 2..][..SAMPLE];
     let fast = fdeflate::compress_to_vec(sample).len();
     let level1 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 1).len();
-    fast * 100 <= level1 * 105
+    let level4 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 4).len();
+    fast * 100 <= level1 * 105 && fast * 100 <= level4 * 110
 }
 
 pub(super) fn compress_with(data: &[u8], how: Deflate, threads: usize) -> Vec<u8> {
     match how {
         Deflate::Level(1) => fdeflate::compress_to_vec(data),
         Deflate::Level(level) => compress_zlib(data, level, threads),
+        Deflate::Optimal => compress_optimal(data, threads),
         Deflate::Auto if fast_is_enough(data) => fdeflate::compress_to_vec(data),
         Deflate::Auto => compress_zlib(data, 4, threads),
     }
+}
+
+fn compress_optimal(data: &[u8], threads: usize) -> Vec<u8> {
+    let starts: Vec<usize> = (0..data.len().max(1)).step_by(BLOCK).collect();
+    let last = starts.len() - 1;
+    let pieces = threading::map_parallel(&starts, threads, |&start| {
+        let from = start.saturating_sub(WINDOW);
+        let end = (start + BLOCK).min(data.len());
+        super::optimal::compress_piece(&data[from..end], start - from, start == starts[last])
+    });
+    let mut stream = super::huffman::BitWriter::default();
+    for piece in &pieces {
+        stream.append(piece);
+    }
+    let mut out = vec![ZLIB_HEADER[0], 0xDA];
+    out.extend(stream.finish());
+    out.extend_from_slice(&adler32(data).to_be_bytes());
+    out
 }
 
 fn prime_of(data: &[u8], n: usize) -> &[u8] {

@@ -105,7 +105,7 @@ fn jpeg(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         }
         let segment = bytes
             .get(at..at + 2 + len)
-            .ok_or_else(|| corrupt("truncated segment"))?;
+            .ok_or_else(|| corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated))?;
         let body = &segment[4..];
         let replaced = (marker == 0xE1 && meta.exif.is_some() && body.starts_with(b"Exif\0\0"))
             || (marker == 0xE1 && meta.xmp.is_some() && body.starts_with(XMP_JPEG))
@@ -157,7 +157,7 @@ fn push_chunk(out: &mut Vec<u8>, kind: &[u8], body: &[u8]) {
 
 fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     if bytes.len() < 20 || &bytes[8..12] != b"WEBP" {
-        return Err(corrupt("not a WebP file"));
+        return Err(corrupt("not a WebP file").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut chunks: Vec<([u8; 4], &[u8])> = Vec::new();
     let mut at = 12;
@@ -165,7 +165,7 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
         let body = bytes
             .get(at + 8..at + 8 + len)
-            .ok_or_else(|| corrupt("truncated chunk"))?;
+            .ok_or_else(|| corrupt("truncated chunk").with_kind(crate::ErrorKind::Truncated))?;
         chunks.push(([head[0], head[1], head[2], head[3]], body));
         at += 8 + len + (len & 1);
     }
@@ -237,7 +237,7 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         let b: [u8; 2] = bytes
             .get(at..at + 2)
             .and_then(|s| s.try_into().ok())
-            .ok_or_else(|| corrupt("truncated IFD"))?;
+            .ok_or_else(|| corrupt("truncated IFD").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if little {
             u16::from_le_bytes(b)
         } else {
@@ -248,7 +248,7 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         let b: [u8; 4] = bytes
             .get(at..at + 4)
             .and_then(|s| s.try_into().ok())
-            .ok_or_else(|| corrupt("truncated IFD"))?;
+            .ok_or_else(|| corrupt("truncated IFD").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if little {
             u32::from_le_bytes(b)
         } else {
@@ -268,7 +268,11 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         let replaced = (tag == 34675 && meta.icc.is_some()) || (tag == 700 && meta.xmp.is_some());
         if !replaced {
             let mut rest = [0u8; 10];
-            rest.copy_from_slice(bytes.get(at + 2..at + 12).ok_or_else(|| corrupt("truncated IFD"))?);
+            rest.copy_from_slice(
+                bytes
+                    .get(at + 2..at + 12)
+                    .ok_or_else(|| corrupt("truncated IFD").with_kind(crate::ErrorKind::Truncated))?,
+            );
             entries.push((tag, rest));
         }
     }
@@ -319,7 +323,7 @@ fn exif_u16(block: &[u8], little: bool, at: usize) -> Result<u16> {
     let b: [u8; 2] = block
         .get(at..at + 2)
         .and_then(|s| s.try_into().ok())
-        .ok_or_else(|| corrupt("truncated EXIF"))?;
+        .ok_or_else(|| corrupt("truncated EXIF").with_kind(crate::ErrorKind::Truncated))?;
     Ok(if little {
         u16::from_le_bytes(b)
     } else {
@@ -331,7 +335,7 @@ fn exif_u32(block: &[u8], little: bool, at: usize) -> Result<u32> {
     let b: [u8; 4] = block
         .get(at..at + 4)
         .and_then(|s| s.try_into().ok())
-        .ok_or_else(|| corrupt("truncated EXIF"))?;
+        .ok_or_else(|| corrupt("truncated EXIF").with_kind(crate::ErrorKind::Truncated))?;
     Ok(if little {
         u32::from_le_bytes(b)
     } else {
@@ -340,7 +344,9 @@ fn exif_u32(block: &[u8], little: bool, at: usize) -> Result<u32> {
 }
 
 fn exif_put_u32(block: &mut [u8], little: bool, at: usize, value: u32) -> Result<()> {
-    let slot = block.get_mut(at..at + 4).ok_or_else(|| corrupt("truncated EXIF"))?;
+    let slot = block
+        .get_mut(at..at + 4)
+        .ok_or_else(|| corrupt("truncated EXIF").with_kind(crate::ErrorKind::Truncated))?;
     slot.copy_from_slice(&if little {
         value.to_le_bytes()
     } else {
@@ -403,7 +409,7 @@ fn swap_exif_ifd(block: &mut [u8], little: bool, ifd: usize, depth: u8) -> Resul
     for i in 0..count {
         let at = ifd + 2 + i * 12;
         if block.len() < at + 12 {
-            return Err(corrupt("truncated EXIF"));
+            return Err(corrupt("truncated EXIF").with_kind(crate::ErrorKind::Truncated));
         }
         let tag = exif_u16(block, little, at)?;
         let kind = exif_u16(block, little, at + 2)?;
@@ -448,7 +454,7 @@ fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16,
     let exif_little = match exif.get(..4) {
         Some(b"II*\0") => true,
         Some(b"MM\0*") => false,
-        _ => return Err(corrupt("EXIF block without a TIFF header")),
+        _ => return Err(corrupt("EXIF block without a TIFF header").with_kind(crate::ErrorKind::BadHeader)),
     };
     let mut block = exif.to_vec();
     if exif_little != little {
@@ -509,8 +515,13 @@ fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
             let (header, total) = match size {
                 0 => (8, bytes.len() - at),
                 1 => {
-                    let ext = bytes.get(at + 8..at + 16).ok_or_else(|| corrupt("truncated box"))?;
-                    let big = u64::from_be_bytes(ext.try_into().map_err(|_| corrupt("truncated box"))?);
+                    let ext = bytes
+                        .get(at + 8..at + 16)
+                        .ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?;
+                    let big = u64::from_be_bytes(
+                        ext.try_into()
+                            .map_err(|_| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?,
+                    );
                     (16, usize::try_from(big).map_err(|_| corrupt("box too large"))?)
                 }
                 n => (8, n),
@@ -520,7 +531,7 @@ fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
             }
             let body = bytes
                 .get(at + header..at.saturating_add(total))
-                .ok_or_else(|| corrupt("truncated box"))?;
+                .ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?;
             boxes.push((kind, body));
             at += total;
         }
@@ -528,7 +539,7 @@ fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         boxes.push((*b"ftyp", b"jxl \0\0\0\0jxl "));
         boxes.push((*b"jxlc", bytes));
     } else {
-        return Err(corrupt("not a JPEG XL file"));
+        return Err(corrupt("not a JPEG XL file").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut out = JXL_SIGNATURE.to_vec();
     let mut inserted = false;

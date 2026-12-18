@@ -3,6 +3,8 @@
 
 mod chunks;
 mod colr;
+mod decoration;
+mod features;
 mod fonts;
 mod layout;
 mod model;
@@ -11,6 +13,7 @@ mod resolve;
 mod shape;
 mod source;
 mod spec;
+mod transform;
 
 use std::rc::Rc;
 

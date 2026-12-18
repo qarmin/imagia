@@ -52,7 +52,7 @@ fn craw(data: &[u8], width: usize, height: usize, curve: &[u16]) -> Result<Vec<u
         return Err(unsupported("Sony compressed raw width not a multiple of 32"));
     }
     if data.len() < width * height {
-        return Err(corrupt("Sony compressed raw shorter than its rows"));
+        return Err(corrupt("Sony compressed raw shorter than its rows").with_kind(crate::ErrorKind::Truncated));
     }
     let mut out = vec![0_u16; width * height];
     for (row_in, row_out) in data.chunks_exact(width).zip(out.chunks_exact_mut(width)) {
@@ -110,7 +110,7 @@ fn decode_a100(tiff: &Tiff<'_>, ifd0: &Ifd, options: &DecodeOptions) -> Result<R
         let b = tiff
             .data
             .get(prd_at + at..prd_at + at + 2)
-            .ok_or_else(|| corrupt("short PRD block"))?;
+            .ok_or_else(|| corrupt("short PRD block").with_kind(crate::ErrorKind::Truncated))?;
         Ok(usize::from(u16::from_le_bytes([b[0], b[1]])))
     };
     let (sensor_height, sensor_width) = (le16(16)?, le16(18)?);
@@ -182,7 +182,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let data = offset
                 .checked_add(len)
                 .and_then(|end| tiff.data.get(offset..end))
-                .ok_or_else(|| corrupt("strip outside the file"))?;
+                .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
             let pixels = width * height;
             if len >= pixels * 2 {
                 data.as_chunks::<2>().0[..pixels]

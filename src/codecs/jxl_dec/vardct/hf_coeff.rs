@@ -107,7 +107,7 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
         .cluster_map()
         .get(ctx_size * hfp as usize..)
         .and_then(|m| m.get(..ctx_size))
-        .ok_or_else(|| bad("HF cluster map too short"))?
+        .ok_or_else(|| bad("HF cluster map too short").with_kind(crate::ErrorKind::Truncated))?
         .to_vec();
     dist.begin(r)?;
 

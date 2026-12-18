@@ -24,7 +24,7 @@ fn line<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
 }
 
 fn read_scanline(bytes: &[u8], at: &mut usize, width: usize, out: &mut [[u8; 4]]) -> Result<()> {
-    let truncated = || corrupt("truncated pixel data");
+    let truncated = || corrupt("truncated pixel data").with_kind(crate::ErrorKind::Truncated);
     let head = bytes.get(*at..*at + 4).ok_or_else(truncated)?;
     let new_rle = (8..0x8000).contains(&width) && head[0] == 2 && head[1] == 2 && head[2] & 0x80 == 0;
     if new_rle {
@@ -98,13 +98,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if !is_hdr(bytes) {
-        return Err(corrupt("not a Radiance file"));
+        return Err(corrupt("not a Radiance file").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut at = 0;
-    line(bytes, &mut at).ok_or_else(|| corrupt("truncated header"))?;
+    line(bytes, &mut at).ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let mut xyze = false;
     loop {
-        let l = line(bytes, &mut at).ok_or_else(|| corrupt("truncated header"))?;
+        let l =
+            line(bytes, &mut at).ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         if l.is_empty() {
             break;
         }
@@ -135,8 +136,18 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     options.limits.check(width as u32, height as u32, 3, 2)?;
     let (flip_y, flip_x) = (first.starts_with('+'), second.starts_with('-'));
     let mut pixels = vec![[0u8; 4]; width * height];
-    for row in pixels.chunks_exact_mut(width) {
-        read_scanline(bytes, &mut at, width, row)?;
+    for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
+        if let Err(error) = read_scanline(bytes, &mut at, width, row) {
+            if !options.partial || y == 0 {
+                return Err(error);
+            }
+            row.fill([0; 4]);
+            crate::report::record_rows(y, height);
+            break;
+        }
+    }
+    if options.strict && at < bytes.len() {
+        return Err(corrupt("data after the last scanline"));
     }
     let scales: [f32; 256] = std::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];

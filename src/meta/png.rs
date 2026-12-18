@@ -9,11 +9,12 @@ const CODEC: &str = "png metadata";
 pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     let mut at = 8;
     while at < bytes.len() {
-        let len = be32(bytes, at).ok_or_else(|| corrupt(CODEC, "truncated chunk header"))?;
+        let len = be32(bytes, at)
+            .ok_or_else(|| corrupt(CODEC, "truncated chunk header").with_kind(crate::ErrorKind::Truncated))?;
         let kind: [u8; 4] = bytes
             .get(at + 4..at + 8)
             .and_then(|k| k.try_into().ok())
-            .ok_or_else(|| corrupt(CODEC, "truncated chunk header"))?;
+            .ok_or_else(|| corrupt(CODEC, "truncated chunk header").with_kind(crate::ErrorKind::Truncated))?;
         let end = at
             .checked_add(12)
             .and_then(|e| e.checked_add(len))

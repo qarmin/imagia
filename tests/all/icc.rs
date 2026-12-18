@@ -1,7 +1,7 @@
 //! ICC to sRGB conversion with synthetic matrix/TRC profiles.
 #![allow(clippy::unwrap_used)]
 
-use imagia::{ColorType, Image, cmyk_to_srgb, to_srgb};
+use imagia::{ColorType, Image, RenderingIntent, cmyk_to_srgb, cmyk_to_srgb_with, to_srgb};
 
 pub(crate) fn xyz(v: [f64; 3]) -> Vec<u8> {
     let mut d = b"XYZ \0\0\0\0".to_vec();
@@ -282,6 +282,26 @@ fn cmyk_lookup_table_profile_converts_to_srgb() {
 }
 
 #[test]
+fn cmyk_intent_scales_by_the_media_white_and_perceptual_is_the_default() {
+    let warm = profile(
+        *b"CMYK",
+        &[
+            (b"wtpt", xyz([0.9642 * 0.9, 0.9, 0.8249 * 0.9])),
+            (b"A2B0", lut16_cmyk()),
+        ],
+    );
+    let inks = [0u16; 4];
+    let relative = cmyk_to_srgb_with(1, 1, 16, &inks, &warm, RenderingIntent::RelativeColorimetric).unwrap();
+    assert!(relative.samples_u16().iter().all(|&v| v >= 65533));
+    let absolute = cmyk_to_srgb_with(1, 1, 16, &inks, &warm, RenderingIntent::AbsoluteColorimetric).unwrap();
+    assert!(absolute.samples_u16().iter().all(|&v| v < 65000));
+    assert_eq!(
+        cmyk_to_srgb(1, 1, 16, &inks, &warm).unwrap(),
+        cmyk_to_srgb_with(1, 1, 16, &inks, &warm, RenderingIntent::Perceptual).unwrap()
+    );
+}
+
+#[test]
 fn cmyk_conversion_checks_its_arguments() {
     let cmyk = profile(*b"CMYK", &[(b"A2B0", lut16_cmyk())]);
     cmyk_to_srgb(2, 1, 8, &[0; 4], &cmyk).unwrap_err();
@@ -467,13 +487,16 @@ fn gray_profile_with_lookup_table_gives_the_srgb_curve() {
     );
 }
 
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 const ADOBE_RGB: ([f64; 3], [f64; 3], [f64; 3]) = (
     [0.609_74, 0.311_11, 0.019_47],
     [0.205_28, 0.625_67, 0.060_87],
     [0.149_19, 0.063_22, 0.744_57],
 );
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 const ADOBE_RGB_GAMMA: f64 = 2.199_218_75;
 /// XYZ (D50) to linear sRGB, Bruce Lindbloom's matrix.
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
     [3.133_856_1, -1.616_866_7, -0.490_614_6],
     [-0.978_768_4, 1.916_141_5, 0.033_454_0],
@@ -481,6 +504,7 @@ const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
 ];
 
 /// What an Adobe RGB triple becomes in sRGB, computed from the matrices alone.
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 fn adobe_rgb_to_srgb_reference(rgb: [u8; 3]) -> [u8; 3] {
     let linear = rgb.map(|v| (f64::from(v) / 255.0).powf(ADOBE_RGB_GAMMA));
     let columns = <[[f64; 3]; 3]>::from(ADOBE_RGB);

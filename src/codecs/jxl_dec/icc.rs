@@ -40,7 +40,10 @@ struct Bytes<'a> {
 
 impl Bytes<'_> {
     fn byte(&mut self) -> Result<u8> {
-        let b = *self.data.get(self.pos).ok_or_else(|| bad("ICC stream is too short"))?;
+        let b = *self
+            .data
+            .get(self.pos)
+            .ok_or_else(|| bad("ICC stream is too short").with_kind(crate::ErrorKind::Truncated))?;
         self.pos += 1;
         Ok(b)
     }
@@ -77,7 +80,7 @@ pub(crate) fn read_stream(r: &mut BitReader) -> Result<Vec<u8>> {
             return Err(bad("ICC symbol out of range"));
         }
         if r.overrun() {
-            return Err(bad("truncated ICC stream"));
+            return Err(bad("truncated ICC stream").with_kind(crate::ErrorKind::Truncated));
         }
         encoded.push(symbol as u8);
         b2 = b1;
@@ -89,7 +92,7 @@ pub(crate) fn read_stream(r: &mut BitReader) -> Result<Vec<u8>> {
             if let (Ok(output), Ok(commands)) = (output_size, commands_size)
                 && (output > MAX_SIZE || head.pos as u64 + commands > size as u64 || output + 65536 < size as u64)
             {
-                return Err(bad("invalid ICC stream header"));
+                return Err(bad("invalid ICC stream header").with_kind(crate::ErrorKind::BadHeader));
             }
         }
     }
@@ -167,7 +170,7 @@ const COMMON_DATA: [&[u8; 4]; 8] = [b"XYZ ", b"desc", b"text", b"mluc", b"para",
 
 fn take<'a>(data: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
     if n > data.len() {
-        return Err(bad("ICC data stream is too short"));
+        return Err(bad("ICC data stream is too short").with_kind(crate::ErrorKind::Truncated));
     }
     let (head, tail) = data.split_at(n);
     *data = tail;
@@ -180,7 +183,7 @@ pub(crate) fn decode(stream: &[u8]) -> Result<Vec<u8>> {
     let output_size = head.varint()?;
     let commands_size = head.varint()?;
     if output_size > MAX_SIZE || head.pos as u64 + commands_size > stream.len() as u64 {
-        return Err(bad("invalid ICC stream header"));
+        return Err(bad("invalid ICC stream header").with_kind(crate::ErrorKind::BadHeader));
     }
     let (commands, data) = stream[head.pos..].split_at(commands_size as usize);
     let header_size = output_size.min(128) as usize;

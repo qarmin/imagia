@@ -129,7 +129,10 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn u8(&mut self) -> Result<u8> {
-        let v = *self.d.get(self.at).ok_or_else(|| corrupt("truncated marker segment"))?;
+        let v = *self
+            .d
+            .get(self.at)
+            .ok_or_else(|| corrupt("truncated marker segment").with_kind(crate::ErrorKind::Truncated))?;
         self.at += 1;
         Ok(v)
     }
@@ -399,10 +402,10 @@ pub(super) fn parse(data: &[u8], partial: bool) -> Result<Codestream> {
             let len = data
                 .get(at + 2..at + 4)
                 .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
-                .ok_or_else(|| corrupt("truncated marker"))?;
+                .ok_or_else(|| corrupt("truncated marker").with_kind(crate::ErrorKind::Truncated))?;
             let body = data
                 .get(at + 4..at + 2 + len)
-                .ok_or_else(|| corrupt("marker segment past the end"))?;
+                .ok_or_else(|| corrupt("marker segment past the end").with_kind(crate::ErrorKind::Truncated))?;
             match marker {
                 0x51 => {
                     let s = parse_siz(body)?;
@@ -467,7 +470,7 @@ pub(super) fn parse(data: &[u8], partial: bool) -> Result<Codestream> {
                             break;
                         }
                         let (Some(&0xFF), Some(&m)) = (data.get(pos), data.get(pos + 1)) else {
-                            return Err(corrupt("tile-part header without SOD"));
+                            return Err(corrupt("tile-part header without SOD").with_kind(crate::ErrorKind::BadHeader));
                         };
                         if m == 0x93 {
                             pos += 2;
@@ -480,10 +483,12 @@ pub(super) fn parse(data: &[u8], partial: bool) -> Result<Codestream> {
                         let l = data
                             .get(pos + 2..pos + 4)
                             .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
-                            .ok_or_else(|| corrupt("truncated tile-part header"))?;
-                        let b = data
-                            .get(pos + 4..pos + 2 + l)
-                            .ok_or_else(|| corrupt("tile-part header past the end"))?;
+                            .ok_or_else(|| {
+                                corrupt("truncated tile-part header").with_kind(crate::ErrorKind::Truncated)
+                            })?;
+                        let b = data.get(pos + 4..pos + 2 + l).ok_or_else(|| {
+                            corrupt("tile-part header past the end").with_kind(crate::ErrorKind::Truncated)
+                        })?;
                         if m == 0x61 {
                             let (&index, rest) = b.split_first().ok_or_else(|| corrupt("empty PPT"))?;
                             slot.ppt.push((index, rest.to_vec()));
@@ -554,7 +559,7 @@ fn collect_packed_headers(tiles: &mut [Option<Tile>], mut ppm: Vec<(u8, Vec<u8>)
             .ok_or_else(|| corrupt("PPM runs out before the last tile-part"))?;
         let run = stream
             .get(at + 4..at + 4 + length)
-            .ok_or_else(|| corrupt("PPM run past the end"))?;
+            .ok_or_else(|| corrupt("PPM run past the end").with_kind(crate::ErrorKind::Truncated))?;
         at += 4 + length;
         if let Some(tile) = tiles[index].as_mut() {
             tile.packed.get_or_insert_with(Vec::new).extend_from_slice(run);

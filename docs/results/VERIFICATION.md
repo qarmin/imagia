@@ -48,6 +48,7 @@ What was checked against which reference, measured numbers and background for th
 - Bilevel TIFF page (2400x3180 PackBits, one thread): decode 4.6 ms, to RGBA8 with `run_rgba_into` 15.5 ms; the `tiff` crate 0.11 returns the packed bits in 0.2 ms, and with the per-pixel expansion to RGBA of ap-600's GUI 107 ms.
 - xz/LZMA2: one 5.4 MB TIFF strip 0.2 s against libtiff's (liblzma) 0.12 s. Zstandard: about 180 MB/s on the same strip, libzstd several times faster.
 - WebP lossless decoding 45 ms against `image-webp` 24 ms on a q100 file. JPEG CMYK/YCCK 198 ms against zune-jpeg 14 ms on a 3 MP file.
+- PNG inverse filters (`png::filter::sse2`, 4096 pixel rows, 20000 repeats, `unfilter` against `unfilter_scalar`): Sub 6-8x faster (bpp 1 and 4), 2x (bpp 3); Average 1.3-2.3x; Paeth 1.4x (bpp 1), 3.3x (bpp 3), 4x (bpp 4); compiles without warnings and matches the scalar loops in the unit test.
 
 ## Raw sample sources
 

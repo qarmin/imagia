@@ -18,6 +18,8 @@ use super::{
 use crate::Result;
 
 const MAX_HREF_CHAIN: usize = 16;
+/// Patterns inside patterns; deeper ones are left out so the recursion fits a small thread stack (a level takes about 15 KB in a debug build).
+const MAX_PATTERN_NESTING: usize = 32;
 /// Elements examined while looking for pattern cycles; a larger document falls back to the recursion guard.
 const MAX_CYCLE_SCAN: usize = 1 << 16;
 const MASK_MARGIN: f64 = 0.1;
@@ -38,7 +40,10 @@ impl<'a> Builder<'a> {
 
     /// `color-interpolation` is inherited: the element or its nearest ancestor that sets it.
     pub(super) fn linear_rgb(&self, node: Node<'a, 'a>) -> bool {
-        node.ancestors().find_map(|a| self.props(a).get("color-interpolation")) == Some(LINEAR_RGB)
+        node.ancestors()
+            .find_map(|a| self.props(a).get("color-interpolation").map(str::to_owned))
+            .as_deref()
+            == Some(LINEAR_RGB)
     }
 
     fn href_chain(&self, node: Node<'a, 'a>) -> Vec<Node<'a, 'a>> {
@@ -203,7 +208,7 @@ impl<'a> Builder<'a> {
         if let Some(cached) = self.patterns.get(key) {
             return Ok(cached.clone());
         }
-        if self.resolving.contains(&key) {
+        if self.resolving.contains(&key) || self.resolving.len() >= MAX_PATTERN_NESTING {
             return Ok(None);
         }
         self.resolving.push(key);
@@ -354,6 +359,15 @@ impl<'a> Builder<'a> {
         let result = self.children(node, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
+        let transform = super::transform_box::transform_in_box(
+            &children,
+            super::transform_box::TransformBox::parse(props.get("transform-box")),
+            node.attribute("transform"),
+            node.attribute("transform-origin"),
+            scope.units(),
+        )
+        .filter(Transform::is_valid)
+        .unwrap_or(transform);
         let nested = match props.get("clip-path").and_then(func_iri) {
             Some(id) if !self.cycle_cuts().contains(&(node.id(), Slot::Clip)) => self.clip_path(id, scope)?,
             _ => None,
@@ -367,25 +381,25 @@ impl<'a> Builder<'a> {
         })))
     }
 
-    pub(super) fn mask(&mut self, id: &str, scope: &Scope) -> Result<Option<Rc<Mask>>> {
+    pub(super) fn mask(&mut self, id: &str, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Rc<Mask>>> {
         let Some((&key, &node)) = self.ids.get_key_value(id) else {
             return Ok(None);
         };
-        if let Some(cached) = self.masks.get(key) {
+        if let Some(cached) = self.masks.get(&(key, mode)) {
             return Ok(cached.clone());
         }
         if self.resolving.contains(&key) || Tag::of(node) != Tag::Mask {
             return Ok(None);
         }
         self.resolving.push(key);
-        let built = self.build_mask(node, scope);
+        let built = self.build_mask(node, scope, mode);
         self.resolving.pop();
         let mask = built?;
-        self.masks.insert(key, mask.clone());
+        self.masks.insert((key, mode), mask.clone());
         Ok(mask)
     }
 
-    fn build_mask(&mut self, node: Node<'a, 'a>, scope: &Scope) -> Result<Option<Rc<Mask>>> {
+    fn build_mask(&mut self, node: Node<'a, 'a>, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Rc<Mask>>> {
         let bbox_units = node.attribute("maskUnits") != Some("userSpaceOnUse");
         let units = scope.units();
         let value = |name: &str, axis: Axis, bbox_default: f64| -> f64 {
@@ -422,7 +436,7 @@ impl<'a> Builder<'a> {
         result?;
         let nested = match props.get("mask").and_then(func_iri) {
             Some(id) if !self.mask_chain_loops(node) && !self.cycle_cuts().contains(&(node.id(), Slot::Mask)) => {
-                self.mask(id, scope)?
+                self.mask(id, scope, mask_mode(props.get("mask-mode")))?
             }
             _ => None,
         };
@@ -430,15 +444,29 @@ impl<'a> Builder<'a> {
             region: Region { rect, bbox_units },
             content_bbox_units: node.attribute("maskContentUnits") == Some("objectBoundingBox"),
             linear_rgb: self.linear_rgb(node),
-            kind: if props.get("mask-type") == Some("alpha") {
+            kind: mode.unwrap_or(if props.get("mask-type") == Some("alpha") {
                 MaskType::Alpha
             } else {
                 MaskType::Luminance
-            },
+            }),
             children,
             mask: nested,
         })))
     }
+}
+
+/// The first item of a `mask-mode` list; `None` for `match-source` and when any item is invalid.
+pub(super) fn mask_mode(value: Option<&str>) -> Option<MaskType> {
+    let modes: Option<Vec<Option<MaskType>>> = value?
+        .split(',')
+        .map(|item| match item.trim() {
+            "alpha" => Some(Some(MaskType::Alpha)),
+            "luminance" => Some(Some(MaskType::Luminance)),
+            "match-source" => Some(None),
+            _ => None,
+        })
+        .collect();
+    *modes?.first()?
 }
 
 /// Which reference of an element: a paint or one of the markers.
@@ -592,7 +620,10 @@ impl<'a> Builder<'a> {
                     found.push((node.id(), Slot::Filter, target));
                 }
             }
-            let inherited = |name: &str| node.ancestors().find_map(|a| self.props(a).get(name));
+            let inherited = |name: &str| {
+                node.ancestors()
+                    .find_map(|a| self.props(a).get(name).map(str::to_owned))
+            };
             let target_of = |value: Option<&str>, wanted: Tag| {
                 value
                     .and_then(PaintSpec::parse)
@@ -605,13 +636,14 @@ impl<'a> Builder<'a> {
             };
             for slot in [Slot::Fill, Slot::Stroke] {
                 let name = if slot == Slot::Fill { "fill" } else { "stroke" };
-                if let Some(target) = target_of(inherited(name), Tag::Pattern) {
+                if let Some(target) = target_of(inherited(name).as_deref(), Tag::Pattern) {
                     found.push((node.id(), slot, target));
                 }
             }
             if matches!(Tag::of(node), Tag::Shape(_)) {
                 for kind in MarkerKind::ALL {
                     let target = inherited(kind.property())
+                        .as_deref()
                         .and_then(build::func_iri)
                         .and_then(|id| self.ids.get(id).copied())
                         .filter(|t| Tag::of(*t) == Tag::Marker);

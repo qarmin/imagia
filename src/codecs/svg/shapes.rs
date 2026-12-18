@@ -155,6 +155,12 @@ pub(super) fn path_data(text: &str, left: &mut usize) -> Result<Option<Path>> {
     Ok(b.finish())
 }
 
+/// Segment indices of `d` that end inside an arc; a marker-mid belongs only to the vertices of the specification.
+pub(super) fn arc_joints(text: &str) -> Vec<usize> {
+    let mut b = PathBuilder::new();
+    pathdata::parse(text, &mut b, |_| true)
+}
+
 pub(super) fn build(shape: Shape, node: Node, units: Units, left: &mut usize) -> Result<Option<Path>> {
     spend(left, 1)?;
     build_shape(shape, node, units, left)

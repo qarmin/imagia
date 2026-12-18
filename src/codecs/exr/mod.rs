@@ -1,4 +1,4 @@
-//! `OpenEXR` (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
+//! `OpenEXR` (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA and DWAB;
 //! channels R, G, B, A or Y, A (HALF or FLOAT; other channels are skipped). Values are decoded to 16-bit as stored:
 //! clamped to 0..1 and scaled, without gamma or tone mapping. Of tiled files only the full-resolution level is read.
 //! Multi-part files read their first flat part; deep scanline files are flattened by compositing the samples of each pixel
@@ -7,6 +7,7 @@
 mod b44;
 mod deep;
 mod dwa;
+mod dwa_enc;
 mod piz;
 
 use super::DecodeOptions;
@@ -25,8 +26,14 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(n).ok_or_else(|| corrupt("truncated header"))?;
-        let s = self.b.get(self.at..end).ok_or_else(|| corrupt("truncated header"))?;
+        let end = self
+            .at
+            .checked_add(n)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
+        let s = self
+            .b
+            .get(self.at..end)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         self.at = end;
         Ok(s)
     }
@@ -37,11 +44,14 @@ impl<'a> Reader<'a> {
     }
 
     fn cstring(&mut self) -> Result<&'a [u8]> {
-        let rest = self.b.get(self.at..).ok_or_else(|| corrupt("truncated header"))?;
+        let rest = self
+            .b
+            .get(self.at..)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         let end = rest
             .iter()
             .position(|&b| b == 0)
-            .ok_or_else(|| corrupt("unterminated string"))?;
+            .ok_or_else(|| corrupt("unterminated string").with_kind(crate::ErrorKind::Truncated))?;
         self.at += end + 1;
         Ok(&rest[..end])
     }
@@ -103,6 +113,18 @@ fn undo_predictor(data: &mut [u8]) {
     }
 }
 
+fn reorder_and_predict(raw: &[u8]) -> Vec<u8> {
+    let half_len = raw.len().div_ceil(2);
+    let mut split = vec![0u8; raw.len()];
+    for (i, &b) in raw.iter().enumerate() {
+        split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
+    }
+    for i in (1..split.len()).rev() {
+        split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
+    }
+    split
+}
+
 fn interleave(data: &[u8]) -> Vec<u8> {
     let half = data.len().div_ceil(2);
     let (first, second) = data.split_at(half);
@@ -124,10 +146,15 @@ fn rle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         at += 1;
         if count < 0 {
             let n = (-count) as usize;
-            out.extend_from_slice(data.get(at..at + n).ok_or_else(|| corrupt("truncated RLE data"))?);
+            out.extend_from_slice(
+                data.get(at..at + n)
+                    .ok_or_else(|| corrupt("truncated RLE data").with_kind(crate::ErrorKind::Truncated))?,
+            );
             at += n;
         } else {
-            let value = *data.get(at).ok_or_else(|| corrupt("truncated RLE data"))?;
+            let value = *data
+                .get(at)
+                .ok_or_else(|| corrupt("truncated RLE data").with_kind(crate::ErrorKind::Truncated))?;
             at += 1;
             out.resize(out.len() + count as usize + 1, value);
         }
@@ -139,7 +166,8 @@ fn rle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
 }
 
 fn pxr24_decode(packed: &[u8], channels: &[Channel], w: usize, h: usize, expected: usize) -> Result<Vec<u8>> {
-    let raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
+    let raw = crate::codecs::inflate_zlib_with_limit(packed, expected)
+        .map_err(|e| corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status)))?;
     let mut out = Vec::with_capacity(expected);
     let mut at = 0;
     for _ in 0..h {
@@ -151,7 +179,7 @@ fn pxr24_decode(packed: &[u8], channels: &[Channel], w: usize, h: usize, expecte
             };
             let line = raw
                 .get(at..at + planes * w)
-                .ok_or_else(|| corrupt("short PXR24 block"))?;
+                .ok_or_else(|| corrupt("short PXR24 block").with_kind(crate::ErrorKind::Truncated))?;
             at += planes * w;
             let mut pixel = 0u32;
             for x in 0..w {
@@ -184,7 +212,8 @@ fn unpack_block(
         return Ok(packed.to_vec());
     }
     let zip = |packed: &[u8]| -> Result<Vec<u8>> {
-        let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
+        let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected)
+            .map_err(|e| corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status)))?;
         undo_predictor(&mut raw);
         Ok(interleave(&raw))
     };
@@ -205,7 +234,7 @@ fn unpack_block(
         _ => b44::decode(packed, channels, w, h)?,
     };
     if data.len() < expected {
-        return Err(corrupt("short block"));
+        return Err(corrupt("short block").with_kind(crate::ErrorKind::Truncated));
     }
     Ok(data)
 }
@@ -340,7 +369,7 @@ fn layout_of(channels: &[Channel]) -> Result<(Vec<usize>, ColorType)> {
 
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if !is_exr(bytes) {
-        return Err(corrupt("bad magic"));
+        return Err(corrupt("bad magic").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut r = Reader { b: bytes, at: 4 };
     let version = r.i32()?;
@@ -363,9 +392,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         let index = parts.iter().position(|p| !p.deep).unwrap_or(0);
         let mut skipped = 0usize;
         for part in &parts[..index.min(parts.len())] {
-            let count = part
-                .chunk_count
-                .ok_or_else(|| corrupt("multi-part header without chunkCount"))?;
+            let count = part.chunk_count.ok_or_else(|| {
+                corrupt("multi-part header without chunkCount").with_kind(crate::ErrorKind::BadHeader)
+            })?;
             skipped = skipped.checked_add(count).ok_or_else(|| corrupt("bad chunk count"))?;
         }
         let chosen = parts.into_iter().nth(index);
@@ -470,18 +499,25 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     };
     let mut descriptors = Vec::with_capacity(blocks.min(1 << 20));
     let mut table_intact = table.len() == table_len;
+    let mut data_end = table_end;
     for entry in table.as_chunks::<8>().0 {
         let at = u64::from_le_bytes(*entry);
         let job = match usize::try_from(at) {
             Ok(at) if at != 0 => parse_chunk(at),
             _ => Err(corrupt("offset table")),
         };
+        if let Ok((job, _)) = &job {
+            data_end = data_end.max(job.packed.as_ptr() as usize - bytes.as_ptr() as usize + job.packed.len());
+        }
         match job {
             Ok((job, true)) => descriptors.push(job),
             Ok(_) | Err(_) if partial => table_intact = false,
             Ok(_) => return Err(corrupt("bad tile coordinates")),
             Err(error) => return Err(error),
         }
+    }
+    if options.strict && !multipart && data_end < bytes.len() {
+        return Err(corrupt("data after the last chunk"));
     }
     if partial && !table_intact && !multipart {
         descriptors.clear();
@@ -501,6 +537,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         1
     };
     let batch = threads.clamp(1, 16) * 4;
+    let mut covered = vec![0usize; if partial { height } else { 0 }];
     for jobs in descriptors.chunks(batch) {
         let unpacked = crate::threading::map_parallel(jobs, threads, |job| {
             let line_bytes: usize = channels.iter().map(|ch| job.bw * ch.size()).sum();
@@ -513,6 +550,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 Err(error) => return Err(error),
             };
             let (bx, by, bw, bh) = (job.bx, job.by, job.bw, job.bh);
+            if partial {
+                covered[by..by + bh].iter_mut().for_each(|c| *c += bw);
+            }
             let line_bytes: usize = channels.iter().map(|ch| bw * ch.size()).sum();
             for line in 0..bh {
                 let offset = line * line_bytes;
@@ -544,6 +584,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 }
             }
         }
+    }
+    if partial {
+        crate::report::record_rows(covered.iter().take_while(|&&c| c >= width).count(), height);
     }
     FloatImage::new(width as u32, height as u32, color, out)
 }
@@ -730,11 +773,18 @@ pub(crate) fn encode_float_tiled(
         ExrCompression::Pxr24 => 5,
         ExrCompression::B44 => 6,
         ExrCompression::B44A => 7,
+        ExrCompression::Dwaa | ExrCompression::DwaaWith { .. } => 8,
+        ExrCompression::Dwab | ExrCompression::DwabWith { .. } => 9,
     };
     let lines_per_block = match compression {
         ExrCompression::None | ExrCompression::Zips | ExrCompression::Rle => 1,
         ExrCompression::Zip | ExrCompression::Pxr24 => 16,
-        ExrCompression::Piz | ExrCompression::B44 | ExrCompression::B44A => 32,
+        ExrCompression::Piz
+        | ExrCompression::B44
+        | ExrCompression::B44A
+        | ExrCompression::Dwaa
+        | ExrCompression::DwaaWith { .. } => 32,
+        ExrCompression::Dwab | ExrCompression::DwabWith { .. } => 256,
     };
     put_attribute(&mut out, "compression", "compression", &[code]);
     let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
@@ -806,20 +856,21 @@ pub(crate) fn encode_float_tiled(
                 let packed = piz::encode(&raw, &vec![if half { 1 } else { 2 }; names.len()], block_width, rows);
                 if packed.len() < raw.len() { packed } else { raw }
             }
+            ExrCompression::Dwaa
+            | ExrCompression::Dwab
+            | ExrCompression::DwaaWith { .. }
+            | ExrCompression::DwabWith { .. } => {
+                let level = compression.dwa_level().unwrap_or_default();
+                let packed = dwa_enc::encode(&raw, half, names, block_width, rows, level);
+                if packed.len() < raw.len() { packed } else { raw }
+            }
             ExrCompression::Pxr24 => {
                 let planes = pxr24_encode(&raw, half, names.len(), block_width, rows);
                 let packed = miniz_oxide::deflate::compress_to_vec_zlib(&planes, 6);
                 if packed.len() < raw.len() { packed } else { raw }
             }
             _ => {
-                let half_len = raw.len().div_ceil(2);
-                let mut split = vec![0u8; raw.len()];
-                for (i, &b) in raw.iter().enumerate() {
-                    split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
-                }
-                for i in (1..split.len()).rev() {
-                    split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
-                }
+                let split = reorder_and_predict(&raw);
                 let packed = if compression == ExrCompression::Rle {
                     rle_encode(&split)
                 } else {

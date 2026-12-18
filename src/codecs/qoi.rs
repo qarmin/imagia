@@ -71,7 +71,7 @@ fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> (usize, usize)
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let min_len = if options.partial { HEADER } else { HEADER + END.len() };
     if bytes.len() < min_len || &bytes[..4] != b"qoif" {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let width = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     let height = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
@@ -90,7 +90,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     // a run chunk of one byte covers at most 62 pixels
     if pixels / 62 > data.len() && !options.partial {
-        return Err(Error::corrupt(CODEC, "data too short for the image size"));
+        return Err(Error::corrupt(CODEC, "data too short for the image size").with_kind(crate::ErrorKind::Truncated));
     }
     let mut padded = Vec::with_capacity(data.len() + 8);
     padded.extend_from_slice(data);
@@ -103,7 +103,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     if consumed > data.len() {
         if !options.partial {
-            return Err(Error::corrupt(CODEC, "truncated data"));
+            return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated));
         }
         crate::report::record_rows(decoded / width.max(1) as usize, height as usize);
     }

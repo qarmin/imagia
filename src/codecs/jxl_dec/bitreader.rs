@@ -56,7 +56,7 @@ impl<'a> BitReader<'a> {
             return Ok(0);
         }
         if self.bits_left() < n as usize {
-            return Err(Error::corrupt(CODEC, "truncated codestream"));
+            return Err(Error::corrupt(CODEC, "truncated codestream").with_kind(crate::ErrorKind::Truncated));
         }
         let v = self.peek(n);
         self.consume(n);
@@ -147,7 +147,7 @@ impl<'a> BitReader<'a> {
 
     pub(crate) fn skip_bits(&mut self, n: usize) -> Result<()> {
         if self.bits_left() < n {
-            return Err(Error::corrupt(CODEC, "truncated codestream"));
+            return Err(Error::corrupt(CODEC, "truncated codestream").with_kind(crate::ErrorKind::Truncated));
         }
         self.pos += n;
         Ok(())
@@ -158,7 +158,8 @@ impl<'a> BitReader<'a> {
         debug_assert_eq!(self.pos & 7, 0);
         let start = self.pos >> 3;
         let end = start.checked_add(n).filter(|&e| e <= self.data.len());
-        let end = end.ok_or_else(|| Error::corrupt(CODEC, "truncated codestream"))?;
+        let end =
+            end.ok_or_else(|| Error::corrupt(CODEC, "truncated codestream").with_kind(crate::ErrorKind::Truncated))?;
         self.pos = end * 8;
         Ok(&self.data[start..end])
     }

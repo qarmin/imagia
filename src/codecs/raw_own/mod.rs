@@ -12,6 +12,7 @@ mod crx;
 mod crx_wavelet;
 mod develop;
 mod dng;
+mod edge_demosaic;
 mod fuji;
 mod generic;
 mod kodak;
@@ -87,7 +88,7 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
 }
 
 fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
-    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
+    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file").with_kind(crate::ErrorKind::BadHeader))?;
     let mut mosaic = decode_sensor(bytes, maker, options)?;
     if mosaic.calibrations.is_empty() && mosaic.preview_matrix.is_none() {
         let candidates = match maker {
@@ -132,7 +133,7 @@ impl RawMosaic {
 
 /// Decodes and develops a raw file (or returns its embedded JPEG with `raw_preview`).
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
+    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file").with_kind(crate::ErrorKind::BadHeader))?;
     let orientation = |image: Image, value: u16| match crate::ops::Orientation::from_exif(value) {
         Some(o) if options.orient => image.apply_orientation(o),
         _ => image,

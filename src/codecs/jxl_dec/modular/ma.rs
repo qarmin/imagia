@@ -199,7 +199,7 @@ impl MaConfig {
                 }));
             }
             if r.overrun() {
-                return Err(bad("truncated MA tree"));
+                return Err(bad("truncated MA tree").with_kind(crate::ErrorKind::Truncated));
             }
         }
         tree_decoder.finalize(r)?;

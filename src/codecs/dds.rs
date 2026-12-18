@@ -76,7 +76,7 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
         b"BC5S" => Kind::Bc5 { signed: true },
         b"DX10" => {
             if bytes.len() < HEADER + 20 {
-                return Err(Error::corrupt(CODEC, "truncated DX10 header"));
+                return Err(Error::corrupt(CODEC, "truncated DX10 header").with_kind(crate::ErrorKind::Truncated));
             }
             let format = le32(bytes, HEADER);
             let bgra = |bits, masks| Kind::Masks {
@@ -148,7 +148,7 @@ fn valid_rows(kind: Kind, w: usize, h: usize, have: usize) -> usize {
 /// Every image of the file in storage order: per array slice, per cube face, per mip level (volume textures: per mip level, per depth slice).
 pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
     if w == 0 || h == 0 {
@@ -185,7 +185,7 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
                 return if options.partial {
                     Ok(false)
                 } else {
-                    Err(Error::corrupt(CODEC, "truncated data"))
+                    Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))
                 };
             }
             let padded = [rest, &vec![0; len - rest.len()]].concat();
@@ -221,7 +221,7 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
 /// Exact file size implied by the header (all mip levels of all faces and array slices); `None` for volume textures.
 pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
     if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let caps2 = le32(bytes, 112);
     if caps2 & 0x20_0000 != 0 {
@@ -272,7 +272,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 padded = [rest, &vec![0; bw * bh * 16 - rest.len()]].concat();
                 &padded
             }
-            None => return Err(Error::corrupt(CODEC, "truncated data")),
+            None => return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated)),
         };
         let mut rgb = vec![0f32; w * h * 3];
         let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 8 {
@@ -301,7 +301,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
     if w == 0 || h == 0 {
@@ -320,7 +320,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOptions) -> Result<Image> {
-    let truncated = || Error::corrupt(CODEC, "truncated data");
+    let truncated = || Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated);
     let (w32, h32) = (w as u32, h as u32);
     match kind {
         Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc4 { .. } | Kind::Bc5 { .. } | Kind::Bc7 => {

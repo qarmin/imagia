@@ -109,6 +109,31 @@ fn tiff_ifd_chain_is_checked() {
     assert!(!strict_ok(&looped));
 }
 
+fn tiff_with_sub_ifd(tag: u16, offset: u32, sub_ifd: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0];
+    bytes.extend_from_slice(&tag.to_le_bytes());
+    bytes.extend_from_slice(&[4, 0, 1, 0, 0, 0]);
+    bytes.extend_from_slice(&offset.to_le_bytes());
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(sub_ifd);
+    bytes
+}
+
+#[test]
+fn tiff_sub_ifds_are_checked() {
+    const EXIF_IFD: u16 = 34665;
+    const SUB_IFD_AT: u32 = 26;
+    let empty_ifd = [0u8; 6];
+    let fine = tiff_with_sub_ifd(EXIF_IFD, SUB_IFD_AT, &empty_ifd);
+    assert!(Decode::new(&fine).anomalies().unwrap().is_empty());
+    let outside = tiff_with_sub_ifd(EXIF_IFD, 4000, &empty_ifd);
+    assert!(!Decode::new(&outside).anomalies().unwrap().is_empty());
+    let cut_table = tiff_with_sub_ifd(EXIF_IFD, SUB_IFD_AT, &[9, 0]);
+    assert!(!Decode::new(&cut_table).anomalies().unwrap().is_empty());
+    let looped = tiff_with_sub_ifd(EXIF_IFD, 8, &empty_ifd);
+    assert!(!Decode::new(&looped).anomalies().unwrap().is_empty());
+}
+
 #[test]
 fn tiff_strips_and_tiles_must_lie_inside_the_file() {
     let mut checked = 0;
@@ -305,4 +330,169 @@ fn jpeg_scan_cut_short_before_eoi_is_reported() {
     }
     assert!(missed.is_empty(), "{missed:#?}");
     assert!(checked >= 20, "{checked}");
+}
+
+/// Position and size of the offset field of the first extent in the `iloc` box (versions 0 and 1).
+fn first_extent_offset(bytes: &[u8]) -> Option<(usize, usize)> {
+    let at = bytes.windows(4).position(|w| w == b"iloc")? + 4;
+    let version = bytes[at];
+    let offset_size = usize::from(bytes[at + 4] >> 4);
+    let base_size = usize::from(bytes[at + 5] >> 4);
+    let index_size = if version == 0 {
+        0
+    } else {
+        usize::from(bytes[at + 5] & 0xF)
+    };
+    let item = at + 4 + 2 + 2;
+    let extents = item + 2 + if version == 0 { 0 } else { 2 } + 2 + base_size;
+    (version < 2 && u16::from_be_bytes([bytes[extents], bytes[extents + 1]]) > 0)
+        .then_some((extents + 2 + index_size, offset_size))
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn item_extents_must_lie_inside_the_file() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some((at, size)) = first_extent_offset(&bytes) else {
+                continue;
+            };
+            if size == 0 || !strict_ok(&bytes) {
+                continue;
+            }
+            let mut moved = bytes;
+            moved[at..at + size].fill(0xFF);
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
+
+#[cfg(feature = "jpeg2000")]
+#[test]
+fn jp2_header_must_agree_with_the_codestream() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg2000", "jp2") {
+        let Some(at) = bytes.windows(4).position(|w| w == b"ihdr") else {
+            continue;
+        };
+        if !strict_ok(&bytes) {
+            continue;
+        }
+        let mut wider = bytes.clone();
+        wider[at + 4 + 7] ^= 1;
+        assert!(!strict_ok(&wider), "{name}");
+        let mut more = bytes;
+        more[at + 4 + 9] ^= 1;
+        assert!(!strict_ok(&more), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 3, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn primary_item_must_have_a_location() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"pitm") else {
+                continue;
+            };
+            if !strict_ok(&bytes) {
+                continue;
+            }
+            let id = at + 4 + 4;
+            let mut moved = bytes;
+            moved[id] = 0x7F;
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn located_items_must_be_described() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"infe") else {
+                continue;
+            };
+            if !strict_ok(&bytes) {
+                continue;
+            }
+            let id = at + 4 + 4;
+            let mut moved = bytes;
+            moved[id] = 0x7F;
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn item_references_must_name_described_items() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"iref") else {
+                continue;
+            };
+            if !strict_ok(&bytes) {
+                continue;
+            }
+            let from = at + 4 + 4 + 8;
+            let mut moved = bytes;
+            moved[from] = 0x7F;
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn corpus_pictures_have_the_declared_size() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_err() {
+                continue;
+            }
+            assert!(strict_ok(&bytes), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn declared_size_must_match_the_picture() {
+    let mut caught = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (_, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"ispe") else {
+                continue;
+            };
+            let Ok(_) = Decode::new(&bytes).run() else {
+                continue;
+            };
+            let width = at + 4 + 4;
+            let mut wider = bytes;
+            wider[width + 3] = wider[width + 3].wrapping_add(8);
+            if Decode::new(&wider).run().is_ok() && !strict_ok(&wider) {
+                caught += 1;
+            }
+        }
+    }
+    assert!(caught > 5, "{caught}");
 }

@@ -1,13 +1,13 @@
 //! Presentation properties of an element: attributes, `<style>` rules and the `style` attribute merged.
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 use roxmltree::Node;
 
 use super::{
     build::in_svg_namespace,
-    css::{AttributeOperator, DeclarationTokenizer, Element, PseudoClass, StyleSheet},
-    css_media, font_shorthand,
+    css::{AttributeCase, AttributeOperator, DeclarationTokenizer, Element, PseudoClass, StyleSheet},
+    css_media, css_var, font_shorthand,
 };
 
 /// The properties that can come from CSS; everything else is read from attributes only.
@@ -37,6 +37,7 @@ const PRESENTATION: &[&str] = &[
     "marker-mid",
     "marker-end",
     "mask-type",
+    "mask-mode",
     "mix-blend-mode",
     "isolation",
     "stop-color",
@@ -59,8 +60,14 @@ const PRESENTATION: &[&str] = &[
     "font-weight",
     "font-stretch",
     "font-variant",
+    "font-variant-caps",
+    "text-transform",
+    "text-decoration-style",
     "font-variation-settings",
+    "font-variant-numeric",
+    "font-feature-settings",
     "font-kerning",
+    "mask-mode",
     "font-optical-sizing",
     "kerning",
     "text-anchor",
@@ -71,33 +78,39 @@ const PRESENTATION: &[&str] = &[
     "dominant-baseline",
     "alignment-baseline",
     "writing-mode",
+    "direction",
+    "unicode-bidi",
     "text-rendering",
 ];
 
 /// Properties of SVG 2 that exist only in CSS: as presentation attributes they are ignored.
-const CSS_ONLY: &[&str] = &["mix-blend-mode", "isolation"];
+const CSS_ONLY: &[&str] = &[
+    "mix-blend-mode",
+    "isolation",
+    "font-variant-numeric",
+    "font-variant-caps",
+    "text-transform",
+    "font-feature-settings",
+    "font-kerning",
+    "mask-mode",
+];
 /// The CSS shorthand that sets all marker properties; as an attribute it is ignored.
 const MARKER_SHORTHAND: &str = "marker";
 const FONT_SHORTHAND: &str = "font";
 const FONT_KERNING_AUTO: &str = "auto";
+const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
 
-pub(super) struct Props<'a>(HashMap<&'static str, &'a str>);
+pub(super) struct Props<'a>(HashMap<&'static str, Cow<'a, str>>);
 
-impl<'a> Props<'a> {
-    pub(super) fn get(&self, name: &str) -> Option<&'a str> {
+impl Props<'_> {
+    pub(super) fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(|v| v.trim())
     }
 }
 
 #[derive(Clone, Copy)]
 struct XmlElement<'a>(Node<'a, 'a>);
-
-impl XmlElement<'_> {
-    fn next_sibling_element(&self) -> Option<Self> {
-        self.0.next_siblings().skip(1).find(Node::is_element).map(Self)
-    }
-}
 
 impl Element for XmlElement<'_> {
     fn parent_element(&self) -> Option<Self> {
@@ -108,12 +121,20 @@ impl Element for XmlElement<'_> {
         self.0.prev_siblings().skip(1).find(Node::is_element).map(Self)
     }
 
+    fn next_sibling_element(&self) -> Option<Self> {
+        self.0.next_siblings().skip(1).find(Node::is_element).map(Self)
+    }
+
+    fn first_child_element(&self) -> Option<Self> {
+        self.0.children().find(Node::is_element).map(Self)
+    }
+
     fn has_local_name(&self, name: &str) -> bool {
         self.0.tag_name().name() == name
     }
 
-    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>) -> bool {
-        self.0.attribute(local_name).is_some_and(|v| operator.matches(v))
+    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool {
+        self.0.attribute(local_name).is_some_and(|v| operator.matches(v, case))
     }
 
     fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool {
@@ -130,8 +151,23 @@ impl Element for XmlElement<'_> {
             PseudoClass::NthLastChild(nth) => {
                 nth.matches(self.0.next_siblings().filter(Node::is_element).count() as i64)
             }
+            PseudoClass::NthOfType(nth) => nth.matches(self.same_type_siblings(self.0.prev_siblings())),
+            PseudoClass::NthLastOfType(nth) => nth.matches(self.same_type_siblings(self.0.next_siblings())),
+            PseudoClass::OnlyOfType => {
+                self.same_type_siblings(self.0.prev_siblings()) == 1
+                    && self.same_type_siblings(self.0.next_siblings()) == 1
+            }
             _ => false,
         }
+    }
+}
+
+impl XmlElement<'_> {
+    /// Elements of the same name among `siblings` (which include the node itself), counted as 1-based position.
+    fn same_type_siblings<'n>(&self, siblings: impl Iterator<Item = Node<'n, 'n>>) -> i64 {
+        siblings
+            .filter(|n| n.is_element() && n.tag_name() == self.0.tag_name())
+            .count() as i64
     }
 }
 
@@ -158,7 +194,7 @@ pub(super) fn parse_stylesheets<'a>(root: Node<'a, 'a>) -> StyleSheet<'a> {
     sheet
 }
 
-fn insert_declaration<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, value: &'a str) {
+fn insert_declaration<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &str, value: &'a str) {
     if name == MARKER_SHORTHAND {
         for property in MARKER_PROPERTIES {
             insert(map, property, value);
@@ -171,6 +207,8 @@ fn insert_declaration<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, 
                 ("font-weight", font.weight),
                 ("font-stretch", font.stretch),
                 ("font-kerning", FONT_KERNING_AUTO),
+                ("font-variant-numeric", FONT_NORMAL),
+                ("font-feature-settings", FONT_NORMAL),
                 ("font-size", font.size),
                 ("font-family", font.family),
             ] {
@@ -182,10 +220,60 @@ fn insert_declaration<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, 
     }
 }
 
-fn insert<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, value: &'a str) {
+fn insert<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &str, value: &'a str) {
     if let Some(key) = PRESENTATION.iter().find(|p| **p == name) {
-        map.insert(key, value);
+        map.insert(key, Cow::Borrowed(value));
     }
+}
+
+/// Declarations that apply to `node` in cascade order (a later one wins): rules, then `style`; `!important` last.
+fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut(&'a str, &'a str)) {
+    let element = XmlElement(node);
+    for important in [false, true] {
+        for rule in sheet.rules.iter().filter(|rule| rule.selector.matches(&element)) {
+            for declaration in rule.declarations.iter().filter(|d| d.important == important) {
+                apply(declaration.name, declaration.value);
+            }
+        }
+        if !important && let Some(style) = node.attribute("style") {
+            for declaration in DeclarationTokenizer::from(style) {
+                apply(declaration.name, declaration.value);
+            }
+        }
+    }
+}
+
+/// The inherited value of the custom property `name` as seen from `node`, its references resolved where it is declared.
+fn custom_property(node: Node<'_, '_>, sheet: &StyleSheet<'_>, name: &str, depth: u32) -> Option<String> {
+    if depth > css_var::MAX_DEPTH {
+        return None;
+    }
+    let (owner, raw) = node.ancestors().filter(Node::is_element).find_map(|ancestor| {
+        let mut found = None;
+        cascade(ancestor, sheet, |declared, value| {
+            if declared == name {
+                found = Some(value);
+            }
+        });
+        found.map(|value| (ancestor, value))
+    })?;
+    css_var::substitute(raw, &|inner| custom_property(owner, sheet, inner, depth + 1))
+}
+
+fn resolve_references(node: Node<'_, '_>, sheet: &StyleSheet<'_>, map: &mut HashMap<&'static str, Cow<'_, str>>) {
+    let lookup = |name: &str| custom_property(node, sheet, name, 0);
+    map.retain(|_, value| {
+        if !css_var::contains_reference(value) {
+            return true;
+        }
+        match css_var::substitute(value, &lookup) {
+            Some(resolved) => {
+                *value = Cow::Owned(resolved);
+                true
+            }
+            None => false,
+        }
+    });
 }
 
 pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>) -> Props<'a> {
@@ -196,19 +284,11 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>) -> Props<'
     {
         insert(&mut map, attribute.name(), attribute.value());
     }
-    let element = XmlElement(node);
-    let matching = || sheet.rules.iter().filter(|rule| rule.selector.matches(&element));
-    for important in [false, true] {
-        for rule in matching() {
-            for declaration in rule.declarations.iter().filter(|d| d.important == important) {
-                insert_declaration(&mut map, declaration.name, declaration.value);
-            }
+    cascade(node, sheet, |name, value| {
+        if !css_var::is_custom_property(name) {
+            insert_declaration(&mut map, name, value);
         }
-        if !important && let Some(style) = node.attribute("style") {
-            for declaration in DeclarationTokenizer::from(style) {
-                insert_declaration(&mut map, declaration.name, declaration.value);
-            }
-        }
-    }
+    });
+    resolve_references(node, sheet, &mut map);
     Props(map)
 }

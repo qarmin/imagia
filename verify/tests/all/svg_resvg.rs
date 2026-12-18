@@ -12,7 +12,19 @@ use imagia::Decode;
 const SUITE_DIR: &str = "tmp/resvg-src/crates/resvg/tests/tests";
 const ENV_DIR: &str = "IMAGIA_RESVG_TESTS";
 /// Markup of features the own renderer does not implement (yet); such files are not compared.
-const UNSUPPORTED: &[&str] = &["<foreignObject", "transform-box"];
+/// `mask-mode`, `font-feature-settings` and `font-variant-numeric` are newer than the 0.51 crate; they were compared
+/// against the reference images and a resvg built from the repository (see `docs/TODO.md`). resvg ignores `direction`
+/// and `unicode-bidi`.
+const UNSUPPORTED: &[&str] = &[
+    "<foreignObject",
+    "transform-box",
+    "mask-mode",
+    "font-feature-settings",
+    "font-variant-numeric",
+    "unicode-bidi",
+    "direction=\"rtl\"",
+    "direction:rtl",
+];
 const FONTS_DIR: &str = "tmp/resvg-src/crates/resvg/tests/fonts";
 const FONT_EXTENSIONS: &[&str] = &["ttf", "ttc", "otf", "otc"];
 const GENERIC_FAMILIES: [&str; 5] = ["Noto Serif", "Noto Sans", "Yellowtail", "Sedgwick Ave Display", "Noto Mono"];
@@ -33,6 +45,8 @@ const RESVG_CRATE_BUGS: &[&str] = &[
     "painting/marker/with-filter.svg",
     // 0.51 counts the marker reference of a display none element as a cycle
     "painting/marker/recursive-reference-via-display-none-element.svg",
+    // resvg puts marker-mid at the joints of the curves an arc is split into, we only at path vertices
+    "painting/marker/on-ArcTo.svg",
 ];
 /// Marked undefined behaviour by the suite itself.
 const UNDEFINED: &[&str] = &["paint-servers/radialGradient/fr=0.5.svg"];

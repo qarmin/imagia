@@ -64,7 +64,7 @@ impl<'a> Tiff<'a> {
         let little = match data.get(..2) {
             Some(b"II") => true,
             Some(b"MM") => false,
-            _ => return Err(corrupt("not a TIFF header")),
+            _ => return Err(corrupt("not a TIFF header").with_kind(crate::ErrorKind::BadHeader)),
         };
         let mut tiff = Self {
             data,
@@ -82,7 +82,7 @@ impl<'a> Tiff<'a> {
                 tiff.big = true;
                 tiff.first = tiff.u64_at(8)?;
             }
-            _ => return Err(corrupt("not a TIFF header")),
+            _ => return Err(corrupt("not a TIFF header").with_kind(crate::ErrorKind::BadHeader)),
         }
         Ok(tiff)
     }
@@ -98,7 +98,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u16_at(&self, at: usize) -> Result<u16> {
-        let b: [u8; 2] = self.slice(at, 2)?.try_into().map_err(|_| corrupt("short read"))?;
+        let b: [u8; 2] = self
+            .slice(at, 2)?
+            .try_into()
+            .map_err(|_| corrupt("short read").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u16::from_le_bytes(b)
         } else {
@@ -107,7 +110,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u32_at(&self, at: usize) -> Result<u32> {
-        let b: [u8; 4] = self.slice(at, 4)?.try_into().map_err(|_| corrupt("short read"))?;
+        let b: [u8; 4] = self
+            .slice(at, 4)?
+            .try_into()
+            .map_err(|_| corrupt("short read").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u32::from_le_bytes(b)
         } else {
@@ -116,7 +122,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u64_at(&self, at: usize) -> Result<u64> {
-        let b: [u8; 8] = self.slice(at, 8)?.try_into().map_err(|_| corrupt("short read"))?;
+        let b: [u8; 8] = self
+            .slice(at, 8)?
+            .try_into()
+            .map_err(|_| corrupt("short read").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u64::from_le_bytes(b)
         } else {
@@ -127,7 +136,7 @@ impl<'a> Tiff<'a> {
     fn slice(&self, at: usize, len: usize) -> Result<&'a [u8]> {
         at.checked_add(len)
             .and_then(|end| self.data.get(at..end))
-            .ok_or_else(|| corrupt("offset outside the file"))
+            .ok_or_else(|| corrupt("offset outside the file").with_kind(crate::ErrorKind::Truncated))
     }
 
     pub fn ifd_at(&self, offset: u64) -> Result<Ifd> {

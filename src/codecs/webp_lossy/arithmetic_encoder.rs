@@ -11,6 +11,36 @@ pub(crate) struct ArithmeticEncoder {
     bit_num: i32,
 }
 
+/// The (bit, probability index) pairs that code `value` in `tree`, first to last.
+pub(crate) fn tree_decisions(tree: &[i8], value: i8, start_index: usize) -> Vec<(bool, usize)> {
+    // the values are encoded as negative or zero in the tree, positive values are indexes
+    let mut current_index = tree.iter().position(|x| *x == -value).unwrap();
+    let mut decisions = vec![];
+    loop {
+        if current_index == start_index {
+            decisions.push((false, current_index / 2));
+            break;
+        }
+        if current_index == start_index + 1 {
+            decisions.push((true, current_index / 2));
+            break;
+        }
+        let encode_val = if current_index % 2 == 0 {
+            false
+        } else {
+            current_index -= 1;
+            true
+        };
+        decisions.push((encode_val, current_index / 2));
+        current_index = tree
+            .iter()
+            .position(|x| *x == (current_index as i8))
+            .unwrap_or_else(|| panic!("Failed to encode {value} for tree {tree:?}"));
+    }
+    decisions.reverse();
+    decisions
+}
+
 impl ArithmeticEncoder {
     pub fn new() -> Self {
         Self {
@@ -78,7 +108,7 @@ impl ArithmeticEncoder {
         if let Some(value) = value {
             let abs_value = value.unsigned_abs();
             self.write_literal(num_bits, abs_value);
-            let sign = value >= 0;
+            let sign = value < 0;
             self.write_flag(sign);
         }
     }
@@ -87,8 +117,6 @@ impl ArithmeticEncoder {
         self.write_with_tree_start_index(tree, probabilities, value, 0);
     }
 
-    // Could optimise to be faster by processing the trees as const, similar to the decoder
-    // especially encoding of trees
     pub(crate) fn write_with_tree_start_index(
         &mut self,
         tree: &[i8],
@@ -96,43 +124,8 @@ impl ArithmeticEncoder {
         value: i8,
         start_index: usize,
     ) {
-        assert_eq!(tree.len(), probabilities.len() * 2);
-        // the values are encoded as negative or zero in the tree, positive values are indexes
-        let mut current_index = tree.iter().position(|x| *x == -value).unwrap();
-
-        let mut to_encode: Vec<(bool, u8)> = vec![];
-
-        loop {
-            if current_index == start_index {
-                // just write the 0 using the prob
-                to_encode.push((false, probabilities[current_index / 2]));
-                break;
-            }
-            if current_index == start_index + 1 {
-                to_encode.push((true, probabilities[current_index / 2]));
-                break;
-            }
-
-            // even => encode false
-            let encode_val = if current_index % 2 == 0 {
-                false
-            } else {
-                current_index -= 1;
-                true
-            };
-
-            to_encode.push((encode_val, probabilities[current_index / 2]));
-
-            let previous_index = tree
-                .iter()
-                .position(|x| *x == (current_index as i8))
-                .unwrap_or_else(|| panic!("Failed to encode {value} for tree {tree:?} and probs {probabilities:?}"));
-            current_index = previous_index;
-        }
-
-        // write bools backwards
-        for (encode_bool, prob) in to_encode.iter().rev() {
-            self.write_bool(*encode_bool, *prob);
+        for (encode_bool, index) in tree_decisions(tree, value, start_index) {
+            self.write_bool(encode_bool, probabilities[index]);
         }
     }
 

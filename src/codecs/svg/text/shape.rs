@@ -10,7 +10,7 @@ use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShapePlan, ShapePlanKey
 
 use super::{
     fonts::{FontCache, Resolved},
-    model::{Chunk, SpanStyle},
+    model::{BidiStyle, Chunk, SpanStyle},
     spec::{FontSpec, VariationSetting},
 };
 
@@ -56,17 +56,30 @@ fn shape_with_font(
 ) -> Option<Vec<Glyph>> {
     let instance = fonts.instance(font.id, variations)?;
     let (hr_font, plans) = (&instance.font, &mut instance.plans);
-    let bidi = unicode_bidi::BidiInfo::new(text, Some(unicode_bidi::Level::ltr()));
+    let base = if style.bidi.rtl {
+        unicode_bidi::Level::rtl()
+    } else {
+        unicode_bidi::Level::ltr()
+    };
+    let bidi = unicode_bidi::BidiInfo::new(text, Some(base));
     let paragraph = bidi.paragraphs.first()?;
-    let (levels, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
+    let (levels, runs) = if style.bidi.force {
+        (vec![base; text.len()], vec![paragraph.range.clone()])
+    } else {
+        bidi.visual_runs(paragraph, paragraph.range.clone())
+    };
     let shaper = ShaperFont::new(hr_font);
     let mut features = Vec::new();
-    if style.small_caps {
-        features.push(Feature::new(Tag::new(b"smcp"), 1, ..));
-    }
+    features.extend(style.caps.tags().iter().map(|tag| Feature::new(Tag::new(tag), 1, ..)));
     if !style.kerning {
         features.push(Feature::new(Tag::new(b"kern"), 0, ..));
     }
+    features.extend(
+        style
+            .features
+            .iter()
+            .map(|&(tag, value)| Feature::new(Tag::new(&tag), value, ..)),
+    );
     let mut glyphs = Vec::new();
     for run in &runs {
         let Some(sub_text) = text.get(run.clone()) else {
@@ -167,8 +180,10 @@ fn shape_text(text: &str, font: &Rc<Resolved>, style: &SpanStyle, fonts: &mut Fo
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ShapeKey {
     font: FontSpec,
-    small_caps: bool,
+    caps: super::transform::FontVariantCaps,
+    features: Vec<super::features::FontFeature>,
     kerning: bool,
+    bidi: BidiStyle,
     optical_size: Option<u32>,
 }
 
@@ -176,8 +191,10 @@ impl ShapeKey {
     fn of(style: &SpanStyle) -> Self {
         Self {
             font: style.font.clone(),
-            small_caps: style.small_caps,
+            caps: style.caps,
+            features: style.features.clone(),
             kerning: style.kerning,
+            bidi: style.bidi,
             optical_size: style.optical_sizing.then(|| style.size.to_bits()),
         }
     }

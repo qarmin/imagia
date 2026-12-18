@@ -18,7 +18,8 @@ const BIG_TIFF_BIG: &[u8] = b"MM\0*\0\0\0\x08\0\0\0\0\0\0";
 impl Exif {
     pub(crate) fn from_big_tiff(bytes: &[u8]) -> Result<Self> {
         let little = bytes[0] == b'I';
-        let primary = first_directory(bytes).ok_or_else(|| super::corrupt("truncated BigTIFF header"))?;
+        let primary = first_directory(bytes)
+            .ok_or_else(|| super::corrupt("truncated BigTIFF header").with_kind(crate::ErrorKind::Truncated))?;
         let exif = pointer(bytes, primary, TAG_EXIF_IFD);
         let directories = [
             (Ifd::Primary, Some(primary)),

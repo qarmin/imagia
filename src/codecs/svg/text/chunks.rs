@@ -6,11 +6,14 @@ use std::rc::Rc;
 use roxmltree::Node;
 
 use super::{
+    features,
     model::{
-        Anchor, Baseline, Chunk, DecorationStyle, Flow, Frame, Layout, LengthAdjust, Line, SpanStyle, WritingMode,
+        Anchor, Baseline, BidiStyle, Chunk, DecorationStyle, Flow, Frame, Layout, LengthAdjust, Line, SpanStyle,
+        WritingMode,
     },
     resolve::{Walk, font_of, has_line, length_of, shifts_of},
     source::{Content, ElementKind, TextTree},
+    transform::{FontVariantCaps, TextTransform},
 };
 use crate::{
     Result,
@@ -40,6 +43,7 @@ impl<'a> Builder<'a> {
             fill,
             stroke,
             stroke_first: frame.scope.style.stroke_first(),
+            line_style: super::decoration::LineStyle::of(&frame.props),
         })
     }
 
@@ -147,8 +151,17 @@ impl<'a> Builder<'a> {
             stroke_first: frame.scope.style.stroke_first(),
             font: font_of(walk, index),
             size,
-            small_caps: walk.find(index, "font-variant") == Some("small-caps"),
+            caps: FontVariantCaps::parse(
+                walk.find(index, "font-variant-caps")
+                    .or_else(|| walk.find(index, "font-variant")),
+            ),
+            transform: TextTransform::parse(walk.find(index, "text-transform")),
+            features: features::resolve(
+                walk.find(index, "font-variant-numeric"),
+                walk.find(index, "font-feature-settings"),
+            ),
             kerning,
+            bidi: BidiStyle::parse(walk.find(index, "direction"), walk.find(index, "unicode-bidi")),
             optical_sizing,
             decoration,
             visible: frame.scope.style.visible,
@@ -347,13 +360,25 @@ impl<'a> Builder<'a> {
             return Ok(());
         };
         let style = Rc::new(style);
+        let vertical = matches!(
+            walk.find(0, "writing-mode"),
+            Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr")
+        );
         let anchor = match walk.find(parent, "text-anchor") {
             Some("middle") => Anchor::Middle,
             Some("end") => Anchor::End,
             _ => Anchor::Start,
         };
+        let anchor = match anchor {
+            Anchor::Start if style.bidi.rtl && !vertical => Anchor::End,
+            Anchor::End if style.bidi.rtl && !vertical => Anchor::Start,
+            other => other,
+        };
         let mut new_span = true;
-        for c in text.chars() {
+        let mut word_start = true;
+        for original in text.chars() {
+            let c = style.transform.apply(original, word_start);
+            word_start = !original.is_alphanumeric();
             let position = positions.get(state.chars).copied().unwrap_or_default();
             let new_chunk = position.x.is_some() || position.y.is_some() || state.split || state.chunks.is_empty();
             state.split = false;

@@ -56,7 +56,7 @@ fn cut_png_reports_the_rows_read() {
     assert!(Decode::new(&bytes).run_report().extent.is_none());
 }
 
-#[cfg(any(feature = "qoi", feature = "pnm", feature = "tga"))]
+#[cfg(any(feature = "qoi", feature = "pnm", feature = "tga", feature = "dpx", feature = "hdr"))]
 fn extent_of_cut(format: imagia::Format, encode: Encode, keep: impl Fn(usize) -> usize) -> imagia::Extent {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
@@ -84,9 +84,40 @@ fn cut_pnm_reports_the_rows_read() {
         extent,
         imagia::Extent {
             valid_rows: 53,
+            bottom_up: false,
             total_rows: 64
         }
     );
+}
+
+#[cfg(feature = "dpx")]
+#[test]
+fn cut_dpx_reports_the_rows_read() {
+    let extent = extent_of_cut(imagia::Format::Dpx, Encode::Dpx, |n| n - 64 * 3 * 10 - 5);
+    assert_eq!(
+        extent,
+        imagia::Extent {
+            valid_rows: 53,
+            bottom_up: false,
+            total_rows: 64
+        }
+    );
+}
+
+#[cfg(feature = "hdr")]
+#[test]
+fn cut_hdr_reports_the_rows_read() {
+    let extent = extent_of_cut(imagia::Format::Hdr, Encode::Hdr, |n| n / 2);
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+}
+
+#[cfg(feature = "exr")]
+#[test]
+fn cut_exr_reports_the_rows_read() {
+    let extent = extent_of_cut(imagia::Format::Exr, Encode::Exr, |n| n * 3 / 4);
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
 }
 
 #[cfg(feature = "tga")]
@@ -97,6 +128,53 @@ fn cut_tga_reports_the_rows_read() {
         assert_eq!(extent.total_rows, 64);
         assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
     }
+}
+
+#[cfg(feature = "bmp")]
+#[test]
+fn cut_bottom_up_bmp_reports_the_last_rows_and_fills_the_first() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let source = Image::from_u8(64, 64, ColorType::Rgb, data).unwrap();
+    let bytes = source.encode(Encode::Bmp).unwrap();
+    let offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let mut report = Decode::new(&bytes[..offset + 64 * 3 * 20 + 7])
+        .format(imagia::Format::Bmp)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    assert_eq!(
+        report.extent.unwrap(),
+        imagia::Extent {
+            valid_rows: 20,
+            bottom_up: true,
+            total_rows: 64
+        }
+    );
+    report.fill_unrecovered(imagia::FillMode::Gray);
+    let row = 64 * 3;
+    let (got, want) = (report.image.unwrap(), source.as_u8().unwrap().to_vec());
+    let got = got.as_u8().unwrap();
+    assert_eq!(got[44 * row..], want[44 * row..]);
+    assert!(got[..44 * row].iter().all(|&v| v == 128));
+}
+
+#[cfg(feature = "tga")]
+#[test]
+fn cut_bottom_up_tga_reports_the_last_rows() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let mut bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Tga)
+        .unwrap();
+    bytes[17] &= !0x20;
+    let report = Decode::new(&bytes[..bytes.len() - 64 * 3 * 10 - 5])
+        .format(imagia::Format::Tga)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    let extent = report.extent.unwrap();
+    assert!(
+        extent.bottom_up && extent.total_rows == 64 && extent.valid_rows == 54,
+        "{extent:?}"
+    );
 }
 
 #[cfg(feature = "bmp")]
@@ -117,6 +195,7 @@ fn cut_top_down_bmp_reports_the_rows_read() {
         report.extent.unwrap(),
         imagia::Extent {
             valid_rows: 20,
+            bottom_up: false,
             total_rows: 64
         }
     );
@@ -383,4 +462,32 @@ fn jpeg_anomalies_list_restart_mismatch_and_trailing_data() {
         "{messages:?}"
     );
     assert!(messages.iter().any(|m| m.contains("data after EOI")), "{messages:?}");
+}
+
+#[test]
+fn check_accepts_intact_files_and_names_the_damage() {
+    let bytes = encoded();
+    Decode::new(&bytes).check().unwrap();
+    let cut = &bytes[..bytes.len() - 20];
+    let error = Decode::new(cut).check().unwrap_err();
+    assert!(error.kind() != imagia::ErrorKind::Io, "{error}");
+    let mut flipped = bytes.clone();
+    flipped[29] ^= 0xFF;
+    assert_eq!(
+        Decode::new(&flipped).check().unwrap_err().kind(),
+        imagia::ErrorKind::BadChecksum
+    );
+    assert!(Decode::new(b"not an image").check().is_err());
+}
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn check_of_a_jpeg_reads_the_scan_at_eighth_size() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::JPEG_DEFAULT)
+        .unwrap();
+    Decode::new(&bytes).check().unwrap();
+    assert!(Decode::new(&bytes[..bytes.len() * 2 / 3]).check().is_err());
 }

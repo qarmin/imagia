@@ -33,7 +33,7 @@ impl Decoder<'_> {
                 break;
             }
             if self.r.overrun() {
-                return Err(corrupt("truncated scan"));
+                return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
             }
         }
         if index != remaining {
@@ -127,7 +127,7 @@ impl Decoder<'_> {
                 x += 1;
             }
             if self.r.overrun() {
-                return Err(corrupt("truncated scan"));
+                return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
             }
         }
         Ok(())
@@ -195,7 +195,7 @@ impl Decoder<'_> {
                 x += 1;
             }
             if self.r.overrun() {
-                return Err(corrupt("truncated scan"));
+                return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
             }
         }
         Ok(())
@@ -205,7 +205,7 @@ impl Decoder<'_> {
 fn be16(b: &[u8], at: usize) -> Result<usize> {
     b.get(at..at + 2)
         .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
-        .ok_or_else(|| corrupt("truncated header"))
+        .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn next_marker(bytes: &[u8], from: usize) -> usize {
@@ -362,13 +362,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             if options.partial && !planes.is_empty() {
                 break;
             }
-            return Err(corrupt("truncated segment"));
+            return Err(corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated));
         };
         let segment_end = at + len;
         match code {
             0xF7 => {
                 if body.len() < 6 || frame.is_some() {
-                    return Err(corrupt("bad frame header"));
+                    return Err(corrupt("bad frame header").with_kind(crate::ErrorKind::BadHeader));
                 }
                 let (bits, height, width, nc) = (body[0], be16(body, 1)?, be16(body, 3)?, usize::from(body[5]));
                 if !(2..=16).contains(&bits) || !(1..=4).contains(&nc) || body.len() < 6 + 3 * nc {
@@ -401,12 +401,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         reset: be16(body, 9)? as i32,
                     });
                 }
-                Some(1) => return Err(corrupt("short preset segment")),
+                Some(1) => return Err(corrupt("short preset segment").with_kind(crate::ErrorKind::Truncated)),
                 // Type 3 continues the table of type 2 with the same id (T.87 C.2.4.1.3).
                 Some(&kind @ (2 | 3)) if body.len() >= 3 => {
                     let (id, width) = (usize::from(body[1]), body[2]);
                     if id == 0 || !(1..=2).contains(&width) {
-                        return Err(corrupt("bad mapping table header"));
+                        return Err(corrupt("bad mapping table header").with_kind(crate::ErrorKind::BadHeader));
                     }
                     let entries = body[3..]
                         .chunks_exact(usize::from(width))
@@ -422,17 +422,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         _ => return Err(corrupt("mapping table continuation without a matching table")),
                     }
                 }
-                Some(2 | 3) => return Err(corrupt("short mapping table segment")),
+                Some(2 | 3) => {
+                    return Err(corrupt("short mapping table segment").with_kind(crate::ErrorKind::Truncated));
+                }
                 // Oversize image dimension (T.87 C.2.4.1.4): the frame header holds zeros when a side exceeds 65535.
                 Some(4) => {
-                    let f = frame
-                        .as_mut()
-                        .ok_or_else(|| corrupt("image dimension segment before the frame header"))?;
-                    let wxy = usize::from(*body.get(1).ok_or_else(|| corrupt("short image dimension segment"))?);
+                    let f = frame.as_mut().ok_or_else(|| {
+                        corrupt("image dimension segment before the frame header")
+                            .with_kind(crate::ErrorKind::BadHeader)
+                    })?;
+                    let wxy = usize::from(*body.get(1).ok_or_else(|| {
+                        corrupt("short image dimension segment").with_kind(crate::ErrorKind::Truncated)
+                    })?);
                     let field = |i: usize| -> Result<usize> {
-                        let b = body
-                            .get(2 + i * wxy..2 + (i + 1) * wxy)
-                            .ok_or_else(|| corrupt("short image dimension segment"))?;
+                        let b = body.get(2 + i * wxy..2 + (i + 1) * wxy).ok_or_else(|| {
+                            corrupt("short image dimension segment").with_kind(crate::ErrorKind::Truncated)
+                        })?;
                         Ok(b.iter().fold(0, |v, &x| (v << 8) | usize::from(x)))
                     };
                     if !(2..=4).contains(&wxy) || !planes.is_empty() {
@@ -445,7 +450,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             0xDD => restart_rows = be16(body, 0)?,
             0xE8 if body.starts_with(b"mrfx") && body.len() >= 5 => hp_transform = body[4],
             0xDA => {
-                let f = frame.as_ref().ok_or_else(|| corrupt("scan before the frame header"))?;
+                let f = frame
+                    .as_ref()
+                    .ok_or_else(|| corrupt("scan before the frame header").with_kind(crate::ErrorKind::BadHeader))?;
                 if planes.is_empty() {
                     if f.width == 0 || f.height == 0 {
                         return Err(corrupt("image size missing"));
@@ -457,9 +464,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     options.limits.check(w, h, f.ids.len(), 2)?;
                     planes = vec![vec![0u16; f.width * f.height]; f.ids.len()];
                 }
-                let ns = usize::from(*body.first().ok_or_else(|| corrupt("short scan header"))?);
+                let ns = usize::from(
+                    *body
+                        .first()
+                        .ok_or_else(|| corrupt("short scan header").with_kind(crate::ErrorKind::BadHeader))?,
+                );
                 if ns == 0 || ns > f.ids.len() || body.len() < 1 + 2 * ns + 3 {
-                    return Err(corrupt("bad scan header"));
+                    return Err(corrupt("bad scan header").with_kind(crate::ErrorKind::BadHeader));
                 }
                 let mut scan = Vec::new();
                 for i in 0..ns {
@@ -513,7 +524,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         }
         at = segment_end;
     }
-    let frame = frame.ok_or_else(|| corrupt("no frame header"))?;
+    let frame = frame.ok_or_else(|| corrupt("no frame header").with_kind(crate::ErrorKind::BadHeader))?;
     if planes.is_empty() || (!options.partial && done.iter().any(|d| !d)) {
         return Err(corrupt("missing scan"));
     }

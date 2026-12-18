@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 use imagia::{ColorType, Encode, Image, Pixels, decode};
 
+/// `OpenJPH` refuses codestreams with more than one quality layer (`docs/EXTERNAL_DEPS.md`).
+const SINGLE_LAYER_ONLY: &str = "supports 1 quality layer only";
+
 fn test_dir() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/htj2k_openjph");
     std::fs::create_dir_all(&dir).unwrap();
@@ -43,7 +46,8 @@ fn expand_with(tool: &Path, path: &Path, out: &Path) -> Option<Vec<u8>> {
         .arg(out)
         .output()
         .ok()?;
-    if String::from_utf8_lossy(&status.stderr).contains("error while loading shared libraries") {
+    let stderr = String::from_utf8_lossy(&status.stderr);
+    if stderr.contains("error while loading shared libraries") || stderr.contains(SINGLE_LAYER_ONLY) {
         return None;
     }
     assert!(

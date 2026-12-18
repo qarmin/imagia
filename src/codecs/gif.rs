@@ -26,7 +26,7 @@ impl<'a> Reader<'a> {
         let s = self
             .b
             .get(self.at..self.at + n)
-            .ok_or_else(|| corrupt("truncated data"))?;
+            .ok_or_else(|| corrupt("truncated data").with_kind(crate::ErrorKind::Truncated))?;
         self.at += n;
         Ok(s)
     }
@@ -122,7 +122,7 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
     while out.len() < pixels {
         while nbits < width {
             let Some(&b) = bytes.next() else {
-                return Err(corrupt("truncated LZW data"));
+                return Err(corrupt("truncated LZW data").with_kind(crate::ErrorKind::Truncated));
             };
             bits |= u32::from(b) << nbits;
             nbits += 8;
@@ -182,7 +182,7 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
     }
     out.truncate(pixels);
     if out.len() < pixels {
-        return Err(corrupt("LZW data ends early"));
+        return Err(corrupt("LZW data ends early").with_kind(crate::ErrorKind::Truncated));
     }
     Ok(())
 }
@@ -220,7 +220,7 @@ fn repaired_palette_and_code(partial: bool, palette: &mut Vec<[u8; 3]>, min_code
 /// table entry.
 fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions) -> Result<Image> {
     if !options.partial || w == 0 || h == 0 {
-        return Err(corrupt("truncated data"));
+        return Err(corrupt("truncated data").with_kind(crate::ErrorKind::Truncated));
     }
     options.limits.check(w as u32, h as u32, 3, 1)?;
     let fill = palette.first().copied().unwrap_or([0; 3]);
@@ -229,7 +229,7 @@ fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
-        return Err(corrupt("missing header"));
+        return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut r = Reader { b: bytes, at: 6 };
     let (screen_w, screen_h) = (r.u16()?, r.u16()?);
@@ -353,7 +353,7 @@ pub(crate) struct Frames {
 impl Frames {
     pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
         if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
-            return Err(corrupt("missing header"));
+            return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
         }
         let mut r = Reader { b: bytes, at: 6 };
         let (screen_w, screen_h) = (r.u16()?, r.u16()?);

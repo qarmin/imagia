@@ -72,7 +72,7 @@ impl<'a> Bits<'a> {
 
     fn check(&self) -> Result<()> {
         if self.overrun {
-            Err(corrupt("truncated data"))
+            Err(corrupt("truncated data").with_kind(crate::ErrorKind::Truncated))
         } else {
             Ok(())
         }
@@ -795,7 +795,7 @@ pub(crate) struct Decoded {
 /// With `partial`, damaged or truncated pixel data keeps the pixels decoded so far and zeroes the rest.
 pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool, rgb_ok: bool) -> Result<Decoded> {
     if chunk.first() != Some(&0x2F) {
-        return Err(corrupt("bad signature"));
+        return Err(corrupt("bad signature").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut bits = Bits::new(&chunk[1..]);
     let width = bits.read(14) as usize + 1;

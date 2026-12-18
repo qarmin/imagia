@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use imagia::{
-    ColorType, CustomContext, CustomDecoder, Decode, Error, Image, Result, register_decoder, unregister_decoder,
+    ColorType, CustomContext, CustomDecoder, Decode, Error, ErrorKind, Image, Result, register_decoder,
+    unregister_decoder,
 };
 
 const MAGIC: &[u8] = b"TINY";
@@ -31,6 +32,7 @@ fn decode_tiny(rest: &[u8], context: &CustomContext) -> Result<Image> {
     let corrupt = |message: &str| Error::Corrupt {
         codec: "tiny",
         message: message.into(),
+        kind: ErrorKind::Corrupt,
     };
     let header = rest
         .get(..HEADER_LEN - MAGIC.len())

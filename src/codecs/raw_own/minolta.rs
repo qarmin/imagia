@@ -28,8 +28,10 @@ fn be16(b: &[u8], at: usize) -> Option<u16> {
 }
 
 fn parse_prd(b: &[u8]) -> Result<Prd> {
-    let field = |at| be16(b, at).ok_or_else(|| corrupt("short PRD block"));
-    let packing = *b.get(18).ok_or_else(|| corrupt("short PRD block"))?;
+    let field = |at| be16(b, at).ok_or_else(|| corrupt("short PRD block").with_kind(crate::ErrorKind::Truncated));
+    let packing = *b
+        .get(18)
+        .ok_or_else(|| corrupt("short PRD block").with_kind(crate::ErrorKind::Truncated))?;
     let pattern = match field(22)? {
         1 => [RED, GREEN, GREEN, BLUE],
         4 => [GREEN, BLUE, RED, GREEN],
@@ -55,7 +57,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     let total = be16(bytes, 4)
         .zip(be16(bytes, 6))
         .map(|(hi, lo)| (usize::from(hi) << 16) | usize::from(lo))
-        .ok_or_else(|| corrupt("short MRW header"))?;
+        .ok_or_else(|| corrupt("short MRW header").with_kind(crate::ErrorKind::BadHeader))?;
     let data_at = total.checked_add(8).ok_or_else(|| corrupt("MRW block length"))?;
     let mut prd = None;
     let mut wb = None;
@@ -66,7 +68,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         let len = u32::from_be_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize;
         let body = bytes
             .get(at + 8..at.saturating_add(8).saturating_add(len))
-            .ok_or_else(|| corrupt("MRW block outside the file"))?;
+            .ok_or_else(|| corrupt("MRW block outside the file").with_kind(crate::ErrorKind::Truncated))?;
         match name {
             b"\0PRD" => prd = Some(parse_prd(body)?),
             b"\0WBG" => {
@@ -93,7 +95,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         }
         let stride = (width * 12).div_ceil(8);
         if raw.len() < stride * height {
-            return Err(corrupt("MRW sensor data too short"));
+            return Err(corrupt("MRW sensor data too short").with_kind(crate::ErrorKind::Truncated));
         }
         let mut out = Vec::with_capacity(width * height);
         for row in raw.chunks_exact(stride).take(height) {
@@ -108,7 +110,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         out
     } else {
         if raw.len() < width * height * 2 {
-            return Err(corrupt("MRW sensor data too short"));
+            return Err(corrupt("MRW sensor data too short").with_kind(crate::ErrorKind::Truncated));
         }
         raw.as_chunks::<2>().0[..width * height]
             .iter()

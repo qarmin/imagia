@@ -178,11 +178,16 @@ fn packbits(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         match n {
             0..=127 => {
                 let n = n as usize + 1;
-                out.extend_from_slice(data.get(at..at + n).ok_or_else(|| corrupt("truncated PackBits data"))?);
+                out.extend_from_slice(
+                    data.get(at..at + n)
+                        .ok_or_else(|| corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated))?,
+                );
                 at += n;
             }
             -127..=-1 => {
-                let b = *data.get(at).ok_or_else(|| corrupt("truncated PackBits data"))?;
+                let b = *data
+                    .get(at)
+                    .ok_or_else(|| corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated))?;
                 at += 1;
                 out.resize(out.len() + (1 - i16::from(n)) as usize, b);
             }
@@ -295,11 +300,11 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
         8 | 32946 => match crate::codecs::inflate_zlib_with_limit(data, expected) {
             Ok(v) => v,
             Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
-            Err(_) => return Err(corrupt("bad zlib data")),
+            Err(e) => return Err(corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status))),
         },
         32773 => packbits(data, expected)?,
-        34925 => crate::codecs::lzma::decompress(data, expected).map_err(corrupt)?,
-        50000 => crate::codecs::zstd::decompress(data, expected).map_err(corrupt)?,
+        34925 => crate::codecs::lzma::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
+        50000 => crate::codecs::zstd::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
         32809 if g.bits == 4 && g.per_chunk == 1 => thunderscan(data, width, rows),
         2..=4 => {
             if g.bits != 1 || g.per_chunk != 1 {
@@ -326,7 +331,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     };
     let _ = ifd;
     if raw.len() < expected {
-        return Err(corrupt("short chunk"));
+        return Err(corrupt("short chunk").with_kind(crate::ErrorKind::Truncated));
     }
     raw.truncate(expected);
     if subsampled {
@@ -445,7 +450,7 @@ fn chunk_job<'a>(
     let data = offset
         .checked_add(count)
         .and_then(|end| bytes.get(offset..end))
-        .ok_or_else(|| corrupt("strip or tile outside the file"))?;
+        .ok_or_else(|| corrupt("strip or tile outside the file").with_kind(crate::ErrorKind::Truncated))?;
     Ok(ChunkJob {
         plane,
         x0,
@@ -858,7 +863,7 @@ fn finish(
     photometric: u64,
     ifd: &Ifd,
     size: (usize, usize),
-    to_srgb: bool,
+    to_srgb: Option<crate::RenderingIntent>,
 ) -> Result<Image> {
     let (w, h) = size;
     let (w32, h32) = (w as u32, h as u32);
@@ -910,10 +915,10 @@ fn finish(
         (5, 4 | 5) => {
             let with_alpha = spp == 5 && ifd.ints(338).and_then(|e| e.first().copied()) == Some(2);
             let color = if with_alpha { ColorType::Rgba } else { ColorType::Rgb };
-            if to_srgb
+            if let Some(intent) = to_srgb
                 && !with_alpha
                 && spp == 4
-                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size)
+                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size, intent)
             {
                 return Ok(image);
             }
@@ -1008,13 +1013,19 @@ fn append_alpha<T: Copy>(rgb: &[T], source: &[T], spp: usize) -> Vec<T> {
 }
 
 /// The CMYK samples converted through the CMYK ICC profile of the directory (tag 34675), `None` without a usable one.
-fn cmyk_with_profile(buf: &Buf, bits: u8, ifd: &Ifd, (w, h): (usize, usize)) -> Option<Image> {
+fn cmyk_with_profile(
+    buf: &Buf,
+    bits: u8,
+    ifd: &Ifd,
+    (w, h): (usize, usize),
+    intent: crate::RenderingIntent,
+) -> Option<Image> {
     let icc = ifd.bytes(TAG_ICC_PROFILE)?;
     let inks: Vec<u16> = match buf {
         Buf::U8(v) => v.iter().map(|&s| u16::from(s)).collect(),
         Buf::U16(v) => v.clone(),
     };
-    crate::cmyk_to_srgb(w as u32, h as u32, bits, &inks, icc).ok()
+    crate::cmyk_to_srgb_with(w as u32, h as u32, bits, &inks, icc, intent).ok()
 }
 
 fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {
@@ -1250,7 +1261,9 @@ fn old_style_jpeg_chunks(
                 .ok()
                 .zip(usize::try_from(count).ok())
                 .and_then(|(start, len)| bytes.get(start..start.checked_add(len)?))
-                .ok_or_else(|| corrupt("old-style JPEG chunk outside the file"))?;
+                .ok_or_else(|| {
+                    corrupt("old-style JPEG chunk outside the file").with_kind(crate::ErrorKind::Truncated)
+                })?;
             let mut stream = old_style_jpeg_header(ifd, bytes, chunk_w, rows)?;
             stream.extend_from_slice(data);
             stream.extend_from_slice(&[0xFF, 0xD9]);
@@ -1421,7 +1434,9 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     if let Some((sh, sv)) = planar_subsampling
         && (size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height))
     {
-        return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
+        return Err(
+            corrupt("chunk size is not a multiple of the chroma subsampling").with_kind(crate::ErrorKind::BadHeader)
+        );
     }
     // Early tiled writers (libtiff's own quad-tile.tif and cramps-tile.tif) kept the tile offsets in the strip tags
     let (offsets, counts) = if tiled && ifd.ints(324).is_some() {
@@ -1457,7 +1472,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
             photometric,
             ifd,
             (width, height),
-            options.to_srgb,
+            options.to_srgb.then_some(options.intent),
         )
         .map(Decoded::Image);
     }
@@ -1472,7 +1487,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
             photometric,
             ifd,
             (width, height),
-            options.to_srgb,
+            options.to_srgb.then_some(options.intent),
         )
         .map(Decoded::Image);
     }
@@ -1491,7 +1506,16 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     }
     let (buf, out_bits) = gather(&geometry, &planes)?;
     drop(planes);
-    finish(buf, out_bits, spp, photometric, ifd, (width, height), options.to_srgb).map(Decoded::Image)
+    finish(
+        buf,
+        out_bits,
+        spp,
+        photometric,
+        ifd,
+        (width, height),
+        options.to_srgb.then_some(options.intent),
+    )
+    .map(Decoded::Image)
 }
 
 #[cfg(test)]

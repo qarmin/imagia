@@ -6,14 +6,14 @@
 use super::{Channel, corrupt, interleave, rle_decode, undo_predictor};
 use crate::Result;
 
-const HEADER_SIZES: usize = 11;
-const UNKNOWN: u8 = 0;
-const LOSSY_DCT: u8 = 1;
-const RLE: u8 = 2;
-const END_OF_BLOCK: u16 = 0xFF00;
+pub(super) const HEADER_SIZES: usize = 11;
+pub(super) const UNKNOWN: u8 = 0;
+pub(super) const LOSSY_DCT: u8 = 1;
+pub(super) const RLE: u8 = 2;
+pub(super) const END_OF_BLOCK: u16 = 0xFF00;
 
 #[rustfmt::skip]
-const ZIGZAG: [usize; 64] = [
+pub(super) const ZIGZAG: [usize; 64] = [
      0,  1,  8, 16,  9,  2,  3, 10,
     17, 24, 32, 25, 18, 11,  4,  5,
     12, 19, 26, 33, 40, 48, 41, 34,
@@ -24,7 +24,7 @@ const ZIGZAG: [usize; 64] = [
     53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
-struct Rule {
+pub(super) struct Rule {
     suffix: Vec<u8>,
     csc: i32,
     scheme: u8,
@@ -32,7 +32,7 @@ struct Rule {
     pixel_type: u8,
 }
 
-fn parse_rules(mut rules: &[u8]) -> Result<Vec<Rule>> {
+pub(super) fn parse_rules(mut rules: &[u8]) -> Result<Vec<Rule>> {
     let mut out = Vec::new();
     while !rules.is_empty() {
         let end = rules
@@ -55,12 +55,12 @@ fn parse_rules(mut rules: &[u8]) -> Result<Vec<Rule>> {
     Ok(out)
 }
 
-struct Class {
-    scheme: u8,
-    csc: i32,
+pub(super) struct Class {
+    pub(super) scheme: u8,
+    pub(super) csc: i32,
 }
 
-fn classify(channel: &Channel, rules: &[Rule]) -> Class {
+pub(super) fn classify(channel: &Channel, rules: &[Rule]) -> Class {
     let name = channel.name.as_slice();
     let suffix = name.iter().rposition(|&b| b == b'.').map_or(name, |i| &name[i + 1..]);
     for rule in rules {
@@ -98,7 +98,7 @@ fn read_sizes(packed: &[u8]) -> Result<[usize; HEADER_SIZES]> {
     let mut sizes = [0usize; HEADER_SIZES];
     let head = packed
         .get(..8 * HEADER_SIZES)
-        .ok_or_else(|| corrupt("short DWA block"))?;
+        .ok_or_else(|| corrupt("short DWA block").with_kind(crate::ErrorKind::Truncated))?;
     for (slot, bytes) in sizes.iter_mut().zip(head.as_chunks::<8>().0) {
         let value = i64::from_le_bytes(*bytes);
         *slot = usize::try_from(value).map_err(|_| corrupt("negative DWA size"))?;
@@ -207,7 +207,7 @@ fn linear_table() -> &'static [u16] {
     })
 }
 
-fn nonlinear_to_linear(x: f32) -> f32 {
+pub(super) fn nonlinear_to_linear(x: f32) -> f32 {
     let magnitude = x.abs();
     let linear = if magnitude <= 1.0 {
         magnitude.powf(2.2)
@@ -248,10 +248,13 @@ impl Planes<'_> {
                     zigzag[0] = *self
                         .dc
                         .get(dc_at + c * per_component + by * blocks_x + bx)
-                        .ok_or_else(|| corrupt("short DWA DC data"))?;
+                        .ok_or_else(|| corrupt("short DWA DC data").with_kind(crate::ErrorKind::Truncated))?;
                     let mut k = 1;
                     while k < 64 {
-                        let symbol = *self.ac.get(self.ac_at).ok_or_else(|| corrupt("short DWA AC data"))?;
+                        let symbol = *self
+                            .ac
+                            .get(self.ac_at)
+                            .ok_or_else(|| corrupt("short DWA AC data").with_kind(crate::ErrorKind::Truncated))?;
                         self.ac_at += 1;
                         if symbol == END_OF_BLOCK {
                             break;
@@ -291,6 +294,51 @@ impl Planes<'_> {
         }
         Ok(planes)
     }
+}
+
+/// Lossy channels in coding order: Y, Cb, Cr triples sharing a layer prefix (sorted by prefix), then the single channels.
+pub(super) fn lossy_groups(channels: &[Channel], classes: &[Class]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut in_group = vec![false; channels.len()];
+    let mut prefixes: Vec<&[u8]> = Vec::new();
+    for (index, class) in classes.iter().enumerate() {
+        if class.scheme == LOSSY_DCT && class.csc >= 0 {
+            let name = channels[index].name.as_slice();
+            let prefix = name
+                .iter()
+                .rposition(|&b| b == b'.')
+                .map_or(&name[..0], |i| &name[..=i]);
+            if !prefixes.contains(&prefix) {
+                prefixes.push(prefix);
+            }
+        }
+    }
+    prefixes.sort_unstable();
+    for prefix in prefixes {
+        let mut triple = [usize::MAX; 3];
+        for (index, class) in classes.iter().enumerate() {
+            let name = channels[index].name.as_slice();
+            let own = name
+                .iter()
+                .rposition(|&b| b == b'.')
+                .map_or(&name[..0], |i| &name[..=i]);
+            if class.scheme == LOSSY_DCT && own == prefix && (0..3).contains(&class.csc) {
+                triple[class.csc as usize] = index;
+            }
+        }
+        if triple.iter().all(|&i| i != usize::MAX) {
+            for &i in &triple {
+                in_group[i] = true;
+            }
+            groups.push(triple.to_vec());
+        }
+    }
+    for (index, class) in classes.iter().enumerate() {
+        if class.scheme == LOSSY_DCT && !in_group[index] {
+            groups.push(vec![index]);
+        }
+    }
+    groups
 }
 
 pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) -> Result<Vec<u8>> {
@@ -335,9 +383,9 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     let rules_size = usize::from(u16::from_le_bytes(
         packed
             .get(rules_at..rules_at + 2)
-            .ok_or_else(|| corrupt("short DWA block"))?
+            .ok_or_else(|| corrupt("short DWA block").with_kind(crate::ErrorKind::Truncated))?
             .try_into()
-            .map_err(|_| corrupt("short DWA block"))?,
+            .map_err(|_| corrupt("short DWA block").with_kind(crate::ErrorKind::Truncated))?,
     ));
     let rules = parse_rules(
         packed
@@ -348,7 +396,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     let mut take = |n: usize| -> Result<&[u8]> {
         let part = packed
             .get(at..at.checked_add(n).ok_or_else(|| corrupt("bad DWA size"))?)
-            .ok_or_else(|| corrupt("truncated DWA block"))?;
+            .ok_or_else(|| corrupt("truncated DWA block").with_kind(crate::ErrorKind::Truncated))?;
         at += n;
         Ok(part)
     };
@@ -412,7 +460,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
             RLE => {
                 let planar = rle
                     .get(rle_at..rle_at + size)
-                    .ok_or_else(|| corrupt("short DWA RLE data"))?;
+                    .ok_or_else(|| corrupt("short DWA RLE data").with_kind(crate::ErrorKind::Truncated))?;
                 put_plane(index, &unplanar(planar, channels[index].size()));
                 rle_at += size;
             }
@@ -421,53 +469,14 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
                     index,
                     unknown
                         .get(unknown_at..unknown_at + size)
-                        .ok_or_else(|| corrupt("short DWA raw data"))?,
+                        .ok_or_else(|| corrupt("short DWA raw data").with_kind(crate::ErrorKind::Truncated))?,
                 );
                 unknown_at += size;
             }
         }
     }
 
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut in_group = vec![false; channels.len()];
-    let mut prefixes: Vec<&[u8]> = Vec::new();
-    for (index, class) in classes.iter().enumerate() {
-        if class.scheme == LOSSY_DCT && class.csc >= 0 {
-            let name = channels[index].name.as_slice();
-            let prefix = name
-                .iter()
-                .rposition(|&b| b == b'.')
-                .map_or(&name[..0], |i| &name[..=i]);
-            if !prefixes.contains(&prefix) {
-                prefixes.push(prefix);
-            }
-        }
-    }
-    prefixes.sort_unstable();
-    for prefix in prefixes {
-        let mut triple = [usize::MAX; 3];
-        for (index, class) in classes.iter().enumerate() {
-            let name = channels[index].name.as_slice();
-            let own = name
-                .iter()
-                .rposition(|&b| b == b'.')
-                .map_or(&name[..0], |i| &name[..=i]);
-            if class.scheme == LOSSY_DCT && own == prefix && (0..3).contains(&class.csc) {
-                triple[class.csc as usize] = index;
-            }
-        }
-        if triple.iter().all(|&i| i != usize::MAX) {
-            for &i in &triple {
-                in_group[i] = true;
-            }
-            groups.push(triple.to_vec());
-        }
-    }
-    for (index, class) in classes.iter().enumerate() {
-        if class.scheme == LOSSY_DCT && !in_group[index] {
-            groups.push(vec![index]);
-        }
-    }
+    let groups = lossy_groups(channels, &classes);
 
     let mut planes = Planes {
         w,

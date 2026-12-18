@@ -54,7 +54,9 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn take(&mut self, n: usize) -> Result<&[u8]> {
         if self.d.len() < n {
-            return Err(corrupt("truncated multiple component transform segment"));
+            return Err(
+                corrupt("truncated multiple component transform segment").with_kind(crate::ErrorKind::Truncated)
+            );
         }
         let (head, rest) = self.d.split_at(n);
         self.d = rest;

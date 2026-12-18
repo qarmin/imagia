@@ -20,7 +20,9 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
         if bytes.get(at) != Some(&0xFF) {
             return Err(corrupt(CODEC, "marker expected"));
         }
-        let marker = *bytes.get(at + 1).ok_or_else(|| corrupt(CODEC, "truncated marker"))?;
+        let marker = *bytes
+            .get(at + 1)
+            .ok_or_else(|| corrupt(CODEC, "truncated marker").with_kind(crate::ErrorKind::Truncated))?;
         match marker {
             0xDA | 0xD9 => return Ok(()),
             0x01 | 0xD0..=0xD8 => {
@@ -29,7 +31,8 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
             }
             _ => {}
         }
-        let len = be16(bytes, at + 2).ok_or_else(|| corrupt(CODEC, "truncated segment"))?;
+        let len = be16(bytes, at + 2)
+            .ok_or_else(|| corrupt(CODEC, "truncated segment").with_kind(crate::ErrorKind::Truncated))?;
         if len < 2 || at + 2 + len > bytes.len() {
             return Err(corrupt(CODEC, "segment length out of range"));
         }

@@ -124,10 +124,10 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
             .get(at + 2..at + 4)
             .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
             .filter(|&len| len >= 2)
-            .ok_or_else(|| corrupt("truncated marker"))?;
+            .ok_or_else(|| corrupt("truncated marker").with_kind(crate::ErrorKind::Truncated))?;
         let segment = data
             .get(at..at + 2 + len)
-            .ok_or_else(|| corrupt("segment past the end"))?;
+            .ok_or_else(|| corrupt("segment past the end").with_kind(crate::ErrorKind::Truncated))?;
         let body = &segment[4..];
         let mut next = at + 2 + len;
         match marker {
@@ -136,7 +136,7 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
                     return Err(corrupt("DHP after the first frame"));
                 }
                 if body.len() < 6 || body.len() < 6 + 3 * usize::from(body[5]) || body[5] == 0 {
-                    return Err(corrupt("short DHP"));
+                    return Err(corrupt("short DHP").with_kind(crate::ErrorKind::Truncated));
                 }
                 let comps = (0..usize::from(body[5]))
                     .map(|i| DhpComponent {
@@ -162,7 +162,9 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
             }
             0xEE if body.starts_with(b"Adobe") && body.len() >= 12 => adobe_transform = Some(body[11]),
             0xDF => {
-                let e = *body.first().ok_or_else(|| corrupt("short EXP"))?;
+                let e = *body
+                    .first()
+                    .ok_or_else(|| corrupt("short EXP").with_kind(crate::ErrorKind::Truncated))?;
                 expand = (e >> 4 == 1, e & 15 == 1);
                 frames.extend(current.take());
             }
@@ -181,7 +183,7 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
                         let width = usize::from(u16::from_be_bytes([s[2], s[3]]));
                         (width, height)
                     })
-                    .ok_or_else(|| corrupt("short SOF"))?;
+                    .ok_or_else(|| corrupt("short SOF").with_kind(crate::ErrorKind::Truncated))?;
                 if size.0 > d.width || size.1 > d.height {
                     return Err(corrupt("frame larger than DHP"));
                 }

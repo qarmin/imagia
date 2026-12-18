@@ -214,6 +214,7 @@ pub struct Decode<'a> {
     strict: bool,
     orient: bool,
     srgb: bool,
+    intent: crate::RenderingIntent,
     keep_cmyk: bool,
     raw_preview: bool,
     raw_preview_min_long_edge: u32,
@@ -240,6 +241,7 @@ impl<'a> Decode<'a> {
             strict: false,
             orient: false,
             srgb: false,
+            intent: crate::RenderingIntent::default(),
             keep_cmyk: false,
             raw_preview: false,
             raw_preview_min_long_edge: 0,
@@ -266,6 +268,7 @@ impl<'a> Decode<'a> {
             raw_preview_min_long_edge: self.raw_preview_min_long_edge,
             orient: self.orient,
             to_srgb: self.srgb,
+            intent: self.intent,
             size_hint: self.size_hint,
             render_size: self.render_size,
             #[cfg(feature = "svg")]
@@ -402,7 +405,22 @@ impl<'a> Decode<'a> {
         Ok(codecs::strict::anomalies(format, self.bytes))
     }
 
-    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
+    /// A cheap damage check for file finders: [`Decode::strict`] semantics, but the picture is thrown away and a JPEG is decoded at 1/8 size (every entropy-coded block is still read, the inverse DCT and the full-size buffer are not). `Ok` means the file decodes without any anomaly; the error says what is wrong ([`Error::kind`]). [`Decode::scale`] and [`Decode::partial`] are overridden.
+    pub fn check(mut self) -> Result<()> {
+        let format = match self.format {
+            Some(format) => format,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        self.strict = true;
+        self.partial = false;
+        if format == Format::Jpeg {
+            self.scale = Scale::Eighth;
+        }
+        self.format = Some(format);
+        self.run().map(drop)
+    }
+
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. DPX: a file size field beyond the end of the file. HDR: data after the last scanline. EXR (single-part): data after the last chunk. ICNS: a length field or chunk that disagrees with the file size. ICO/CUR: an image outside the file. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
@@ -437,6 +455,12 @@ impl<'a> Decode<'a> {
     #[allow(clippy::wrong_self_convention)]
     pub fn to_srgb(mut self, srgb: bool) -> Self {
         self.srgb = srgb;
+        self
+    }
+
+    /// With [`Decode::to_srgb`]: the rendering intent of the lookup tables of the embedded profile ([`crate::to_srgb_with`]); perceptual by default.
+    pub fn rendering_intent(mut self, intent: crate::RenderingIntent) -> Self {
+        self.intent = intent;
         self
     }
 
@@ -644,7 +668,7 @@ impl<'a> Decode<'a> {
             return Ok(image);
         }
         let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
-        Ok(match icc.map(|icc| crate::to_srgb(&image, &icc)) {
+        Ok(match icc.map(|icc| crate::to_srgb_with(&image, &icc, self.intent)) {
             Some(Ok(converted)) => converted,
             _ => image,
         })
@@ -682,7 +706,7 @@ impl Decode<'_> {
         }
         let icc = crate::metadata(self.bytes).ok()?.icc?;
         let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
-        crate::cmyk_to_srgb(width, height, bits, &inks, &icc).ok()
+        crate::cmyk_to_srgb_with(width, height, bits, &inks, &icc, self.intent).ok()
     }
 
     #[cfg(not(feature = "jpeg"))]

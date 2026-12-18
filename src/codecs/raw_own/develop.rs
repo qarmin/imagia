@@ -1,10 +1,12 @@
-//! Raw samples to a 16-bit RGB picture: levels, demosaicing (Malvar-He-Cutler for 2x2 Bayer, bilinear green and colour
+//! Raw samples to a 16-bit RGB picture: levels, demosaicing (Malvar-He-Cutler for 2x2 Bayer, blended with an edge directed
+//! interpolation along clear edges, bilinear green and colour
 //! differences for any other repeat pattern of red, green and blue filters), camera colour to sRGB, optional gamma.
 //! Written from the DNG processing model.
 
 use super::{
     Cfa, RawMosaic, SensorLayout,
     color::{self, Matrix},
+    edge_demosaic::{EdgeBayer, edge_weight},
     opcodes, unsupported,
 };
 use crate::{ColorType, Image, Result};
@@ -20,6 +22,8 @@ pub enum Tone {
 }
 
 const MAX_RADIUS: i32 = 3;
+/// The edge directed planes take 12 bytes per sample; larger mosaics use the linear filters only.
+const MAX_EDGE_PIXELS: usize = 48_000_000;
 
 /// For every pattern position and output colour the offsets of the nearest same-colour sites (own site for the colour
 /// the position has itself); a window of growing radius is searched until it holds at least one.
@@ -183,11 +187,27 @@ pub(super) fn develop_square(mosaic: &RawMosaic, tone: Tone, threads: usize) -> 
                 && aw >= 3
                 && ah >= 3
             {
+                let edge = if aw * ah <= MAX_EDGE_PIXELS {
+                    EdgeBayer::new(bayer.pattern).demosaic(&plane, aw, ah, threads)
+                } else {
+                    Vec::new()
+                };
                 crate::threading::for_each_chunk_mut(&mut out, cw * 3 * 32, threads, |band, rows| {
                     for (r, row) in rows.chunks_exact_mut(cw * 3).enumerate() {
                         let y = cy + band * 32 + r;
                         for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                            let rgb = bayer.interpolate(&plane, aw, ah, cx + x, y);
+                            let mut rgb = bayer.interpolate(&plane, aw, ah, cx + x, y);
+                            let weight = if edge.is_empty() {
+                                0.0
+                            } else {
+                                edge_weight(&plane, aw, ah, cx + x, y)
+                            };
+                            if weight > 0.0 {
+                                let at = ((y * aw) + cx + x) * 3;
+                                for (c, v) in rgb.iter_mut().enumerate() {
+                                    *v += weight * (f64::from(edge[at + c]) - *v);
+                                }
+                            }
                             let rgb = demosaiced_opcodes(mosaic, rgb, cx + x, y, aw, ah);
                             write_pixel(px, &matrix, rgb, &table);
                         }

@@ -188,7 +188,7 @@ impl<'a> Builder<'a> {
 
     fn linear_filters(&self, fe: Node<'a, 'a>) -> bool {
         fe.ancestors()
-            .find_map(|a| self.props(a).get("color-interpolation-filters"))
+            .find_map(|a| self.props(a).get("color-interpolation-filters").map(str::to_owned))
             .is_none_or(|v| v != SRGB)
     }
 

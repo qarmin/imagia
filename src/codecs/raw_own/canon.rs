@@ -120,7 +120,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let ifd0 = tiff.first_ifd()?;
     let ifds = tiff.all_ifds()?;
     let (raw, stream) = raw_ifd(tiff, &ifds).ok_or_else(|| corrupt("no lossless JPEG sensor data"))?;
-    let (_, fw, fh, fc) = frame_header(stream).ok_or_else(|| corrupt("no JPEG frame header"))?;
+    let (_, fw, fh, fc) =
+        frame_header(stream).ok_or_else(|| corrupt("no JPEG frame header").with_kind(crate::ErrorKind::BadHeader))?;
     if subsampled(stream) {
         let version = ifds
             .iter()

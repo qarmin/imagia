@@ -11,9 +11,15 @@
 - Status: pitfall, probably fixed upstream (not confirmed). `ojph_expand` of the packaged 0.26.0 decodes the HT significance propagation pass of `Encode::Htj2kLossyRefined` streams with differences of up to 36 grey levels; OpenJPH master (0.33.0 and later, built by `scripts/build_openjph.sh`) decodes them exactly as our decoder does.
 - The scalar decoder sources of 0.26.0 and master differ only in alignment-safe loads (`load_le_ui32`, strict aliasing fixes #300), the SSSE3, AVX2 and WASM decoders changed more (#276 AVX2 block coder optimizations, #281), so the packaged build most likely hits an aliasing or SIMD bug that master has fixed.
 - Workaround: `tests/all/htj2k_openjph.rs` compares with the master build only.
+- Pitfall: OpenJPH master refuses a codestream with several quality layers ("The current implementation supports 1 quality layer only"), so `Htj2kLossyRefinedLayers` streams cannot be read back by it; the test compares them with our own single-layer decode and skips the OpenJPH step.
 
 ## Pillow 12.1.1 (DDS reader, signed BC6H)
 
 - Status: pitfall, probably a bug (not reported, check first with a current Pillow). Delta modes of `DXGI_FORMAT_BC6H_SF16` blocks: when base plus delta wraps below the endpoint width Pillow does not sign extend the sum, bcdec (imagecodecs 2026.11) and our decoder do; random signed blocks differ in about half the samples of every delta mode, modes with raw endpoints agree. Pillow also clamps BC6H to 8-bit RGB.
 - Minimal example: random blocks of a delta mode (`scripts/make_bc_fixtures.py`, `tests/data/bc6h_signed.dds`).
 - Workaround: `tests/data/bc6h_signed.rgb` is the bcdec decoding clamped to 8 bits; the encoder avoids wrapped negative sums.
+
+## ExifTool 13.50 (BigTIFF GPS directory)
+
+- Status: pitfall, probably an ExifTool bug (not reported). In a BigTIFF file the GPS directory (pointer tag 0x8825, type IFD8) is listed with the Interoperability table: tag 2, GPSLatitude as three rationals (52/1 13/1 0/1), comes out as `[GPSInfo] InteropVersion : 52 13 0`. The same directory in a classic TIFF is listed as `GPSLatitude`. The bytes are the ones the specification asks for (`-v3` shows rational64u).
+- Workaround: `exif_tags_are_edited_in_big_tiff_files` in `tests/all/meta_tiff.rs` accepts both listings.

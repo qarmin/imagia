@@ -90,13 +90,13 @@ fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
     let count = width * height;
     let data = section
         .get(offset..offset.saturating_add(len).min(section.len()))
-        .ok_or_else(|| corrupt("RAF data outside the file"))?;
+        .ok_or_else(|| corrupt("RAF data outside the file").with_kind(crate::ErrorKind::Truncated))?;
     let mut samples = Vec::with_capacity(count);
     match bits {
         _ if len >= count * 2 => {
             let data = data
                 .get(..count * 2)
-                .ok_or_else(|| corrupt("RAF data outside the file"))?;
+                .ok_or_else(|| corrupt("RAF data outside the file").with_kind(crate::ErrorKind::Truncated))?;
             samples.extend(data.as_chunks::<2>().0.iter().map(|c| {
                 if tiff.little {
                     u16::from_le_bytes(*c)
@@ -118,7 +118,7 @@ fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
         _ => return Err(unsupported("Fujifilm compressed RAF is not decoded yet")),
     }
     if samples.len() != count {
-        return Err(corrupt("RAF data outside the file"));
+        return Err(corrupt("RAF data outside the file").with_kind(crate::ErrorKind::Truncated));
     }
     let black = uints(&tiff, &ifd, 0xF00A).iter().map(|&v| v as f64).collect();
     let wb = match uints(&tiff, &ifd, 0xF00E).as_slice() {
@@ -178,13 +178,13 @@ pub(super) fn preview(bytes: &[u8]) -> Option<&[u8]> {
 }
 
 pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
-    let offset = |at| be32(bytes, at).ok_or_else(|| corrupt("short RAF header"));
+    let offset = |at| be32(bytes, at).ok_or_else(|| corrupt("short RAF header").with_kind(crate::ErrorKind::BadHeader));
     let (dir_at, dir_len, data_at, data_len) = (offset(92)?, offset(96)?, offset(100)?, offset(104)?);
     let recs = records(bytes, dir_at, dir_len);
     let record = |tag: u16| recs.iter().find(|(t, _)| *t == tag).map(|(_, v)| *v);
     let section = bytes
         .get(data_at..data_at.saturating_add(data_len).min(bytes.len()))
-        .ok_or_else(|| corrupt("RAF sensor section outside the file"))?;
+        .ok_or_else(|| corrupt("RAF sensor section outside the file").with_kind(crate::ErrorKind::Truncated))?;
     let mut s = if section.starts_with(b"II*\0") || section.starts_with(b"MM\0*") {
         tiff_section(section, options)?
     } else {

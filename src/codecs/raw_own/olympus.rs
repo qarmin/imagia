@@ -188,7 +188,7 @@ fn read_rows(
                 out.resize(width * rows, 0);
                 break;
             }
-            return Err(corrupt("ORF data too short"));
+            return Err(corrupt("ORF data too short").with_kind(crate::ErrorKind::Truncated));
         };
         match layout {
             Layout::Words => out.extend(row.as_chunks::<2>().0.iter().map(|&c| {

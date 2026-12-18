@@ -25,7 +25,7 @@ impl Bits<'_> {
             let byte = *self
                 .data
                 .get(self.at)
-                .ok_or_else(|| corrupt("truncated Huffman data"))?;
+                .ok_or_else(|| corrupt("truncated Huffman data").with_kind(crate::ErrorKind::Truncated))?;
             self.at += 1;
             self.buffer = (self.buffer << 8) | u64::from(byte);
             self.count += 8;
@@ -121,7 +121,7 @@ fn build_lut(code: &Code) -> Vec<u32> {
 
 pub(super) fn huffman_decode(data: &[u8], n_raw: usize) -> Result<Vec<u16>> {
     if data.len() < 20 {
-        return Err(corrupt("short Huffman header"));
+        return Err(corrupt("short Huffman header").with_kind(crate::ErrorKind::BadHeader));
     }
     let word = |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
     let (min, max, n_bits) = (word(0), word(4), word(12));
@@ -130,7 +130,7 @@ pub(super) fn huffman_decode(data: &[u8], n_raw: usize) -> Result<Vec<u16>> {
     }
     let body = &data[20..];
     if n_bits > body.len().saturating_mul(8) {
-        return Err(corrupt("Huffman data shorter than announced"));
+        return Err(corrupt("Huffman data shorter than announced").with_kind(crate::ErrorKind::Truncated));
     }
     let mut bits = Bits {
         data: body,
@@ -254,7 +254,7 @@ fn wavelet_decode(data: &mut [u16], base: usize, nx: usize, ox: usize, ny: usize
 pub(super) fn decode(packed: &[u8], sizes: &[usize], w: usize, h: usize) -> Result<Vec<u8>> {
     let total: usize = sizes.iter().map(|s| s * w * h).sum();
     if packed.len() < 4 {
-        return Err(corrupt("short PIZ block"));
+        return Err(corrupt("short PIZ block").with_kind(crate::ErrorKind::Truncated));
     }
     let min_non_zero = usize::from(u16::from_le_bytes([packed[0], packed[1]]));
     let max_non_zero = usize::from(u16::from_le_bytes([packed[2], packed[3]]));
@@ -265,8 +265,11 @@ pub(super) fn decode(packed: &[u8], sizes: &[usize], w: usize, h: usize) -> Resu
             return Err(corrupt("bad PIZ bitmap range"));
         }
         let n = max_non_zero - min_non_zero + 1;
-        bitmap[min_non_zero..=max_non_zero]
-            .copy_from_slice(packed.get(at..at + n).ok_or_else(|| corrupt("truncated PIZ bitmap"))?);
+        bitmap[min_non_zero..=max_non_zero].copy_from_slice(
+            packed
+                .get(at..at + n)
+                .ok_or_else(|| corrupt("truncated PIZ bitmap").with_kind(crate::ErrorKind::Truncated))?,
+        );
         at += n;
     }
     let mut lut = Vec::with_capacity(65536);
@@ -280,11 +283,11 @@ pub(super) fn decode(packed: &[u8], sizes: &[usize], w: usize, h: usize) -> Resu
     let length = packed
         .get(at..at + 4)
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-        .ok_or_else(|| corrupt("truncated PIZ block"))?;
+        .ok_or_else(|| corrupt("truncated PIZ block").with_kind(crate::ErrorKind::Truncated))?;
     at += 4;
     let huffman = packed
         .get(at..at.checked_add(length).ok_or_else(|| corrupt("bad PIZ length"))?)
-        .ok_or_else(|| corrupt("truncated PIZ block"))?;
+        .ok_or_else(|| corrupt("truncated PIZ block").with_kind(crate::ErrorKind::Truncated))?;
     let mut tmp = huffman_decode(huffman, total)?;
     let mut base = 0;
     for &size in sizes {
@@ -436,7 +439,7 @@ impl BitWriter {
     }
 }
 
-fn huffman_encode(data: &[u16]) -> Vec<u8> {
+pub(super) fn huffman_encode(data: &[u16]) -> Vec<u8> {
     let mut counts = vec![0u64; 65537];
     for &v in data {
         counts[usize::from(v)] += 1;

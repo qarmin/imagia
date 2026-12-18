@@ -58,7 +58,7 @@ pub(super) fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut
             for _ in 0..count {
                 while have < u32::from(bits) {
                     let Some(&b) = bytes.next() else {
-                        return Err(corrupt("sample data too short"));
+                        return Err(corrupt("sample data too short").with_kind(crate::ErrorKind::Truncated));
                     };
                     acc = (acc << 8) | u32::from(b);
                     have += 8;
@@ -71,7 +71,7 @@ pub(super) fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut
         _ => return Err(unsupported(format!("{bits} bits per sample"))),
     }
     if out.len() - start < count {
-        return Err(corrupt("sample data too short"));
+        return Err(corrupt("sample data too short").with_kind(crate::ErrorKind::Truncated));
     }
     Ok(())
 }
@@ -86,13 +86,13 @@ fn uncompressed(raw: &[u8], width: usize, height: usize, f: &Format, partial: bo
         padded = [raw, &vec![0; stride * height - raw.len()]].concat();
         &padded
     } else {
-        return Err(corrupt("strip shorter than its rows"));
+        return Err(corrupt("strip shorter than its rows").with_kind(crate::ErrorKind::Truncated));
     };
     let mut out = Vec::with_capacity(row_samples * height);
     for y in 0..height {
         let row = raw
             .get(y * stride..(y + 1) * stride)
-            .ok_or_else(|| corrupt("strip shorter than its rows"))?;
+            .ok_or_else(|| corrupt("strip shorter than its rows").with_kind(crate::ErrorKind::Truncated))?;
         unpack(row, f.bits, f.little, row_samples, &mut out)?;
     }
     Ok(out)
@@ -120,7 +120,8 @@ pub(super) fn frame_header(raw: &[u8]) -> Option<(u8, usize, usize, usize)> {
 }
 
 fn lossless_jpeg(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
-    let (_, fw, fh, fc) = frame_header(raw).ok_or_else(|| corrupt("no JPEG frame header"))?;
+    let (_, fw, fh, fc) =
+        frame_header(raw).ok_or_else(|| corrupt("no JPEG frame header").with_kind(crate::ErrorKind::BadHeader))?;
     if fw * fh * fc != width * height * f.spp {
         return Err(corrupt(format!(
             "JPEG {fw}x{fh}x{fc} does not hold {width}x{height}x{} samples",
@@ -174,7 +175,7 @@ fn deflate(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u1
     let inflated =
         miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(raw, size).map_err(|_| corrupt("bad Deflate data"))?;
     if inflated.len() < size {
-        return Err(corrupt("Deflate data too short"));
+        return Err(corrupt("Deflate data too short").with_kind(crate::ErrorKind::Truncated));
     }
     let step = match f.predictor {
         1 => 0,
@@ -267,7 +268,7 @@ fn wide(raw: &[u8], width: usize, height: usize, f: &Format, partial: bool) -> R
         padded = [data, &vec![0; size - data.len()]].concat();
         &padded
     } else {
-        return Err(corrupt("sample data too short"));
+        return Err(corrupt("sample data too short").with_kind(crate::ErrorKind::Truncated));
     };
     let (floating, factor) = match f.predictor {
         1 => (false, 0),

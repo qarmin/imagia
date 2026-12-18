@@ -1,16 +1,17 @@
-//! Profile to profile conversion through D50 XYZ with the relative colorimetric intent (the perceptual `A2B0`/`B2A0` tables
+//! Profile to profile conversion through D50 XYZ (the tables of a `RenderingIntent`, perceptual by default,
 //! when a profile has them): the source is any profile `to_srgb` reads or a CMYK profile, the target a matrix/TRC RGB
 //! profile, a gray `kTRC` profile or an RGB or CMYK profile with a `B2A` table.
 
 use super::{
-    CODEC, Curve, Profile,
+    CMYK_CHANNELS, CODEC, Curve, Profile, RenderingIntent,
     b2a::{B2a, MAX_OUTPUTS},
-    curve, parse, tag,
+    curve, fixed, parse_with, tag,
 };
 use crate::{ColorType, Error, Image, Result};
 
 const INVERSE_STEPS: usize = 1 << 14;
 const RGB_OUTPUTS: usize = 3;
+const GRAY_OUTPUTS: usize = 1;
 const D50: [f64; 3] = [0.9642, 1.0, 0.8249];
 
 struct InverseCurve(Vec<f64>);
@@ -65,15 +66,17 @@ enum Target {
 }
 
 impl Target {
-    fn parse(icc: &[u8]) -> Result<Self> {
-        let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
+    fn parse(icc: &[u8], intent: RenderingIntent) -> Result<Self> {
+        let space = icc
+            .get(16..20)
+            .ok_or_else(|| Error::corrupt(CODEC, "short profile").with_kind(crate::ErrorKind::Truncated))?;
         match space {
-            b"GRAY" => {
-                let d = tag(icc, *b"kTRC")?.ok_or_else(|| Error::unsupported(CODEC, "gray profile without kTRC"))?;
-                Ok(Self::Gray(InverseCurve::new(&curve(d)?)))
-            }
+            b"GRAY" => match tag(icc, *b"kTRC")? {
+                Some(d) => Ok(Self::Gray(InverseCurve::new(&curve(d)?))),
+                None => Self::table(icc, GRAY_OUTPUTS, intent),
+            },
             b"RGB " if tag(icc, *b"rXYZ")?.is_some() => {
-                let profile = parse(icc)?;
+                let profile = parse_with(icc, intent)?;
                 let [r, g, b] = <[Curve; 3]>::try_from(profile.curves)
                     .map_err(|_| Error::corrupt(CODEC, "RGB profile without three curves"))?;
                 Ok(Self::Matrix {
@@ -81,25 +84,29 @@ impl Target {
                     curves: [InverseCurve::new(&r), InverseCurve::new(&g), InverseCurve::new(&b)],
                 })
             }
-            b"RGB " | b"CMYK" => {
-                let table = B2a::parse(icc)?;
-                let expected = if space == b"CMYK" { MAX_OUTPUTS } else { RGB_OUTPUTS };
-                if table.outputs() != expected {
-                    return Err(Error::corrupt(
-                        CODEC,
-                        "output table channels do not match the colour space",
-                    ));
-                }
-                Ok(Self::Table(table))
-            }
+            b"RGB " => Self::table(icc, RGB_OUTPUTS, intent),
+            b"CMYK" => Self::table(icc, MAX_OUTPUTS, intent),
             _ => Err(Error::unsupported(CODEC, "target profile colour space")),
         }
+    }
+
+    fn table(icc: &[u8], expected: usize, intent: RenderingIntent) -> Result<Self> {
+        let table = B2a::parse(icc, intent)?;
+        if table.outputs() != expected {
+            return Err(Error::corrupt(
+                CODEC,
+                "output table channels do not match the colour space",
+            ));
+        }
+        Ok(Self::Table(table))
     }
 
     fn color(&self, alpha: bool) -> Result<ColorType> {
         Ok(match (self, alpha) {
             (Self::Gray(_), false) => ColorType::Gray,
             (Self::Gray(_), true) => ColorType::GrayAlpha,
+            (Self::Table(t), false) if t.outputs() == GRAY_OUTPUTS => ColorType::Gray,
+            (Self::Table(t), true) if t.outputs() == GRAY_OUTPUTS => ColorType::GrayAlpha,
             (Self::Table(t), false) if t.outputs() == MAX_OUTPUTS => ColorType::Cmyk,
             (Self::Table(t), true) if t.outputs() == MAX_OUTPUTS => {
                 return Err(Error::InvalidArgument("a CMYK image has no alpha channel".into()));
@@ -121,6 +128,75 @@ impl Target {
             Self::Table(table) => out = table.device_of_xyz(xyz),
         }
         out
+    }
+}
+
+fn media_white(icc: &[u8]) -> Result<[f64; 3]> {
+    let Some(d) = tag(icc, *b"wtpt")? else {
+        return Ok(D50);
+    };
+    let white = [fixed(d, 8)?, fixed(d, 12)?, fixed(d, 16)?];
+    if white.iter().any(|&v| v <= 0.0) {
+        return Err(Error::corrupt(CODEC, "media white point is not positive"));
+    }
+    Ok(white)
+}
+
+impl Profile {
+    /// The XYZ of the darkest device colour (K only for CMYK); matrix and curve profiles have none.
+    fn black_xyz(&self) -> [f64; 3] {
+        let Some(lut) = &self.lut else {
+            return [0.0; 3];
+        };
+        let mut input = [0.0; CMYK_CHANNELS];
+        if self.cmyk {
+            input[CMYK_CHANNELS - 1] = 1.0;
+        }
+        lut.to_xyz(&input[..lut.inputs()])
+    }
+}
+
+#[derive(PartialEq)]
+pub(super) struct Adjust {
+    scale: [f64; 3],
+    offset: [f64; 3],
+}
+
+impl Adjust {
+    pub(super) const NONE: Self = Self {
+        scale: [1.0; 3],
+        offset: [0.0; 3],
+    };
+
+    fn black_point(source: [f64; 3], target: [f64; 3]) -> Self {
+        let mut adjust = Self::NONE;
+        for i in 0..3 {
+            let span = D50[i] - source[i];
+            if span > f64::EPSILON {
+                adjust.scale[i] = (D50[i] - target[i]) / span;
+                adjust.offset[i] = -D50[i] * (source[i] - target[i]) / span;
+            }
+        }
+        adjust
+    }
+
+    /// The PCS correction of `intent` from the profile `icc` to sRGB (D50 white, zero black).
+    pub(super) fn to_srgb(profile: &Profile, icc: &[u8], intent: RenderingIntent) -> Result<Self> {
+        Ok(match intent {
+            RenderingIntent::AbsoluteColorimetric => {
+                let from = media_white(icc)?;
+                Self {
+                    scale: [0, 1, 2].map(|i| from[i] / D50[i]),
+                    offset: [0.0; 3],
+                }
+            }
+            RenderingIntent::RelativeColorimetricBlackPoint => Self::black_point(profile.black_xyz(), [0.0; 3]),
+            _ => Self::NONE,
+        })
+    }
+
+    pub(super) fn apply(&self, xyz: [f64; 3]) -> [f64; 3] {
+        [0, 1, 2].map(|i| xyz[i] * self.scale[i] + self.offset[i])
     }
 }
 
@@ -153,7 +229,12 @@ impl Source<'_> {
 /// Converts `image`, described by the ICC profile `from_icc`, to the profile `to_icc`; the bit depth and alpha are kept.
 /// A [`ColorType::Cmyk`] image needs a CMYK source profile and a CMYK target gives a `Cmyk` image of ink amounts.
 pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<Image> {
-    let profile = parse(from_icc)?;
+    convert_profile_with(image, from_icc, to_icc, RenderingIntent::default())
+}
+
+/// [`convert_profile`] with the lookup tables of `intent` in both profiles (matrix and curve profiles have one rendering).
+pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], intent: RenderingIntent) -> Result<Image> {
+    let profile = parse_with(from_icc, intent)?;
     let color = image.color();
     let matches = match color {
         ColorType::Gray | ColorType::GrayAlpha => profile.gray,
@@ -165,7 +246,7 @@ pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<
             "the profile's colour space does not match the image".into(),
         ));
     }
-    let target = Target::parse(to_icc)?;
+    let target = Target::parse(to_icc, intent)?;
     let out_color = target.color(color.has_alpha())?;
     let max = f64::from(image.max_value());
     let steps = usize::from(image.max_value()) + 1;
@@ -178,6 +259,20 @@ pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<
                 .collect()
         })
         .collect();
+    let adjust = match intent {
+        RenderingIntent::AbsoluteColorimetric => {
+            let (from, to) = (media_white(from_icc)?, media_white(to_icc)?);
+            Adjust {
+                scale: [0, 1, 2].map(|i| from[i] / to[i]),
+                offset: [0.0; 3],
+            }
+        }
+        RenderingIntent::RelativeColorimetricBlackPoint => Adjust::black_point(
+            profile.black_xyz(),
+            parse_with(to_icc, intent).map_or([0.0; 3], |target| target.black_xyz()),
+        ),
+        _ => Adjust::NONE,
+    };
     let source = Source {
         profile: &profile,
         tables,
@@ -188,7 +283,8 @@ pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<
     let samples = image.samples_u16();
     let mut out = Vec::with_capacity(samples.len() / in_channels * out_channels);
     for px in samples.chunks_exact(in_channels) {
-        let device = target.device_of_xyz(source.to_xyz(&px[..device_in]));
+        let xyz = source.to_xyz(&px[..device_in]);
+        let device = target.device_of_xyz(adjust.apply(xyz));
         let out_device = out_channels - usize::from(out_color.has_alpha());
         out.extend(device.iter().take(out_device).map(|&v| (v * max + 0.5) as u16));
         if color.has_alpha() {

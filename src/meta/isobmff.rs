@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod chunks;
 mod props;
 
 use super::{Kind, MetadataKinds, Segment};
@@ -43,17 +44,20 @@ fn boxes(bytes: &[u8], range: Range<usize>) -> Result<Vec<BoxAt>> {
     let mut out = Vec::new();
     let mut at = range.start;
     while at + 8 <= range.end {
-        let size = be(bytes, at, 4).ok_or_else(|| corrupt("truncated box"))?;
+        let size = be(bytes, at, 4).ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let kind: [u8; 4] = bytes
             .get(at + 4..at + 8)
             .and_then(|k| k.try_into().ok())
-            .ok_or_else(|| corrupt("truncated box"))?;
+            .ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let (header, total) = match size {
             0 => (8, range.end - at),
             1 => (
                 16,
-                usize::try_from(be(bytes, at + 8, 8).ok_or_else(|| corrupt("truncated box"))?)
-                    .map_err(|_| corrupt("box too large"))?,
+                usize::try_from(
+                    be(bytes, at + 8, 8)
+                        .ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?,
+                )
+                .map_err(|_| corrupt("box too large"))?,
             ),
             n => (8, n as usize),
         };
@@ -67,6 +71,22 @@ fn boxes(bytes: &[u8], range: Range<usize>) -> Result<Vec<BoxAt>> {
         });
         at = end;
     }
+    Ok(out)
+}
+
+/// The `moov` box at `start..end` of `bytes` with every chunk offset passed through `shift`.
+pub(crate) fn shifted_moov(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    shift: &dyn Fn(u64) -> Result<u64>,
+) -> Result<Vec<u8>> {
+    let moov = boxes(bytes, start..end)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| corrupt("empty moov box"))?;
+    let mut out = bytes[start..end].to_vec();
+    chunks::shift_chunk_offsets(bytes, &moov, &mut out, start, shift)?;
     Ok(out)
 }
 
@@ -274,15 +294,14 @@ struct Parsed {
 
 fn parse(bytes: &[u8]) -> Result<Parsed> {
     let top = boxes(bytes, 0..bytes.len())?;
-    if find(&top, *b"moov").is_some() {
-        return Err(Error::unsupported(CODEC, "image sequences"));
-    }
     let meta = find(&top, *b"meta").ok_or_else(|| corrupt("no meta box"))?.clone();
     let body = meta.body();
     let children = boxes(bytes, body.start + 4..body.end)?;
     let iinf = find(&children, *b"iinf").ok_or_else(|| corrupt("no iinf box"))?.clone();
     let iloc = find(&children, *b"iloc").ok_or_else(|| corrupt("no iloc box"))?.clone();
-    let version = *bytes.get(iinf.body().start).ok_or_else(|| corrupt("truncated iinf"))?;
+    let version = *bytes
+        .get(iinf.body().start)
+        .ok_or_else(|| corrupt("truncated iinf").with_kind(crate::ErrorKind::Truncated))?;
     let count_size = if version == 0 { 2 } else { 4 };
     let infos = boxes(bytes, iinf.body().start + 4 + count_size..iinf.end)?
         .iter()
@@ -398,7 +417,8 @@ fn rebuild_iref(bytes: &[u8], b: &BoxAt, removed: &[u32]) -> Result<Vec<u8>> {
     let id_size = if version == 0 { 2 } else { 4 };
     let mut out = bytes[b.body().start..b.body().start + 4].to_vec();
     for reference in boxes(bytes, b.body().start + 4..b.end)? {
-        let from = be(bytes, reference.body().start, id_size).ok_or_else(|| corrupt("truncated iref"))? as u32;
+        let from = be(bytes, reference.body().start, id_size)
+            .ok_or_else(|| corrupt("truncated iref").with_kind(crate::ErrorKind::Truncated))? as u32;
         if !removed.contains(&from) {
             out.extend_from_slice(&bytes[reference.start..reference.end]);
         }
@@ -570,6 +590,10 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
             } else {
                 out.extend_from_slice(&wrap(*b"mdat", &body));
             }
+        } else if b.kind == *b"moov" {
+            let mut moov = bytes[b.start..b.end].to_vec();
+            chunks::shift_chunk_offsets(bytes, b, &mut moov, b.start, &shift)?;
+            out.extend_from_slice(&moov);
         } else {
             out.extend_from_slice(&bytes[b.start..b.end]);
         }

@@ -152,7 +152,9 @@ impl<'a> Cursor<'a> {
     fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.at.checked_add(n);
         let part = end.and_then(|e| self.data.get(self.at..e));
-        let part = part.ok_or_else(|| Error::corrupt(CODEC, "truncated ISO 21496-1 metadata"))?;
+        let part = part.ok_or_else(|| {
+            Error::corrupt(CODEC, "truncated ISO 21496-1 metadata").with_kind(crate::ErrorKind::Truncated)
+        })?;
         self.at += n;
         Ok(part)
     }
