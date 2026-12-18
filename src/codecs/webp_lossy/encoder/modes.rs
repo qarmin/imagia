@@ -6,6 +6,7 @@ use crate::codecs::webp_lossy::common::*;
 use crate::codecs::webp_lossy::prediction::*;
 use crate::codecs::webp_lossy::transform;
 use std::io::Write;
+use std::sync::OnceLock;
 
 const LAMBDA_SCALE: f64 = 0.1;
 const NONZERO_BITS: f64 = 3.0;
@@ -62,6 +63,20 @@ fn tree_bits(tree: &[i8], probs: &[u8], value: i8) -> f64 {
             -if bit { 1.0 - p } else { p }.log2()
         })
         .sum()
+}
+
+/// Bits of every subblock mode given the modes above and to the left, indexed by the `IntraMode` values.
+fn subblock_mode_bits() -> &'static [[[f64; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()] {
+    static TABLE: OnceLock<[[[f64; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|top| {
+            std::array::from_fn(|left| {
+                std::array::from_fn(|mode| {
+                    tree_bits(&KEYFRAME_BPRED_MODE_TREE, &KEYFRAME_BPRED_MODE_PROBS[top][left], mode as i8)
+                })
+            })
+        })
+    })
 }
 
 fn squared_error(a: &[u8], b: &[u8]) -> f64 {
@@ -198,7 +213,7 @@ impl<W: Write> Vp8Encoder<W> {
                 let top = if sy == 0 { self.top_b_pred[mbx * 4 + sx] } else { modes[index - 4] };
                 let left = if sx == 0 { self.left_b_pred[sy] } else { modes[index - 1] };
                 let bits = rate(&levels)
-                    + tree_bits(&KEYFRAME_BPRED_MODE_TREE, &KEYFRAME_BPRED_MODE_PROBS[top as usize][left as usize], mode as i8);
+                    + subblock_mode_bits()[top as usize][left as usize][mode as usize];
                 for (i, (c, &l)) in block.iter_mut().zip(&levels).enumerate() {
                     *c = l * i32::from(if i > 0 { segment.yac } else { segment.ydc });
                 }
