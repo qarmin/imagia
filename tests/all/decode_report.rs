@@ -56,7 +56,7 @@ fn cut_png_reports_the_rows_read() {
     assert!(Decode::new(&bytes).run_report().extent.is_none());
 }
 
-#[cfg(any(feature = "qoi", feature = "pnm", feature = "tga"))]
+#[cfg(any(feature = "qoi", feature = "pnm", feature = "tga", feature = "dpx", feature = "hdr"))]
 fn extent_of_cut(format: imagia::Format, encode: Encode, keep: impl Fn(usize) -> usize) -> imagia::Extent {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
@@ -100,6 +100,14 @@ fn cut_dpx_reports_the_rows_read() {
             total_rows: 64
         }
     );
+}
+
+#[cfg(feature = "hdr")]
+#[test]
+fn cut_hdr_reports_the_rows_read() {
+    let extent = extent_of_cut(imagia::Format::Hdr, Encode::Hdr, |n| n / 2);
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
 }
 
 #[cfg(feature = "tga")]

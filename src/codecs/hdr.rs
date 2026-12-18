@@ -136,8 +136,15 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     options.limits.check(width as u32, height as u32, 3, 2)?;
     let (flip_y, flip_x) = (first.starts_with('+'), second.starts_with('-'));
     let mut pixels = vec![[0u8; 4]; width * height];
-    for row in pixels.chunks_exact_mut(width) {
-        read_scanline(bytes, &mut at, width, row)?;
+    for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
+        if let Err(error) = read_scanline(bytes, &mut at, width, row) {
+            if !options.partial || y == 0 {
+                return Err(error);
+            }
+            row.fill([0; 4]);
+            crate::report::record_rows(y, height);
+            break;
+        }
     }
     let scales: [f32; 256] = std::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];
