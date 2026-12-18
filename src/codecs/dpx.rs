@@ -81,14 +81,32 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     // writers differ on padding rows to 32-bit words (ImageMagick does for 8-bit, not for 16-bit): take the padded layout when the file is long enough
     let padded = row_bytes.div_ceil(4) * 4;
-    let row_stride = if bytes.len().saturating_sub(start) >= padded * h {
+    let declared_len = if options.partial { o.u32(bytes, 16) } else { 0 };
+    let row_stride = if bytes
+        .len()
+        .saturating_sub(start)
+        .max(declared_len.saturating_sub(start))
+        >= padded * h
+    {
         padded
     } else {
         row_bytes
     };
-    let data = bytes
-        .get(start..start + row_stride * h)
+    let available = bytes.get(start..).unwrap_or_default();
+    let rows_read = if options.partial {
+        if available.is_empty() {
+            return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated));
+        }
+        (available.len() / row_stride).min(h)
+    } else {
+        h
+    };
+    let data = available
+        .get(..row_stride * rows_read)
         .ok_or_else(|| Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))?;
+    if rows_read < h {
+        crate::report::record_rows(rows_read, h);
+    }
     let mut out: Vec<u16> = Vec::with_capacity(samples_per_row * h);
     for row in data.chunks_exact(row_stride) {
         match (depth, packing) {
@@ -109,6 +127,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             })),
         }
     }
+    out.resize(samples_per_row * h, 0);
     Image::from_samples(w as u32, h as u32, bits, color, out)
 }
 

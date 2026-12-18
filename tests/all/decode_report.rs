@@ -89,6 +89,19 @@ fn cut_pnm_reports_the_rows_read() {
     );
 }
 
+#[cfg(feature = "dpx")]
+#[test]
+fn cut_dpx_reports_the_rows_read() {
+    let extent = extent_of_cut(imagia::Format::Dpx, Encode::Dpx, |n| n - 64 * 3 * 10 - 5);
+    assert_eq!(
+        extent,
+        imagia::Extent {
+            valid_rows: 53,
+            total_rows: 64
+        }
+    );
+}
+
 #[cfg(feature = "tga")]
 #[test]
 fn cut_tga_reports_the_rows_read() {

@@ -15,6 +15,7 @@ thread_local! {
         feature = "dds",
         feature = "psd",
         feature = "tga",
+        feature = "dpx",
         feature = "jpeg",
         feature = "tiff",
         feature = "webp",
