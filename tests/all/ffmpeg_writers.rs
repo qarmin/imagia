@@ -11,7 +11,7 @@ const HEIGHT: u32 = 16;
 const EXACT: Option<f64> = Some(0.0);
 /// Lossy decoders round differently.
 const LOSSY: Option<f64> = Some(3.0);
-/// Not RGB (lossless JPEG is written as YCbCr) or ffmpeg converts with swscale, which differs from libwebp (our WebP output equals `dwebp`).
+/// Not RGB (lossless JPEG is written as YCbCr), not 8 bit (float formats) or ffmpeg converts with swscale, which differs from libwebp (our WebP output equals `dwebp`).
 const NOT_COMPARED: Option<f64> = None;
 
 struct Case {
@@ -55,6 +55,11 @@ const CASES: &[Case] = &[
     case("jp2", Format::Jpeg2000, LOSSY, &[]),
     case("ico", Format::Ico, EXACT, &[]),
     case("avif", Format::Avif, LOSSY, &[]),
+    case("jls", Format::JpegLs, EXACT, &[]),
+    case("jxl", Format::Jxl, LOSSY, &["-c:v", "libjxl"]),
+    case("exr", Format::Exr, NOT_COMPARED, &[]),
+    case("hdr", Format::Hdr, NOT_COMPARED, &[]),
+    case("pfm", Format::Pnm, NOT_COMPARED, &[]),
 ];
 
 fn ffmpeg(args: &[&str]) -> Vec<u8> {
@@ -128,19 +133,17 @@ fn ffmpeg_files_are_detected_and_read_like_ffmpeg_does() {
             }
         };
         let expected = ffmpeg_rgb(&path);
-        if image.bits() != 8 || (image.width(), image.height()) != (WIDTH, HEIGHT) {
-            problems.push(format!(
-                "{}: {}x{} at {} bits",
-                case.extension,
-                image.width(),
-                image.height(),
-                image.bits()
-            ));
+        if (image.width(), image.height()) != (WIDTH, HEIGHT) {
+            problems.push(format!("{}: {}x{}", case.extension, image.width(), image.height()));
             continue;
         }
         let Some(allowed) = case.tolerance else {
             continue;
         };
+        if image.bits() != 8 {
+            problems.push(format!("{}: {} bits", case.extension, image.bits()));
+            continue;
+        }
         let got = rgb8(&image);
         let total: u64 = got.iter().zip(&expected).map(|(&a, &b)| u64::from(a.abs_diff(b))).sum();
         let mean = total as f64 / expected.len() as f64;
