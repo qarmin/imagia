@@ -147,6 +147,10 @@ fn main() {
             level: 11,
             filter: imagia::PngFilter::Adaptive,
         },
+        "png11up" => Encode::PngWith {
+            level: 11,
+            filter: imagia::PngFilter::Up,
+        },
         "png10" => Encode::PngWith {
             level: 10,
             filter: imagia::PngFilter::Adaptive,

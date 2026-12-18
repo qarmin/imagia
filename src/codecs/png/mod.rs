@@ -1311,9 +1311,26 @@ fn filter_rows(
     filter_band(out, data, 0, stride, bpp, filter);
 }
 
+/// Filter choices tried before the optimal deflate: the per-row heuristic and each fixed type but none.
+const FILTER_CANDIDATES: [Option<u8>; 5] = [None, Some(1), Some(2), Some(3), Some(4)];
+
 fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Settings) -> Vec<u8> {
     let mut filtered = Vec::with_capacity(h * (1 + stride));
-    filter_rows(&mut filtered, data, h, stride, bpp, settings.filter, settings.threads);
+    let mut filter = settings.filter;
+    if settings.deflate == deflate::Deflate::Optimal && filter.is_none() {
+        // the row heuristic loses to one fixed filter on photos (10 percent at level 11); deflate level 4 of each ranks them (fdeflate does not)
+        let mut best = usize::MAX;
+        for candidate in FILTER_CANDIDATES {
+            filtered.clear();
+            filter_rows(&mut filtered, data, h, stride, bpp, candidate, settings.threads);
+            let size = deflate::compress_with(&filtered, deflate::Deflate::Level(4), settings.threads).len();
+            if size < best {
+                (best, filter) = (size, candidate);
+            }
+        }
+    }
+    filtered.clear();
+    filter_rows(&mut filtered, data, h, stride, bpp, filter, settings.threads);
     deflate::compress_with(&filtered, settings.deflate, settings.threads)
 }
 
