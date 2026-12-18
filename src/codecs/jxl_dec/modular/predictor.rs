@@ -127,6 +127,12 @@ pub(crate) struct Weighted {
     err_ne: [u32; 4],
 }
 
+impl WpPrediction {
+    pub(crate) fn max_error(&self) -> i32 {
+        self.max_error
+    }
+}
+
 impl Weighted {
     pub(crate) fn new(width: usize, header: WpHeader) -> Self {
         Self {
@@ -144,6 +150,10 @@ impl Weighted {
             err_n_w: [0; 4],
             err_ne: [0; 4],
         }
+    }
+
+    pub(crate) fn predict_at(&self, nb: &Neighbours) -> WpPrediction {
+        self.predict(nb.n, nb.nw, nb.ne, nb.w, nb.nn)
     }
 
     pub(crate) fn predict(&self, n: i32, nw: i32, ne: i32, w: i32, nn: i32) -> WpPrediction {

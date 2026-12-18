@@ -382,6 +382,31 @@ fn epf_sharpness() -> i32 {
     tuning("JXL_SHARP", 4.0) as i32
 }
 
+const DC_ERROR_SPLITS: [i32; 5] = [2, 6, 16, 40, 100];
+
+fn dc_tree() -> modular::Tree {
+    use modular::{PROPERTY_CHANNEL, PROPERTY_MAX_ERROR, Tree};
+    let by_error = || {
+        let mut tree = Tree::Leaf(Predictor::SelfCorrecting, 0);
+        for &split in &DC_ERROR_SPLITS {
+            tree = Tree::Split {
+                property: PROPERTY_MAX_ERROR,
+                value: split,
+                above: Box::new(Tree::Leaf(Predictor::SelfCorrecting, 0)),
+                below: Box::new(tree),
+            };
+        }
+        tree
+    };
+    let split_channel = |value: i32, above: Tree, below: Tree| Tree::Split {
+        property: PROPERTY_CHANNEL,
+        value,
+        above: Box::new(above),
+        below: Box::new(below),
+    };
+    split_channel(1, by_error(), split_channel(0, by_error(), by_error()))
+}
+
 fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize) -> BitSink {
     let (bw, bh) = blocks;
     let (x0, y0) = ((index % per_row) * LF_GROUP_BLOCKS, (index / per_row) * LF_GROUP_BLOCKS);
@@ -401,15 +426,14 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
         height: h,
         data,
     };
-    modular::write_stream(
+    modular::write_adaptive_stream(
         &mut out,
         &[
             channel(&planes[1][..]),
             channel(&planes[0][..]),
             channel(&planes[2][..]),
         ],
-        Predictor::Gradient,
-        false,
+        &dc_tree(),
     );
     let nb_bits = (w * h).next_power_of_two().trailing_zeros();
     out.put(nb_bits, (w * h - 1) as u64);

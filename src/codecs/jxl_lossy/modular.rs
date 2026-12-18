@@ -4,7 +4,7 @@ use super::{
     bits::BitSink,
     entropy::{Coder, pack_signed},
 };
-use crate::codecs::jxl_dec::modular::predictor::{Predictor, neighbours, predict};
+use crate::codecs::jxl_dec::modular::predictor::{Predictor, Weighted, WpHeader, neighbours, predict};
 
 /// A node of the one-sided MA tree in breadth first order (children of decision `i` follow all earlier nodes' children).
 #[derive(Clone, Copy)]
@@ -65,31 +65,7 @@ pub(crate) fn write_leaf_stream(
             Node::Decision { .. } => None,
         })
         .collect();
-    out.flag(false);
-    out.flag(true);
-    out.put(2, 0);
-    let mut tree: Vec<(u32, u32)> = Vec::new();
-    for node in tree_nodes {
-        match *node {
-            Node::Decision { property, value } => {
-                tree.push((1, property + 1));
-                tree.push((0, pack_signed(value)));
-            }
-            Node::Leaf { predictor, offset } => {
-                let id = match predictor {
-                    Predictor::Zero => 0,
-                    Predictor::Gradient => 5,
-                    _ => panic!("only Zero and Gradient are written"),
-                };
-                tree.extend([(1, 0), (2, id), (3, pack_signed(offset)), (4, 0), (5, 0)]);
-            }
-        }
-    }
-    let tree_coder = Coder::build(6, [&tree[..]]);
-    tree_coder.write_header(out);
-    for &(ctx, value) in &tree {
-        tree_coder.put(out, ctx, value);
-    }
+    write_tree(out, tree_nodes);
     let tokens: Vec<(u32, u32)> = if all_zero {
         vec![(0, 0)]
     } else {
@@ -120,5 +96,138 @@ pub(crate) fn write_leaf_stream(
         for &(ctx, value) in &tokens {
             coder.put(out, ctx, value);
         }
+    }
+}
+
+/// Stream header (global tree not used, default weighted predictor parameters, no transforms) and the tree.
+fn write_tree(out: &mut BitSink, tree_nodes: &[Node]) {
+    out.flag(false);
+    out.flag(true);
+    out.put(2, 0);
+    let mut tree: Vec<(u32, u32)> = Vec::new();
+    for node in tree_nodes {
+        match *node {
+            Node::Decision { property, value } => {
+                tree.push((1, property + 1));
+                tree.push((0, pack_signed(value)));
+            }
+            Node::Leaf { predictor, offset } => {
+                let id = match predictor {
+                    Predictor::Zero => 0,
+                    Predictor::Gradient => 5,
+                    Predictor::SelfCorrecting => 6,
+                    _ => panic!("only Zero and Gradient are written"),
+                };
+                tree.extend([(1, 0), (2, id), (3, pack_signed(offset)), (4, 0), (5, 0)]);
+            }
+        }
+    }
+    let tree_coder = Coder::build(6, [&tree[..]]);
+    tree_coder.write_header(out);
+    for &(ctx, value) in &tree {
+        tree_coder.put(out, ctx, value);
+    }
+}
+
+/// A MA tree as a value; `above` is taken when `property > value`.
+pub(crate) enum Tree {
+    Leaf(Predictor, i32),
+    Split {
+        property: u32,
+        value: i32,
+        above: Box<Tree>,
+        below: Box<Tree>,
+    },
+}
+
+struct Flat {
+    nodes: Vec<Node>,
+    children: Vec<Option<(usize, usize)>>,
+    leaf_index: Vec<usize>,
+}
+
+fn flatten(tree: &Tree) -> Flat {
+    let mut queue: Vec<&Tree> = vec![tree];
+    let mut flat = Flat {
+        nodes: Vec::new(),
+        children: Vec::new(),
+        leaf_index: Vec::new(),
+    };
+    let mut leaves = 0;
+    let mut at = 0;
+    while at < queue.len() {
+        match queue[at] {
+            Tree::Leaf(predictor, offset) => {
+                flat.nodes.push(Node::Leaf {
+                    predictor: *predictor,
+                    offset: *offset,
+                });
+                flat.children.push(None);
+                flat.leaf_index.push(leaves);
+                leaves += 1;
+            }
+            Tree::Split {
+                property,
+                value,
+                above,
+                below,
+            } => {
+                flat.nodes.push(Node::Decision {
+                    property: *property,
+                    value: *value,
+                });
+                flat.children.push(Some((queue.len(), queue.len() + 1)));
+                flat.leaf_index.push(usize::MAX);
+                queue.push(above);
+                queue.push(below);
+            }
+        }
+        at += 1;
+    }
+    flat
+}
+
+/// Property 15 (largest weighted predictor error) and the channel index are the only properties a `Tree` of this writer may test.
+pub(crate) const PROPERTY_CHANNEL: u32 = 0;
+pub(crate) const PROPERTY_MAX_ERROR: u32 = 15;
+
+/// Complete stream of `channels` coded with `tree` and the default weighted predictor.
+pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tree: &Tree) {
+    let flat = flatten(tree);
+    write_tree(out, &flat.nodes);
+    let mut tokens: Vec<(u32, u32)> = Vec::new();
+    for (index, c) in channels.iter().enumerate() {
+        let mut weighted = Weighted::new(c.width, WpHeader::default_params());
+        for y in 0..c.height {
+            for x in 0..c.width {
+                let nb = neighbours(c.data, c.width, x, y);
+                let wp = weighted.predict_at(&nb);
+                let mut node = 0;
+                while let Some((above, below)) = flat.children[node] {
+                    let Node::Decision { property, value } = flat.nodes[node] else {
+                        unreachable!()
+                    };
+                    let seen = match property {
+                        PROPERTY_CHANNEL => index as i32,
+                        PROPERTY_MAX_ERROR => wp.max_error(),
+                        _ => unreachable!("unsupported property"),
+                    };
+                    node = if seen > value { above } else { below };
+                }
+                let Node::Leaf { predictor, offset } = flat.nodes[node] else {
+                    unreachable!()
+                };
+                let sample = c.data[y * c.width + x];
+                let residual = sample.wrapping_sub(predict(predictor, &nb, Some(&wp))).wrapping_sub(offset);
+                tokens.push((flat.leaf_index[node] as u32, pack_signed(residual)));
+                weighted.record(&wp, sample);
+            }
+        }
+    }
+    let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
+    let coder = Coder::build(leaves, [&tokens[..]]);
+    coder.write_header(out);
+    for &(ctx, value) in &tokens {
+        coder.put(out, ctx, value);
     }
 }
