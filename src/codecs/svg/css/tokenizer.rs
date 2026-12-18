@@ -177,6 +177,7 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                     "not" => Some(MatchList::Not),
                     "is" | "matches" | "-webkit-any" | "-moz-any" => Some(MatchList::Is),
                     "where" => Some(MatchList::Where),
+                    "has" => Some(MatchList::Has),
                     _ => None,
                 } {
                     try2!(self.stream.consume_byte(b'('));

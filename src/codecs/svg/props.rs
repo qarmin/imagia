@@ -120,6 +120,10 @@ impl Element for XmlElement<'_> {
         self.0.next_siblings().skip(1).find(Node::is_element).map(Self)
     }
 
+    fn first_child_element(&self) -> Option<Self> {
+        self.0.children().find(Node::is_element).map(Self)
+    }
+
     fn has_local_name(&self, name: &str) -> bool {
         self.0.tag_name().name() == name
     }

@@ -159,6 +159,26 @@ fn css_attribute_case_flags() {
 }
 
 #[test]
+fn css_has_selector() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                svg { fill: red }
+                g:has(.x) { fill: green }
+                g:has(> .y) { fill: #00f }
+                rect:has(+ .z) { fill: #ff0 }
+            </style>
+            <g><g><rect class="x" width="10" height="10"/></g></g>
+            <g><rect class="y" x="10" width="10" height="10"/></g>
+            <rect x="20" width="10" height="10"/><rect class="z" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 15, 5, [0, 0, 255, 255]);
+    assert_pixel(&image, 25, 5, [255, 255, 0, 255]);
+    assert_pixel(&image, 35, 5, RED);
+}
+
+#[test]
 fn css_nth_child_of_selector() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">

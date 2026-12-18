@@ -139,6 +139,7 @@ pub trait Element: Sized {
     fn parent_element(&self) -> Option<Self>;
     fn prev_sibling_element(&self) -> Option<Self>;
     fn next_sibling_element(&self) -> Option<Self>;
+    fn first_child_element(&self) -> Option<Self>;
     fn has_local_name(&self, name: &str) -> bool;
     fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool;
     fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool;
@@ -157,6 +158,42 @@ enum SubSelector<'a> {
     Match(MatchList, Vec<SimpleSelector<'a>>),
     /// `:nth-child(an+b of S)` and `:nth-last-child(an+b of S)`: the position counts only the siblings matching S.
     NthOf(NthKind, Nth, Vec<SimpleSelector<'a>>),
+    /// `:has(S)`: some element in the given relation to the subject matches S.
+    Has(HasRelation, Vec<SimpleSelector<'a>>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HasRelation {
+    Descendant,
+    Child,
+    AdjacentSibling,
+    GeneralSibling,
+}
+
+impl HasRelation {
+    fn split(text: &str) -> (Self, &str) {
+        let text = text.trim_start();
+        [('>', Self::Child), ('+', Self::AdjacentSibling), ('~', Self::GeneralSibling)]
+            .into_iter()
+            .find_map(|(symbol, relation)| text.strip_prefix(symbol).map(|rest| (relation, rest)))
+            .unwrap_or((Self::Descendant, text))
+    }
+
+    fn matches<E: Element>(self, list: &[SimpleSelector<'_>], element: &E) -> bool {
+        let any = |e: &E| list.iter().any(|inner| match_selector(inner, e));
+        match self {
+            Self::Child => children(element).any(|c| any(&c)),
+            Self::AdjacentSibling => element.next_sibling_element().is_some_and(|e| any(&e)),
+            Self::GeneralSibling => {
+                std::iter::successors(element.next_sibling_element(), Element::next_sibling_element).any(|e| any(&e))
+            }
+            Self::Descendant => children(element).any(|c| any(&c) || Self::Descendant.matches(list, &c)),
+        }
+    }
+}
+
+fn children<E: Element>(element: &E) -> impl Iterator<Item = E> {
+    std::iter::successors(element.first_child_element(), Element::next_sibling_element)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -173,6 +210,7 @@ pub enum MatchList {
     Not,
     Is,
     Where,
+    Has,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -203,7 +241,7 @@ impl SimpleSelector<'_> {
                         *total = total.saturating_add(extra);
                     }
                 }
-                SubSelector::Match(_, list) => {
+                SubSelector::Match(_, list) | SubSelector::Has(_, list) => {
                     let mut highest = [0u8; 3];
                     for inner in list {
                         let mut own = [0u8; 3];
@@ -338,6 +376,11 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
             }
             SubSelector::PseudoClass(class) => {
                 if !element.pseudo_class_matches(*class) {
+                    return false;
+                }
+            }
+            SubSelector::Has(relation, list) => {
+                if !relation.matches(list, element) {
                     return false;
                 }
             }
@@ -494,10 +537,18 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
                 }));
             }
             SelectorToken::ListPseudoClass(kind, argument) => {
+                let (relation, argument) = match kind {
+                    MatchList::Has => HasRelation::split(argument),
+                    _ => (HasRelation::Descendant, argument),
+                };
                 let Some(list) = parse_compound_list(argument) else {
                     return (None, tokenizer.stream.pos());
                 };
-                add_sub(SubSelector::Match(kind, list));
+                add_sub(if kind == MatchList::Has {
+                    SubSelector::Has(relation, list)
+                } else {
+                    SubSelector::Match(kind, list)
+                });
             }
             SelectorToken::DescendantCombinator => {
                 combinator = Combinator::Descendant;
@@ -601,6 +652,7 @@ impl fmt::Display for Selector<'_> {
                     SubSelector::PseudoClass(class) => write!(f, ":{class}")?,
                     SubSelector::Match(..) => write!(f, ":is(..)")?,
                     SubSelector::NthOf(..) => write!(f, ":nth-child(.. of ..)")?,
+                    SubSelector::Has(..) => write!(f, ":has(..)")?,
                 }
             }
         }
