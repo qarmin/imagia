@@ -584,6 +584,18 @@ fn markers_follow_the_path_direction() {
 }
 
 #[test]
+fn marker_mid_skips_the_curves_an_arc_is_split_into() {
+    let arc = render(&format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">{MARKER_DEFS}<path d="M 2 10 A 8 8 0 0 1 18 10" fill="none" marker-mid="url(#m)" marker-end="url(#m)"/></svg>"#
+    ));
+    assert_pixel(&arc, 10, 1, [0, 0, 0, 0]);
+    let polyline = render(&format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">{MARKER_DEFS}<path d="M 2 10 A 8 8 0 0 1 10 2 L 18 10" fill="none" marker-mid="url(#m)"/></svg>"#
+    ));
+    assert_pixel(&polyline, 10, 1, [255, 0, 0, 255]);
+}
+
+#[test]
 fn markers_only_on_set_properties_and_recursion_is_cut() {
     let none = render(&format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">{MARKER_DEFS}<path d="M 4 10 L 16 10" marker="url(#m)"/></svg>"#

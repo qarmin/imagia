@@ -84,6 +84,7 @@ struct Pen<'b, F: FnMut(usize) -> bool> {
     start: (f64, f64),
     last_cubic: Option<(f64, f64)>,
     last_quad: Option<(f64, f64)>,
+    arc_joints: Vec<usize>,
 }
 
 impl<F: FnMut(usize) -> bool> Pen<'_, F> {
@@ -166,6 +167,9 @@ impl<F: FnMut(usize) -> bool> Pen<'_, F> {
                 map(b.cos(), b.sin())
             };
             ok &= self.cubic(c1, c2, end);
+            if i + 1 < steps {
+                self.arc_joints.push(self.b.segment_count() - 1);
+            }
         }
         self.last_cubic = None;
         ok
@@ -173,7 +177,8 @@ impl<F: FnMut(usize) -> bool> Pen<'_, F> {
 }
 
 /// Appends the path of `text` to `b`; `spend(n)` is told how many segments were added and returns false to stop.
-pub(super) fn parse(text: &str, b: &mut PathBuilder, spend: impl FnMut(usize) -> bool) {
+/// Returns the indices of the segments that end inside an arc, where no vertex (and no marker) belongs.
+pub(super) fn parse(text: &str, b: &mut PathBuilder, spend: impl FnMut(usize) -> bool) -> Vec<usize> {
     let mut r = Reader {
         text: text.as_bytes(),
         at: 0,
@@ -185,23 +190,23 @@ pub(super) fn parse(text: &str, b: &mut PathBuilder, spend: impl FnMut(usize) ->
         start: (0.0, 0.0),
         last_cubic: None,
         last_quad: None,
+        arc_joints: Vec::new(),
     };
     let mut command = 0u8;
     let mut first = true;
-    loop {
-        let Some(next) = r.peek() else { return };
+    while let Some(next) = r.peek() {
         if next.is_ascii_alphabetic() {
             command = next;
             r.at += 1;
         } else if command == 0 || command.eq_ignore_ascii_case(&b'z') {
-            return;
+            break;
         } else if command == b'M' {
             command = b'L';
         } else if command == b'm' {
             command = b'l';
         }
         if first && !command.eq_ignore_ascii_case(&b'm') {
-            return;
+            break;
         }
         first = false;
         let relative = command.is_ascii_lowercase();
@@ -255,9 +260,10 @@ pub(super) fn parse(text: &str, b: &mut PathBuilder, spend: impl FnMut(usize) ->
             _ => false,
         };
         if !ok {
-            return;
+            break;
         }
     }
+    pen.arc_joints
 }
 
 fn quad<F: FnMut(usize) -> bool>(pen: &mut Pen<'_, F>, control: (f64, f64), to: (f64, f64)) -> bool {

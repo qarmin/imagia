@@ -11,6 +11,7 @@ use super::{
     marker_angles::{self, Segment, vertex_angles},
     raster::{Path, Point, Rect, Transform},
     refs::Slot,
+    shapes::{self, Shape},
     style::{ContextPaint, MarkerKind},
     tree::{self, ClipPath, Fill, Group, Paint, Stroke},
     units::Axis,
@@ -53,7 +54,7 @@ fn orientation(marker: Node) -> Orientation {
 }
 
 /// Where the markers of one kind go: the segment index and the point.
-fn anchors(segments: &[Segment], kind: MarkerKind) -> Vec<(usize, Point)> {
+fn anchors(segments: &[Segment], joints: &[usize], kind: MarkerKind) -> Vec<(usize, Point)> {
     let end_point = |s: &Segment| match s {
         Segment::Move(p) | Segment::Line(p) | Segment::Cubic(_, _, p) => Some(*p),
         Segment::Close => None,
@@ -64,6 +65,7 @@ fn anchors(segments: &[Segment], kind: MarkerKind) -> Vec<(usize, Point)> {
             _ => Vec::new(),
         },
         MarkerKind::Mid => (1..segments.len().saturating_sub(1))
+            .filter(|i| joints.binary_search(i).is_err())
             .filter_map(|i| end_point(&segments[i]).map(|p| (i, p)))
             .collect(),
         MarkerKind::End => {
@@ -92,6 +94,10 @@ impl<'a> Builder<'a> {
             return Ok(out);
         }
         let segments = marker_angles::segments(path.segments());
+        let joints = match (Tag::of(node), node.attribute("d")) {
+            (Tag::Shape(Shape::Path), Some(d)) if d.contains(['a', 'A']) => shapes::arc_joints(d),
+            _ => Vec::new(),
+        };
         let bbox = path
             .compute_tight_bounds()
             .filter(|b| b.width() > 0.0 && b.height() > 0.0);
@@ -113,7 +119,7 @@ impl<'a> Builder<'a> {
                 continue;
             }
             self.resolving.push(key);
-            let built = self.marker_instances(marker, scope, &context, bbox, &segments, kind, &mut out);
+            let built = self.marker_instances(marker, scope, &context, bbox, &segments, &joints, kind, &mut out);
             self.resolving.pop();
             built?;
         }
@@ -127,6 +133,7 @@ impl<'a> Builder<'a> {
         context: &Rc<ContextPaint>,
         bbox: Option<Rect>,
         segments: &[Segment],
+        joints: &[usize],
         kind: MarkerKind,
         out: &mut Vec<tree::Node>,
     ) -> Result<()> {
@@ -182,7 +189,7 @@ impl<'a> Builder<'a> {
             view_box_ts.sx.hypot(view_box_ts.kx),
             view_box_ts.ky.hypot(view_box_ts.sy),
         );
-        for (idx, p) in anchors(segments, kind) {
+        for (idx, p) in anchors(segments, joints, kind) {
             let angle = match orient {
                 Orientation::AutoStartReverse if idx == 0 => (angles[idx] + 180.0) % 360.0,
                 Orientation::Auto | Orientation::AutoStartReverse => angles[idx],

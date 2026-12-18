@@ -45,6 +45,8 @@ const RESVG_CRATE_BUGS: &[&str] = &[
     "painting/marker/with-filter.svg",
     // 0.51 counts the marker reference of a display none element as a cycle
     "painting/marker/recursive-reference-via-display-none-element.svg",
+    // resvg puts marker-mid at the joints of the curves an arc is split into, we only at path vertices
+    "painting/marker/on-ArcTo.svg",
 ];
 /// Marked undefined behaviour by the suite itself.
 const UNDEFINED: &[&str] = &["paint-servers/radialGradient/fr=0.5.svg"];
