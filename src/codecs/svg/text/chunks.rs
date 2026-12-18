@@ -6,6 +6,7 @@ use std::rc::Rc;
 use roxmltree::Node;
 
 use super::{
+    features,
     model::{
         Anchor, Baseline, Chunk, DecorationStyle, Flow, Frame, Layout, LengthAdjust, Line, SpanStyle, WritingMode,
     },
@@ -148,6 +149,10 @@ impl<'a> Builder<'a> {
             font: font_of(walk, index),
             size,
             small_caps: walk.find(index, "font-variant") == Some("small-caps"),
+            features: features::resolve(
+                walk.find(index, "font-variant-numeric"),
+                walk.find(index, "font-feature-settings"),
+            ),
             kerning,
             optical_sizing,
             decoration,

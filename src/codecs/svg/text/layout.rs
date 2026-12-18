@@ -449,11 +449,11 @@ fn decoration(
     decoration_path(offset, metrics.underline_thickness(size), spans, span_ts)
 }
 
-/// The union of the boxes (ascent to descent, advance wide) of the visible clusters, before the span moves them.
-/// The spans of a chunk only translate or turn it by a right angle, so the box of a span is this one transformed.
-fn clusters_box(clusters: &[Cluster]) -> Option<Rect> {
+/// The union of the boxes (ascent to descent, advance wide) of the visible clusters of one span, before the span
+/// moves them. The spans of a chunk only translate or turn them by a right angle, so the box is this one transformed.
+fn clusters_box<'a>(clusters: impl Iterator<Item = &'a Cluster>) -> Option<Rect> {
     let mut bounds: Option<Rect> = None;
-    for cluster in clusters.iter().filter(|c| c.visible) {
+    for cluster in clusters.filter(|c| c.visible) {
         let advance = if cluster.advance <= 0.0 { 1.0 } else { cluster.advance };
         let Some(rect) = Rect::from_xywh(0.0, -cluster.ascent, advance, cluster.height()) else {
             continue;
@@ -493,7 +493,6 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
         if layout.writing_mode == WritingMode::TopToBottom && matches!(chunk.flow, Flow::Linear) {
             text_ts = rotate_at(text_ts, QUARTER_TURN, x, y);
         }
-        let local_box = clusters_box(&clusters);
         let mut members: Vec<Vec<usize>> = vec![Vec::new(); chunk.spans.len()];
         for (i, cluster) in clusters.iter().enumerate() {
             if let Some(index) = chunk.span_index(cluster.byte_idx) {
@@ -527,6 +526,7 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
                     union(&mut bbox, b);
                 }
             }
+            let local_box = clusters_box(members[span_index].iter().map(|i| &clusters[*i]));
             let Some(span_bounds) = local_box.and_then(|b| b.transform(span_ts)) else {
                 continue;
             };

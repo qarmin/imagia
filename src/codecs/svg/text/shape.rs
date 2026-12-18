@@ -67,6 +67,12 @@ fn shape_with_font(
     if !style.kerning {
         features.push(Feature::new(Tag::new(b"kern"), 0, ..));
     }
+    features.extend(
+        style
+            .features
+            .iter()
+            .map(|&(tag, value)| Feature::new(Tag::new(&tag), value, ..)),
+    );
     let mut glyphs = Vec::new();
     for run in &runs {
         let Some(sub_text) = text.get(run.clone()) else {
@@ -168,6 +174,7 @@ fn shape_text(text: &str, font: &Rc<Resolved>, style: &SpanStyle, fonts: &mut Fo
 struct ShapeKey {
     font: FontSpec,
     small_caps: bool,
+    features: Vec<super::features::FontFeature>,
     kerning: bool,
     optical_size: Option<u32>,
 }
@@ -177,6 +184,7 @@ impl ShapeKey {
         Self {
             font: style.font.clone(),
             small_caps: style.small_caps,
+            features: style.features.clone(),
             kerning: style.kerning,
             optical_size: style.optical_sizing.then(|| style.size.to_bits()),
         }

@@ -12,7 +12,15 @@ use imagia::Decode;
 const SUITE_DIR: &str = "tmp/resvg-src/crates/resvg/tests/tests";
 const ENV_DIR: &str = "IMAGIA_RESVG_TESTS";
 /// Markup of features the own renderer does not implement (yet); such files are not compared.
-const UNSUPPORTED: &[&str] = &["<foreignObject", "transform-box"];
+/// `mask-mode`, `font-feature-settings` and `font-variant-numeric` are newer than the 0.51 crate; they were compared
+/// against the reference images and a resvg built from the repository (see `docs/TODO.md`).
+const UNSUPPORTED: &[&str] = &[
+    "<foreignObject",
+    "transform-box",
+    "mask-mode",
+    "font-feature-settings",
+    "font-variant-numeric",
+];
 const FONTS_DIR: &str = "tmp/resvg-src/crates/resvg/tests/fonts";
 const FONT_EXTENSIONS: &[&str] = &["ttf", "ttc", "otf", "otc"];
 const GENERIC_FAMILIES: [&str; 5] = ["Noto Serif", "Noto Sans", "Yellowtail", "Sedgwick Ave Display", "Noto Mono"];

@@ -232,7 +232,7 @@ impl RowMemo {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MaskType {
     Alpha,
     Luminance,

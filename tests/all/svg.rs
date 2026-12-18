@@ -833,3 +833,18 @@ fn hidden_element_does_not_close_a_marker_cycle() {
     );
     assert_pixel(&image, 5, 40, RED);
 }
+
+#[test]
+fn mask_mode_is_css_only_and_takes_the_first_item() {
+    let svg = |extra: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <mask id="m"><rect width="10" height="10" fill="black"/></mask>
+            <rect width="10" height="10" fill="green" mask="url(#m)" {extra}/></svg>"#
+        )
+    };
+    assert_pixel(&render(&svg("style=\"mask-mode:alpha, luminance\"")), 5, 5, GREEN);
+    assert_pixel(&render(&svg("style=\"mask-mode:match-source\"")), 5, 5, [0, 0, 0, 0]);
+    assert_pixel(&render(&svg("style=\"mask-mode:alpha, bogus\"")), 5, 5, [0, 0, 0, 0]);
+    assert_pixel(&render(&svg("mask-mode=\"alpha\"")), 5, 5, [0, 0, 0, 0]);
+}

@@ -118,6 +118,7 @@ pub(super) struct SpanStyle {
     pub font: FontSpec,
     pub size: f32,
     pub small_caps: bool,
+    pub features: Vec<super::features::FontFeature>,
     pub kerning: bool,
     pub optical_sizing: bool,
     pub decoration: [Option<DecorationStyle>; 3],

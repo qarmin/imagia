@@ -37,6 +37,7 @@ const PRESENTATION: &[&str] = &[
     "marker-mid",
     "marker-end",
     "mask-type",
+    "mask-mode",
     "mix-blend-mode",
     "isolation",
     "stop-color",
@@ -60,7 +61,10 @@ const PRESENTATION: &[&str] = &[
     "font-stretch",
     "font-variant",
     "font-variation-settings",
+    "font-variant-numeric",
+    "font-feature-settings",
     "font-kerning",
+    "mask-mode",
     "font-optical-sizing",
     "kerning",
     "text-anchor",
@@ -75,11 +79,19 @@ const PRESENTATION: &[&str] = &[
 ];
 
 /// Properties of SVG 2 that exist only in CSS: as presentation attributes they are ignored.
-const CSS_ONLY: &[&str] = &["mix-blend-mode", "isolation"];
+const CSS_ONLY: &[&str] = &[
+    "mix-blend-mode",
+    "isolation",
+    "font-variant-numeric",
+    "font-feature-settings",
+    "font-kerning",
+    "mask-mode",
+];
 /// The CSS shorthand that sets all marker properties; as an attribute it is ignored.
 const MARKER_SHORTHAND: &str = "marker";
 const FONT_SHORTHAND: &str = "font";
 const FONT_KERNING_AUTO: &str = "auto";
+const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
 
 pub(super) struct Props<'a>(HashMap<&'static str, &'a str>);
@@ -186,6 +198,8 @@ fn insert_declaration<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, 
                 ("font-weight", font.weight),
                 ("font-stretch", font.stretch),
                 ("font-kerning", FONT_KERNING_AUTO),
+                ("font-variant-numeric", FONT_NORMAL),
+                ("font-feature-settings", FONT_NORMAL),
                 ("font-size", font.size),
                 ("font-family", font.family),
             ] {

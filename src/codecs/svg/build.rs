@@ -12,7 +12,7 @@ use super::{
     },
     css::StyleSheet,
     props::{self, Props},
-    raster::{BlendMode, Color, Path, Transform},
+    raster::{BlendMode, Color, MaskType, Path, Transform},
     refs::Slot,
     shapes::{self, Shape},
     style::{self, ContextPaint, PaintItem, PaintSpec, Style},
@@ -118,7 +118,7 @@ pub(super) struct Builder<'a> {
     pub sheet: StyleSheet<'a>,
     pub gradients: HashMap<&'a str, Option<Paint>>,
     pub clips: HashMap<&'a str, Option<Rc<ClipPath>>>,
-    pub masks: HashMap<&'a str, Option<Rc<Mask>>>,
+    pub masks: HashMap<(&'a str, Option<MaskType>), Option<Rc<Mask>>>,
     pub patterns: HashMap<&'a str, Option<Rc<tree::Pattern>>>,
     pub cuts: Option<std::collections::HashSet<super::refs::PaintSlot>>,
     pub resolving: Vec<&'a str>,
@@ -501,7 +501,7 @@ impl<'a> Builder<'a> {
         if let Some(id) = props.get("mask").and_then(func_iri)
             && !self.cycle_cuts().contains(&(node.id(), Slot::Mask))
         {
-            group.mask = self.mask(id, scope)?;
+            group.mask = self.mask(id, scope, super::refs::mask_mode(props.get("mask-mode")))?;
         }
         group.blend = props.get("mix-blend-mode").map_or(BlendMode::Normal, style::blend_mode);
         group.isolate = props.get("isolation") == Some("isolate");

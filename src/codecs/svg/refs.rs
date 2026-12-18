@@ -369,25 +369,25 @@ impl<'a> Builder<'a> {
         })))
     }
 
-    pub(super) fn mask(&mut self, id: &str, scope: &Scope) -> Result<Option<Rc<Mask>>> {
+    pub(super) fn mask(&mut self, id: &str, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Rc<Mask>>> {
         let Some((&key, &node)) = self.ids.get_key_value(id) else {
             return Ok(None);
         };
-        if let Some(cached) = self.masks.get(key) {
+        if let Some(cached) = self.masks.get(&(key, mode)) {
             return Ok(cached.clone());
         }
         if self.resolving.contains(&key) || Tag::of(node) != Tag::Mask {
             return Ok(None);
         }
         self.resolving.push(key);
-        let built = self.build_mask(node, scope);
+        let built = self.build_mask(node, scope, mode);
         self.resolving.pop();
         let mask = built?;
-        self.masks.insert(key, mask.clone());
+        self.masks.insert((key, mode), mask.clone());
         Ok(mask)
     }
 
-    fn build_mask(&mut self, node: Node<'a, 'a>, scope: &Scope) -> Result<Option<Rc<Mask>>> {
+    fn build_mask(&mut self, node: Node<'a, 'a>, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Rc<Mask>>> {
         let bbox_units = node.attribute("maskUnits") != Some("userSpaceOnUse");
         let units = scope.units();
         let value = |name: &str, axis: Axis, bbox_default: f64| -> f64 {
@@ -424,7 +424,7 @@ impl<'a> Builder<'a> {
         result?;
         let nested = match props.get("mask").and_then(func_iri) {
             Some(id) if !self.mask_chain_loops(node) && !self.cycle_cuts().contains(&(node.id(), Slot::Mask)) => {
-                self.mask(id, scope)?
+                self.mask(id, scope, mask_mode(props.get("mask-mode")))?
             }
             _ => None,
         };
@@ -432,15 +432,29 @@ impl<'a> Builder<'a> {
             region: Region { rect, bbox_units },
             content_bbox_units: node.attribute("maskContentUnits") == Some("objectBoundingBox"),
             linear_rgb: self.linear_rgb(node),
-            kind: if props.get("mask-type") == Some("alpha") {
+            kind: mode.unwrap_or(if props.get("mask-type") == Some("alpha") {
                 MaskType::Alpha
             } else {
                 MaskType::Luminance
-            },
+            }),
             children,
             mask: nested,
         })))
     }
+}
+
+/// The first item of a `mask-mode` list; `None` for `match-source` and when any item is invalid.
+pub(super) fn mask_mode(value: Option<&str>) -> Option<MaskType> {
+    let modes: Option<Vec<Option<MaskType>>> = value?
+        .split(',')
+        .map(|item| match item.trim() {
+            "alpha" => Some(Some(MaskType::Alpha)),
+            "luminance" => Some(Some(MaskType::Luminance)),
+            "match-source" => Some(None),
+            _ => None,
+        })
+        .collect();
+    *modes?.first()?
 }
 
 /// Which reference of an element: a paint or one of the markers.
