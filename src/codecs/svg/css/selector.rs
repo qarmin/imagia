@@ -10,6 +10,9 @@ pub enum AttributeOperator<'a> {
     Matches(&'a str),
     Contains(&'a str),
     StartsWith(&'a str),
+    Prefix(&'a str),
+    Suffix(&'a str),
+    Substring(&'a str),
 }
 
 impl AttributeOperator<'_> {
@@ -28,6 +31,9 @@ impl AttributeOperator<'_> {
                     false
                 }
             }
+            AttributeOperator::Prefix(v) => !v.is_empty() && value.starts_with(v),
+            AttributeOperator::Suffix(v) => !v.is_empty() && value.ends_with(v),
+            AttributeOperator::Substring(v) => !v.is_empty() && value.contains(v),
         }
     }
 }
@@ -505,6 +511,15 @@ impl fmt::Display for Selector<'_> {
                         AttributeOperator::StartsWith(value) => {
                             write!(f, "[{name}|='{value}']")?;
                         }
+                        AttributeOperator::Prefix(value) => {
+                            write!(f, "[{name}^='{value}']")?;
+                        }
+                        AttributeOperator::Suffix(value) => {
+                            write!(f, "[{name}$='{value}']")?;
+                        }
+                        AttributeOperator::Substring(value) => {
+                            write!(f, "[{name}*='{value}']")?;
+                        }
                     },
                     SubSelector::PseudoClass(class) => write!(f, ":{class}")?,
                     SubSelector::Match(..) => write!(f, ":is(..)")?,
@@ -620,6 +635,21 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                         try2!(self.stream.consume_byte(b'='));
                         let value = try2!(self.stream.consume_string());
                         AttributeOperator::StartsWith(value)
+                    }
+                    b'^' => {
+                        self.stream.advance(1);
+                        try2!(self.stream.consume_byte(b'='));
+                        AttributeOperator::Prefix(try2!(self.stream.consume_string()))
+                    }
+                    b'$' => {
+                        self.stream.advance(1);
+                        try2!(self.stream.consume_byte(b'='));
+                        AttributeOperator::Suffix(try2!(self.stream.consume_string()))
+                    }
+                    b'*' => {
+                        self.stream.advance(1);
+                        try2!(self.stream.consume_byte(b'='));
+                        AttributeOperator::Substring(try2!(self.stream.consume_string()))
                     }
                     _ => {
                         self.finished = true;

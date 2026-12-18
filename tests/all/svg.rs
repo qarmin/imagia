@@ -122,6 +122,26 @@ fn css_structural_pseudo_classes_and_not() {
 }
 
 #[test]
+fn css_substring_attribute_selectors() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect { fill: red }
+                [data-k^="foo"] { fill: green }
+                [data-k$="baz"] { fill: #00f }
+                [data-k*="a"][data-k*="r"] { fill: #ff0 }
+                [data-k^=""] { fill: #0ff }
+            </style>
+            <rect data-k="foobar" width="10" height="10"/><rect data-k="foobaz" x="10" width="10" height="10"/>
+            <rect data-k="xyz" x="20" width="10" height="10"/><rect data-k="nope" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [255, 255, 0, 255]);
+    assert_pixel(&image, 15, 5, [0, 0, 255, 255]);
+    assert_pixel(&image, 25, 5, RED);
+    assert_pixel(&image, 35, 5, RED);
+}
+
+#[test]
 fn css_general_sibling_combinator() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">
