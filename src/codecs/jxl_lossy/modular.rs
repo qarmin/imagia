@@ -46,6 +46,25 @@ pub(crate) fn write_tree_stream(
     predictor: Predictor,
     all_zero: bool,
 ) {
+    write_leaf_stream(out, channels, tree_nodes, predictor, all_zero, &|_, _, _| 0);
+}
+
+/// Like `write_tree_stream` where `leaf_of(channel, x, y)` names the leaf (in node order) a sample falls into; its predictor and offset give the residual and its index the context. Without `all_zero` the leaves must be `Zero` or `Gradient`.
+pub(crate) fn write_leaf_stream(
+    out: &mut BitSink,
+    channels: &[Channel],
+    tree_nodes: &[Node],
+    predictor: Predictor,
+    all_zero: bool,
+    leaf_of: &dyn Fn(usize, usize, usize) -> usize,
+) {
+    let leaf_nodes: Vec<(Predictor, i32)> = tree_nodes
+        .iter()
+        .filter_map(|n| match *n {
+            Node::Leaf { predictor, offset } => Some((predictor, offset)),
+            Node::Decision { .. } => None,
+        })
+        .collect();
     out.flag(false);
     out.flag(true);
     out.put(2, 0);
@@ -75,12 +94,20 @@ pub(crate) fn write_tree_stream(
         vec![(0, 0)]
     } else {
         let mut tokens = Vec::new();
-        for c in channels {
+        for (index, c) in channels.iter().enumerate() {
             for y in 0..c.height {
                 for x in 0..c.width {
                     let nb = neighbours(c.data, c.width, x, y);
-                    let residual = c.data[y * c.width + x].wrapping_sub(predict(predictor, &nb, None));
-                    tokens.push((0, pack_signed(residual)));
+                    let leaf = leaf_of(index, x, y);
+                    let (leaf_predictor, offset) = if leaf_nodes.len() > 1 {
+                        leaf_nodes[leaf]
+                    } else {
+                        (predictor, 0)
+                    };
+                    let residual = c.data[y * c.width + x]
+                        .wrapping_sub(predict(leaf_predictor, &nb, None))
+                        .wrapping_sub(offset);
+                    tokens.push((leaf as u32, pack_signed(residual)));
                 }
             }
         }

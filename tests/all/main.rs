@@ -97,6 +97,7 @@ mod jpegls_extras;
 mod jpegls_partial;
 mod jxl_cicp;
 mod jxl_float_libjxl;
+mod jxl_lossy;
 #[cfg(feature = "jxl")]
 mod jxl_partial;
 mod low_depth_encode;

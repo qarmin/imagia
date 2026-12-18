@@ -120,19 +120,6 @@ pub(crate) struct Coder {
     clusters: Vec<Cluster>,
 }
 
-fn entropy_bits(counts: &[u64]) -> f64 {
-    let total: u64 = counts.iter().sum();
-    if total == 0 {
-        return 0.0;
-    }
-    let t = total as f64;
-    counts
-        .iter()
-        .filter(|&&c| c > 0)
-        .map(|&c| -(c as f64) * (c as f64 / t).log2())
-        .sum()
-}
-
 fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
     let n = a.len().max(b.len());
     (0..n)
@@ -143,7 +130,17 @@ fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
 /// Approximate size in bits of a cluster: its symbols plus the description of its code.
 fn cluster_cost(counts: &[u64]) -> f64 {
     let symbols = counts.iter().filter(|&&c| c > 0).count();
-    entropy_bits(counts) + 14.0 + 4.5 * symbols as f64
+    let payload = if symbols <= 1 {
+        0.0
+    } else {
+        let lengths = code_lengths(counts, MAX_LEN);
+        counts
+            .iter()
+            .zip(&lengths)
+            .map(|(&c, &l)| c as f64 * f64::from(l))
+            .sum()
+    };
+    payload + 14.0 + 4.5 * symbols as f64
 }
 
 const MAX_CLUSTERS: usize = 255;

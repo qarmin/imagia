@@ -110,7 +110,44 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
             out[2][at] = s;
         }
     }
+    if std::env::var_os("JXL_NO_GAB").is_none() {
+        out = out.map(|plane| inverse_gaborish(&plane, stride, rows));
+    }
     Planes { data: out, stride }
+}
+
+const GABORISH_SIDE: f32 = 0.115_169_525;
+const GABORISH_DIAGONAL: f32 = 0.061_248_592;
+const EPF_ITERATIONS: u64 = 2;
+const GABORISH_ITERATIONS: usize = 8;
+
+fn gaborish(plane: &[f32], stride: usize, rows: usize) -> Vec<f32> {
+    let centre = 1.0 / (1.0 + 4.0 * (GABORISH_SIDE + GABORISH_DIAGONAL));
+    let at = |x: isize, y: isize| {
+        plane[y.clamp(0, rows as isize - 1) as usize * stride + x.clamp(0, stride as isize - 1) as usize]
+    };
+    let mut out = vec![0f32; plane.len()];
+    for y in 0..rows as isize {
+        for x in 0..stride as isize {
+            let sides = at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1);
+            let diagonals = at(x - 1, y - 1) + at(x + 1, y - 1) + at(x - 1, y + 1) + at(x + 1, y + 1);
+            out[y as usize * stride + x as usize] =
+                centre * (at(x, y) + GABORISH_SIDE * sides + GABORISH_DIAGONAL * diagonals);
+        }
+    }
+    out
+}
+
+/// Pre-compensates the decoder's Gaborish smoothing: a plane whose smoothed version is `target`.
+fn inverse_gaborish(target: &[f32], stride: usize, rows: usize) -> Vec<f32> {
+    let mut x = target.to_vec();
+    for _ in 0..GABORISH_ITERATIONS {
+        let smoothed = gaborish(&x, stride, rows);
+        for ((v, t), s) in x.iter_mut().zip(target).zip(&smoothed) {
+            *v += t - s;
+        }
+    }
+    x
 }
 
 struct Quantiser {
@@ -119,7 +156,7 @@ struct Quantiser {
 }
 
 impl Quantiser {
-    fn new(global_scale: u32, hf_mul: u32) -> Result<Self> {
+    fn new(global_scale: u32, dc_quant: u32) -> Result<Self> {
         let matrices = DequantMatrices::defaults()?;
         let qm = [
             0.8f32.powi(X_QM_SCALE as i32 - 2),
@@ -130,14 +167,18 @@ impl Quantiser {
         for c in 0..3 {
             let weights = matrices.get_transposed(c, TransformType::Dct8);
             for i in 0..64 {
-                ac_step[c][i] = weights[i] * 65536.0 / (global_scale * hf_mul) as f32 * qm[c];
+                ac_step[c][i] = weights[i] * 65536.0 / global_scale as f32 * qm[c];
             }
         }
         let m_lf = [1.0f32 / 32.0, 1.0 / 4.0, 1.0 / 2.0];
-        let lf_step = m_lf.map(|m| (f64::from(m) * 512.0 / (u64::from(global_scale) * 16) as f64) as f32);
+        let lf_step =
+            m_lf.map(|m| (f64::from(m) * 512.0 / (u64::from(global_scale) * u64::from(dc_quant)) as f64) as f32);
         Ok(Self { lf_step, ac_step })
     }
 }
+
+const BASE_BLOCK_MUL: u32 = 32;
+const MAX_BLOCK_MUL: u32 = 255;
 
 const ZERO_THRESHOLD: f32 = 0.62;
 
@@ -168,13 +209,60 @@ fn quantise(value: f32, step: f32, c: usize) -> i32 {
     if value < 0.0 { -best } else { best }
 }
 
+fn tuning(name: &str, default: f32) -> f32 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+/// Quantisation multiplier per block: busy blocks (large AC energy in Y) are quantised coarser, flat ones finer.
+fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32> {
+    let (bw, bh) = blocks;
+    let alpha = tuning("JXL_AQ", 0.4);
+    let mut activity = Vec::with_capacity(bw * bh);
+    let mut buf = [0f32; 64];
+    for by in 0..bh {
+        for bx in 0..bw {
+            for y in 0..8 {
+                let row = (by * 8 + y) * xyb.stride + bx * 8;
+                buf[y * 8..y * 8 + 8].copy_from_slice(&xyb.data[1][row..row + 8]);
+            }
+            fdct_2d(&mut buf, 8, 8, 8);
+            activity.push(buf[1..].iter().map(|v| v.abs()).sum::<f32>() / 63.0 + 1e-3);
+        }
+    }
+    let smooth: Vec<f32> = (0..bw * bh)
+        .map(|i| {
+            let (x, y) = (i % bw, i / bw);
+            let (mut sum, mut n) = (0.0, 0.0);
+            for yy in y.saturating_sub(1)..(y + 2).min(bh) {
+                for xx in x.saturating_sub(1)..(x + 2).min(bw) {
+                    sum += activity[yy * bw + xx];
+                    n += 1.0;
+                }
+            }
+            sum / n
+        })
+        .collect();
+    let mean_log = smooth.iter().map(|a| a.ln()).sum::<f32>() / smooth.len() as f32;
+    let level = tuning("JXL_AQ_LEVEL", 0.12);
+    smooth
+        .iter()
+        .map(|a| {
+            let log_factor = (mean_log - a.ln()) * alpha;
+            let log_factor = (log_factor / level).round() * level;
+            ((base as f32 * log_factor.exp()).round() as u32).clamp(1, MAX_BLOCK_MUL)
+        })
+        .collect()
+}
+
 /// Quantised DC and AC coefficients of every block, X, Y and B (as luma-corrected), blocks in raster order.
 struct Coefficients {
+    /// Quantisation multiplier of every block (1 to `MAX_BLOCK_MUL`).
+    mul: Vec<u32>,
     dc: [Vec<i32>; 3],
     ac: Vec<[[i32; 63]; 3]>,
 }
 
-fn transform_blocks(xyb: &Planes, blocks: (usize, usize), q: &Quantiser) -> Coefficients {
+fn transform_blocks(xyb: &Planes, blocks: (usize, usize), q: &Quantiser, mul: &[u32]) -> Coefficients {
     let (bw, bh) = blocks;
     let mut dc = [vec![0i32; bw * bh], vec![0i32; bw * bh], vec![0i32; bw * bh]];
     let mut ac = vec![[[0i32; 63]; 3]; bw * bh];
@@ -189,6 +277,7 @@ fn transform_blocks(xyb: &Planes, blocks: (usize, usize), q: &Quantiser) -> Coef
                 fdct_2d(&mut buf[c], 8, 8, 8);
             }
             let i = by * bw + bx;
+            let step = |c: usize, pos: usize| q.ac_step[c][pos] / mul[i] as f32;
             let y_dc = quantise_dc(buf[1][0], q.lf_step[1]);
             dc[1][i] = y_dc;
             dc[0][i] = quantise_dc(buf[0][0], q.lf_step[0]);
@@ -196,18 +285,22 @@ fn transform_blocks(xyb: &Planes, blocks: (usize, usize), q: &Quantiser) -> Coef
             let mut y_deq = [0f32; 64];
             for pos in 1..64 {
                 let (qy, qx) = (
-                    quantise(buf[1][pos], q.ac_step[1][pos], 1),
-                    quantise(buf[0][pos], q.ac_step[0][pos], 0),
+                    quantise(buf[1][pos], step(1, pos), 1),
+                    quantise(buf[0][pos], step(0, pos), 0),
                 );
-                y_deq[pos] = dequantise(qy, 1) * q.ac_step[1][pos];
-                let qb = quantise(buf[2][pos] - y_deq[pos], q.ac_step[2][pos], 2);
+                y_deq[pos] = dequantise(qy, 1) * step(1, pos);
+                let qb = quantise(buf[2][pos] - y_deq[pos], step(2, pos), 2);
                 ac[i][0][pos - 1] = qx;
                 ac[i][1][pos - 1] = qy;
                 ac[i][2][pos - 1] = qb;
             }
         }
     }
-    Coefficients { dc, ac }
+    Coefficients {
+        mul: mul.to_vec(),
+        dc,
+        ac,
+    }
 }
 
 fn quantise_dc(value: f32, step: f32) -> i32 {
@@ -266,11 +359,11 @@ fn group_tokens(coeffs: &Coefficients, blocks: (usize, usize), gx: usize, gy: us
     tokens
 }
 
-fn lf_global(global_scale: u32) -> BitSink {
+fn lf_global(global_scale: u32, dc_quant: u32) -> BitSink {
     let mut out = BitSink::new();
     out.flag(true);
     out.u32_dist(global_scale, [(11, 1), (11, 2049), (12, 4097), (16, 8193)]);
-    out.u32_dist(16, [(0, 16), (5, 1), (8, 1), (16, 1)]);
+    out.u32_dist(dc_quant, [(0, 16), (5, 1), (8, 1), (16, 1)]);
     out.flag(false);
     out.put(4, 0);
     out.put(4, 0);
@@ -285,7 +378,11 @@ fn lf_global(global_scale: u32) -> BitSink {
     out
 }
 
-fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize, hf_mul: u32) -> BitSink {
+fn epf_sharpness() -> i32 {
+    tuning("JXL_SHARP", 4.0) as i32
+}
+
+fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize) -> BitSink {
     let (bw, bh) = blocks;
     let (x0, y0) = ((index % per_row) * LF_GROUP_BLOCKS, (index / per_row) * LF_GROUP_BLOCKS);
     let (w, h) = (LF_GROUP_BLOCKS.min(bw - x0), LF_GROUP_BLOCKS.min(bh - y0));
@@ -319,6 +416,13 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
     let zeros = vec![0i32; (w * h * 2).max((w.div_ceil(8)) * (h.div_ceil(8)))];
     let cfl = (w * 8).div_ceil(64) * (h * 8).div_ceil(64);
     let cfl_size = ((w * 8).div_ceil(64), (h * 8).div_ceil(64));
+    let mut block_info = vec![0i32; w * h * 2];
+    for y in 0..h {
+        for x in 0..w {
+            block_info[w * h + y * w + x] = coeffs.mul[(y0 + y) * bw + x0 + x] as i32 - 1;
+        }
+    }
+    let sharpness = vec![epf_sharpness(); w * h];
     let meta = [
         modular::Channel {
             width: cfl_size.0,
@@ -333,12 +437,12 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
         modular::Channel {
             width: w * h,
             height: 2,
-            data: &zeros[..w * h * 2],
+            data: &block_info,
         },
         modular::Channel {
             width: w,
             height: h,
-            data: &zeros[..w * h],
+            data: &sharpness,
         },
     ];
     let leaf = |offset| modular::Node::Leaf {
@@ -349,12 +453,21 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
         modular::Node::Decision { property: 0, value: 1 },
         modular::Node::Decision { property: 0, value: 2 },
         leaf(0),
-        leaf(0),
+        leaf(epf_sharpness()),
         modular::Node::Decision { property: 2, value: 0 },
-        leaf(hf_mul as i32 - 1),
+        modular::Node::Leaf {
+            predictor: Predictor::Gradient,
+            offset: 0,
+        },
         leaf(0),
     ];
-    modular::write_tree_stream(&mut out, &meta, &tree, Predictor::Zero, true);
+    let leaf_of = |channel: usize, _x: usize, y: usize| match (channel, y) {
+        (0 | 1, _) => 0,
+        (3, _) => 1,
+        (_, 0) => 3,
+        _ => 2,
+    };
+    modular::write_leaf_stream(&mut out, &meta, &tree, Predictor::Zero, false, &leaf_of);
     out
 }
 
@@ -411,8 +524,14 @@ fn frame_header(sections: &[usize]) -> BitSink {
     out.flag(true);
     out.put(2, 0);
     out.flag(false);
+    out.flag(true);
     out.flag(false);
-    out.put(2, 0);
+    out.put(2, EPF_ITERATIONS);
+    if EPF_ITERATIONS > 0 {
+        for _ in 0..3 {
+            out.flag(false);
+        }
+    }
     out.put(2, 0);
     out.put(2, 0);
     out.flag(false);
@@ -442,11 +561,13 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
     }
     let blocks = (w.div_ceil(8), h.div_ceil(8));
     let scale = (QUANT_SCALE / distance(quality)).max(1.0);
-    let hf_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(1.0) as u32;
-    let global_scale = (scale / hf_mul as f32).round() as u32;
-    let quantiser = Quantiser::new(global_scale, hf_mul)?;
+    let base_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(BASE_BLOCK_MUL as f32) as u32;
+    let global_scale = (scale / base_mul as f32).round() as u32;
+    let dc_quant = (tuning("JXL_DCQ", 4.0) * base_mul as f32).round() as u32;
+    let quantiser = Quantiser::new(global_scale, dc_quant)?;
     let xyb = to_xyb(planes, w, h, bits, blocks);
-    let coeffs = transform_blocks(&xyb, blocks, &quantiser);
+    let mul = block_multipliers(&xyb, blocks, base_mul);
+    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &mul);
 
     let groups = (w.div_ceil(256), h.div_ceil(256));
     let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));
@@ -472,11 +593,20 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
         })
         .collect();
 
-    let global = lf_global(global_scale);
+    let global = lf_global(global_scale, dc_quant);
     let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
-        .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0, hf_mul))
+        .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0))
         .collect();
 
+    if std::env::var_os("JXL_DEBUG").is_some() {
+        eprintln!(
+            "global {} lf {} hf_global {} groups {}",
+            global.len_bytes(),
+            lf_sections.iter().map(BitSink::len_bytes).sum::<usize>(),
+            hf_global.len_bytes(),
+            group_sections.iter().map(BitSink::len_bytes).sum::<usize>()
+        );
+    }
     let mut out = image_header(w, h, bits, gray).finish();
     if groups.0 * groups.1 == 1 {
         let mut single = global;
