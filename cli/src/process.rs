@@ -129,7 +129,7 @@ impl ProcessArgs {
             image = image.gaussian_blur_threads(sigma, self.threads)?;
         }
         if let Some(s) = self.resize {
-            image = image.resize(s.width, s.height, self.filter.into())?;
+            image = image.resize_threads(s.width, s.height, self.filter.into(), self.threads)?;
         }
         Ok(image)
     }

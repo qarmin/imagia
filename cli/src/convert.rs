@@ -187,8 +187,8 @@ impl ConvertArgs {
     fn transform(&self, image: Image) -> Result<Image> {
         let filter = Filter::from(self.filter);
         Ok(match (self.resize, self.fit) {
-            (Some(s), _) => image.resize(s.width, s.height, filter)?,
-            (None, Some(s)) => image.resize_to_fit(s.width, s.height, filter)?,
+            (Some(s), _) => image.resize_threads(s.width, s.height, filter, self.threads)?,
+            (None, Some(s)) => image.resize_to_fit_threads(s.width, s.height, filter, self.threads)?,
             (None, None) => image,
         })
     }

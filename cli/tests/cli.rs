@@ -188,6 +188,18 @@ fn process_applies_operations_in_order() {
 }
 
 #[test]
+fn resize_runs_on_several_threads() {
+    let dir = out_dir("resize_threads");
+    let input = small_png(&dir);
+    for (name, args) in [("process", ["--resize", "9x7"]), ("convert", ["--fit", "9x9"])] {
+        let output = dir.join(format!("{name}.png"));
+        ok(&[name, path(&input), path(&output), args[0], args[1], "--threads", "4"]);
+        let info = ok(&["info", path(&output)]);
+        assert!(info.contains('9'), "{info}");
+    }
+}
+
+#[test]
 fn neuquant_option_writes_a_palette_png_and_excludes_max_error() {
     let dir = out_dir("neuquant");
     let input = small_png(&dir);
