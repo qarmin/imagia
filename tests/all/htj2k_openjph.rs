@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use imagia::{ColorType, Encode, Image, Pixels, decode};
 
-/// OpenJPH refuses codestreams with more than one quality layer (docs/EXTERNAL_DEPS.md).
+/// `OpenJPH` refuses codestreams with more than one quality layer (`docs/EXTERNAL_DEPS.md`).
 const SINGLE_LAYER_ONLY: &str = "supports 1 quality layer only";
 
 fn test_dir() -> PathBuf {
