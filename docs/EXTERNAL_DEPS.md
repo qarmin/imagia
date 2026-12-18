@@ -11,6 +11,7 @@
 - Status: pitfall, probably fixed upstream (not confirmed). `ojph_expand` of the packaged 0.26.0 decodes the HT significance propagation pass of `Encode::Htj2kLossyRefined` streams with differences of up to 36 grey levels; OpenJPH master (0.33.0 and later, built by `scripts/build_openjph.sh`) decodes them exactly as our decoder does.
 - The scalar decoder sources of 0.26.0 and master differ only in alignment-safe loads (`load_le_ui32`, strict aliasing fixes #300), the SSSE3, AVX2 and WASM decoders changed more (#276 AVX2 block coder optimizations, #281), so the packaged build most likely hits an aliasing or SIMD bug that master has fixed.
 - Workaround: `tests/all/htj2k_openjph.rs` compares with the master build only.
+- Pitfall: OpenJPH master refuses a codestream with several quality layers ("The current implementation supports 1 quality layer only"), so `Htj2kLossyRefinedLayers` streams cannot be read back by it; the test compares them with our own single-layer decode and skips the OpenJPH step.
 
 ## Pillow 12.1.1 (DDS reader, signed BC6H)
 
