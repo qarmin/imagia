@@ -64,6 +64,20 @@ pub(crate) fn anomalies(format: Format, bytes: &[u8]) -> Vec<Error> {
     }
 }
 
+/// HEIF/AVIF: the decoded picture has the size the container declares (`ispe` with `clap` and `irot` applied).
+#[cfg(any(feature = "avif", feature = "heif"))]
+pub(crate) fn declared_size(
+    options: &crate::codecs::DecodeOptions,
+    codec: &'static str,
+    declared: (u32, u32),
+    decoded: (u32, u32),
+) -> Result<()> {
+    if options.strict && declared != decoded {
+        return Err(broken(codec, "decoded size differs from the declared image size"));
+    }
+    Ok(())
+}
+
 /// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every box has a sane size inside its parent (nested ones of HEIF/AVIF `meta`, `moov` and friends and JP2 `jp2h` too) and the last top-level one ends at the end of the file; bare codestreams are not checked.
 #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
 fn boxes(format: Format, bytes: &[u8]) -> Result<()> {

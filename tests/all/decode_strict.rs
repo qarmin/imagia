@@ -413,3 +413,42 @@ fn primary_item_must_have_a_location() {
     }
     assert!(checked > 5, "{checked}");
 }
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn corpus_pictures_have_the_declared_size() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_err() {
+                continue;
+            }
+            assert!(strict_ok(&bytes), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn declared_size_must_match_the_picture() {
+    let mut caught = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (_, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"ispe") else {
+                continue;
+            };
+            let Ok(_) = Decode::new(&bytes).run() else {
+                continue;
+            };
+            let width = at + 4 + 4;
+            let mut wider = bytes;
+            wider[width + 3] = wider[width + 3].wrapping_add(8);
+            if Decode::new(&wider).run().is_ok() && !strict_ok(&wider) {
+                caught += 1;
+            }
+        }
+    }
+    assert!(caught > 5, "{caught}");
+}
