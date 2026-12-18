@@ -5,7 +5,7 @@
 use super::{
     CODEC, Curve, Profile, RenderingIntent,
     b2a::{B2a, MAX_OUTPUTS},
-    curve, parse_with, tag,
+    curve, fixed, parse_with, tag,
 };
 use crate::{ColorType, Error, Image, Result};
 
@@ -131,6 +131,17 @@ impl Target {
     }
 }
 
+fn media_white(icc: &[u8]) -> Result<[f64; 3]> {
+    let Some(d) = tag(icc, *b"wtpt")? else {
+        return Ok(D50);
+    };
+    let white = [fixed(d, 8)?, fixed(d, 12)?, fixed(d, 16)?];
+    if white.iter().any(|&v| v <= 0.0) {
+        return Err(Error::corrupt(CODEC, "media white point is not positive"));
+    }
+    Ok(white)
+}
+
 struct Source<'a> {
     profile: &'a Profile,
     tables: Vec<Vec<f32>>,
@@ -190,6 +201,12 @@ pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], inten
                 .collect()
         })
         .collect();
+    let white_scale = if intent == RenderingIntent::AbsoluteColorimetric {
+        let (from, to) = (media_white(from_icc)?, media_white(to_icc)?);
+        [0, 1, 2].map(|i| from[i] / to[i])
+    } else {
+        [1.0; 3]
+    };
     let source = Source {
         profile: &profile,
         tables,
@@ -200,7 +217,8 @@ pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], inten
     let samples = image.samples_u16();
     let mut out = Vec::with_capacity(samples.len() / in_channels * out_channels);
     for px in samples.chunks_exact(in_channels) {
-        let device = target.device_of_xyz(source.to_xyz(&px[..device_in]));
+        let xyz = source.to_xyz(&px[..device_in]);
+        let device = target.device_of_xyz([0, 1, 2].map(|i| xyz[i] * white_scale[i]));
         let out_device = out_channels - usize::from(out_color.has_alpha());
         out.extend(device.iter().take(out_device).map(|&v| (v * max + 0.5) as u16));
         if color.has_alpha() {

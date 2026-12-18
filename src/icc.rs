@@ -183,13 +183,15 @@ pub enum RenderingIntent {
     Perceptual,
     RelativeColorimetric,
     Saturation,
+    /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent).
+    AbsoluteColorimetric,
 }
 
 impl RenderingIntent {
     fn table(self, icc: &[u8], direction: [u8; 3]) -> Result<Option<&[u8]>> {
         let preferred = match self {
             Self::Perceptual => b'0',
-            Self::RelativeColorimetric => b'1',
+            Self::RelativeColorimetric | Self::AbsoluteColorimetric => b'1',
             Self::Saturation => b'2',
         };
         for digit in [preferred, b'0', b'1'] {

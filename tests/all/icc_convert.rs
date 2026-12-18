@@ -160,3 +160,34 @@ fn the_rendering_intent_picks_the_table() {
         gray(RenderingIntent::Perceptual)
     );
 }
+
+#[test]
+fn absolute_colorimetric_scales_by_the_media_white_points() {
+    let warm = |white: [f64; 3]| {
+        profile(
+            *b"RGB ",
+            &[
+                (b"wtpt", crate::icc::xyz(white)),
+                (b"rXYZ", crate::icc::xyz(SRGB.0)),
+                (b"gXYZ", crate::icc::xyz(SRGB.1)),
+                (b"bXYZ", crate::icc::xyz(SRGB.2)),
+                (b"rTRC", srgb_curve()),
+                (b"gTRC", srgb_curve()),
+                (b"bTRC", srgb_curve()),
+            ],
+        )
+    };
+    let source = warm([0.9642 * 0.9, 1.0 * 0.9, 0.8249 * 0.9]);
+    let target = warm([0.9642, 1.0, 0.8249]);
+    let image = Image::from_u8(1, 1, ColorType::Rgb, vec![200, 200, 200]).unwrap();
+    let out = |intent| {
+        convert_profile_with(&image, &source, &target, intent)
+            .unwrap()
+            .as_u8()
+            .unwrap()
+            .to_vec()
+    };
+    assert_eq!(out(RenderingIntent::RelativeColorimetric), [200, 200, 200]);
+    let absolute = out(RenderingIntent::AbsoluteColorimetric);
+    assert!(absolute.iter().all(|&v| v < 200), "{absolute:?}");
+}
