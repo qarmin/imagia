@@ -69,12 +69,36 @@ fn damaged_sequences_never_panic() {
 }
 
 #[test]
-fn the_metadata_of_a_sequence_is_listed_but_not_stripped() {
-    use imagia::{ErrorKind, MetadataKinds, inspect, strip_metadata};
+fn the_metadata_of_a_sequence_is_listed() {
     for name in ["anim.avif", "anim-alpha.avif"] {
         let bytes = std::fs::read(dir().join(name)).unwrap();
-        inspect(&bytes).unwrap();
-        let error = strip_metadata(&bytes, MetadataKinds::all()).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Unsupported, "{name}");
+        imagia::inspect(&bytes).unwrap();
+        let stripped = imagia::strip_metadata(&bytes, imagia::MetadataKinds::all()).unwrap();
+        assert!(matches!(stripped, std::borrow::Cow::Borrowed(_)), "{name}");
+    }
+}
+
+#[test]
+fn stripping_a_profile_from_a_sequence_moves_the_sample_offsets() {
+    use imagia::{MetadataKinds, strip_metadata};
+    const NCLX_COLR: [u8; 8] = *b"colrnclx";
+    let mut bytes = std::fs::read(dir().join("anim.avif")).unwrap();
+    let at = bytes.windows(8).position(|w| w == NCLX_COLR).unwrap() - 4;
+    let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    bytes[at + 8..at + 12].copy_from_slice(b"prof");
+    assert!(imagia::inspect(&bytes).unwrap().kinds().contains(MetadataKinds::ICC));
+
+    let stripped = strip_metadata(&bytes, MetadataKinds::ICC).unwrap();
+    let removed = bytes.len() - stripped.len();
+    assert!(
+        (size..=size + 1).contains(&removed),
+        "the box and one ipma association: {removed}"
+    );
+    assert!(!imagia::inspect(&stripped).unwrap().kinds().contains(MetadataKinds::ICC));
+    let before = Decode::new(&bytes).frames().unwrap();
+    let after = Decode::new(&stripped).frames().unwrap();
+    assert_eq!(before.len(), after.len());
+    for (a, b) in before.iter().zip(&after) {
+        assert_eq!(a.image.samples_u16(), b.image.samples_u16());
     }
 }

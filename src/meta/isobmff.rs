@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod chunks;
 mod props;
 
 use super::{Kind, MetadataKinds, Segment};
@@ -439,9 +440,6 @@ fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
 /// The file without the EXIF and XMP items and the ICC profile of `kinds`; `None` when there was nothing to remove.
 pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let mut p = parse(bytes)?;
-    if find(&p.top, *b"moov").is_some() {
-        return Err(Error::unsupported(CODEC, "removing metadata from image sequences"));
-    }
     let new_iprp = if kinds.contains(MetadataKinds::ICC) {
         props::iprp_without_icc(bytes, &p)?
     } else {
@@ -576,6 +574,10 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
             } else {
                 out.extend_from_slice(&wrap(*b"mdat", &body));
             }
+        } else if b.kind == *b"moov" {
+            let mut moov = bytes[b.start..b.end].to_vec();
+            chunks::shift_chunk_offsets(bytes, b, &mut moov, b.start, &shift)?;
+            out.extend_from_slice(&moov);
         } else {
             out.extend_from_slice(&bytes[b.start..b.end]);
         }
