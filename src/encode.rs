@@ -196,7 +196,7 @@ pub enum Encode {
     },
     /// PNG with level 1 compression for photo-like data (when a sample shows it is about as small) and level 4 otherwise.
     Png,
-    /// PNG with the deflate level (0 to 10; 1 is fdeflate, several times faster than the others and about as small on photos) and a row filter strategy; palette reduction as in `Png`.
+    /// PNG with the deflate level (0 to 11; 11 is an own deflate with an iterated shortest-path choice of the matches (about 5 percent smaller than 10 on drawings, several times slower, as small as Zopfli); 1 is fdeflate, several times faster than the others and about as small on photos) and a row filter strategy; palette reduction as in `Png`.
     PngWith {
         level: u8,
         filter: PngFilter,

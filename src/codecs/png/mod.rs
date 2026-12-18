@@ -3,6 +3,8 @@
 //! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
 
 mod deflate;
+mod huffman;
+mod optimal;
 pub(crate) use deflate::Deflate;
 mod filter;
 pub(super) mod placed;

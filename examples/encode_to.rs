@@ -123,6 +123,30 @@ fn main() {
             level: 1,
             filter: imagia::PngFilter::Adaptive,
         },
+        "png10none" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::None,
+        },
+        "png10sub" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Sub,
+        },
+        "png10up" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Up,
+        },
+        "png10average" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Average,
+        },
+        "png10paeth" => Encode::PngWith {
+            level: 10,
+            filter: imagia::PngFilter::Paeth,
+        },
+        "png11" => Encode::PngWith {
+            level: 11,
+            filter: imagia::PngFilter::Adaptive,
+        },
         "png10" => Encode::PngWith {
             level: 10,
             filter: imagia::PngFilter::Adaptive,
