@@ -1,5 +1,9 @@
 //! `Decode::strict`: container checks run before the decoder, for the formats where the decoders tolerate damage that a tool looking for broken files wants reported.
 
+#[cfg(feature = "jpeg")]
+mod jpeg;
+#[cfg(feature = "png")]
+mod png;
 #[cfg(feature = "tiff")]
 mod tiff;
 
@@ -15,9 +19,9 @@ fn broken(codec: &'static str, message: &str) -> Error {
 pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
     match format {
         #[cfg(feature = "png")]
-        Format::Png => png(bytes),
+        Format::Png => png::check(bytes),
         #[cfg(feature = "jpeg")]
-        Format::Jpeg => jpeg(bytes),
+        Format::Jpeg => jpeg::check(bytes),
         #[cfg(feature = "gif")]
         Format::Gif => gif(bytes),
         #[cfg(feature = "webp")]
@@ -47,9 +51,9 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
 pub(crate) fn anomalies(format: Format, bytes: &[u8]) -> Vec<Error> {
     match format {
         #[cfg(feature = "png")]
-        Format::Png => png_anomalies(bytes),
+        Format::Png => png::anomalies(bytes),
         #[cfg(feature = "jpeg")]
-        Format::Jpeg => jpeg_anomalies(bytes),
+        Format::Jpeg => jpeg::anomalies(bytes),
         #[cfg(feature = "tiff")]
         Format::Tiff => tiff::anomalies(bytes),
         _ => check(format, bytes).err().into_iter().collect(),
@@ -199,194 +203,6 @@ fn walk(format: Format, bytes: &[u8], top: bool, depth: usize) -> Result<()> {
         at = end;
     }
     Ok(())
-}
-
-/// Every chunk (ancillary ones too) has a valid CRC, the file ends with IEND and nothing follows it.
-#[cfg(feature = "png")]
-fn png(bytes: &[u8]) -> Result<()> {
-    png_anomalies(bytes).into_iter().next().map_or(Ok(()), Err)
-}
-
-/// Every bad CRC (with its chunk offset), then a cut chunk, a missing IEND or data after it; stops at a chunk that does not fit in the file.
-#[cfg(feature = "png")]
-fn png_anomalies(bytes: &[u8]) -> Vec<Error> {
-    let bad = |m: &str| broken("png", m);
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return vec![bad("bad signature")];
-    }
-    let mut found = Vec::new();
-    let mut at = 8;
-    loop {
-        let Some(head) = bytes.get(at..at + 8) else {
-            found.push(bad("missing IEND chunk"));
-            return found;
-        };
-        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
-        let kind = &head[4..8];
-        let (Some(body), Some(crc)) = (bytes.get(at + 8..at + 8 + len), bytes.get(at + 8 + len..at + 12 + len)) else {
-            found.push(bad("truncated chunk"));
-            return found;
-        };
-        if u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != super::png::crc32(&[kind, body]) {
-            found.push(bad(&format!(
-                "bad CRC in {} at offset {at}",
-                String::from_utf8_lossy(kind)
-            )));
-        }
-        at += 12 + len;
-        if kind == b"IEND" {
-            if at != bytes.len() {
-                found.push(bad("data after IEND"));
-            }
-            return found;
-        }
-    }
-}
-
-/// Walks the markers: the entropy-coded data of every scan ends at a marker and the last marker is EOI; bytes after EOI are reported.
-#[cfg(feature = "jpeg")]
-fn jpeg(bytes: &[u8]) -> Result<()> {
-    jpeg_anomalies(bytes).into_iter().next().map_or(Ok(()), Err)
-}
-
-/// A bad restart count of a scan does not stop the walk, so every scan is listed; a structural error or data after EOI ends the list.
-#[cfg(feature = "jpeg")]
-fn jpeg_anomalies(bytes: &[u8]) -> Vec<Error> {
-    let mut found = Vec::new();
-    let bad = |m: &str| broken("jpeg", m);
-    if !bytes.starts_with(&[0xFF, 0xD8]) {
-        return vec![bad("no SOI marker")];
-    }
-    let mut at = 2;
-    let mut frame: Option<Frame> = None;
-    let mut interval = 0usize;
-    loop {
-        while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
-            at += 1;
-        }
-        if bytes.get(at) != Some(&0xFF) || at + 1 >= bytes.len() {
-            let message = if at >= bytes.len() || at + 1 >= bytes.len() {
-                "missing EOI marker"
-            } else {
-                "garbage between markers"
-            };
-            found.push(bad(message));
-            return found;
-        }
-        let marker = bytes[at + 1];
-        at += 2;
-        match marker {
-            0xD9 => {
-                if !bytes[at..].iter().all(|&b| b == 0) {
-                    found.push(bad("data after EOI"));
-                }
-                return found;
-            }
-            0x01 | 0xD0..=0xD8 => {}
-            _ => {
-                let Some(len) = bytes.get(at..at + 2) else {
-                    found.push(bad("truncated segment"));
-                    return found;
-                };
-                let len = usize::from(u16::from_be_bytes([len[0], len[1]]));
-                if len < 2 || at + len > bytes.len() {
-                    found.push(bad("truncated segment"));
-                    return found;
-                }
-                let segment = &bytes[at + 2..at + len];
-                match marker {
-                    0xC0 | 0xC1 | 0xC2 | 0xC9 | 0xCA => frame = Frame::parse(segment),
-                    0xDD if segment.len() >= 2 => interval = usize::from(u16::from_be_bytes([segment[0], segment[1]])),
-                    _ => {}
-                }
-                at += len;
-                if marker == 0xDA {
-                    let Some((end, restarts)) = scan_end(bytes, at) else {
-                        found.push(bad("restart markers out of sequence"));
-                        return found;
-                    };
-                    let expected = frame.as_ref().and_then(|f| f.restarts(segment, interval));
-                    if expected.is_some_and(|e| e != restarts) {
-                        found.push(bad("restart marker count does not match the restart interval"));
-                    }
-                    at = end;
-                }
-            }
-        }
-    }
-}
-
-#[cfg(feature = "jpeg")]
-struct Frame {
-    width: usize,
-    height: usize,
-    components: Vec<(u8, usize, usize)>,
-}
-
-#[cfg(feature = "jpeg")]
-impl Frame {
-    fn parse(segment: &[u8]) -> Option<Self> {
-        let count = usize::from(*segment.get(5)?);
-        let height = usize::from(u16::from_be_bytes([segment[1], segment[2]]));
-        let width = usize::from(u16::from_be_bytes([segment[3], segment[4]]));
-        let mut components = Vec::new();
-        for c in segment.get(6..6 + 3 * count)?.as_chunks::<3>().0 {
-            let (h, v) = (usize::from(c[1] >> 4), usize::from(c[1] & 15));
-            if h == 0 || v == 0 {
-                return None;
-            }
-            components.push((c[0], h, v));
-        }
-        (width > 0 && height > 0 && !components.is_empty()).then_some(Self {
-            width,
-            height,
-            components,
-        })
-    }
-
-    /// Restart markers a complete scan holds; `None` when the layout is unclear.
-    fn restarts(&self, scan: &[u8], interval: usize) -> Option<usize> {
-        if interval == 0 {
-            return Some(0);
-        }
-        let count = usize::from(*scan.first()?);
-        let h_max = self.components.iter().map(|c| c.1).max()?;
-        let v_max = self.components.iter().map(|c| c.2).max()?;
-        let units = if count == 1 {
-            let id = *scan.get(1)?;
-            let &(_, h, v) = self.components.iter().find(|c| c.0 == id)?;
-            (self.width * h).div_ceil(h_max).div_ceil(8) * (self.height * v).div_ceil(v_max).div_ceil(8)
-        } else {
-            self.width.div_ceil(8 * h_max) * self.height.div_ceil(8 * v_max)
-        };
-        Some(units.div_ceil(interval) - 1)
-    }
-}
-
-/// End of the entropy-coded data at `at` and its restart marker count; `None` when the markers do not count 0 to 7 in order.
-#[cfg(feature = "jpeg")]
-fn scan_end(bytes: &[u8], mut at: usize) -> Option<(usize, usize)> {
-    let mut expected = 0u8;
-    let mut restarts = 0usize;
-    while let Some(&b) = bytes.get(at) {
-        if b == 0xFF {
-            match bytes.get(at + 1) {
-                Some(0x00) => at += 2,
-                Some(&m @ 0xD0..=0xD7) => {
-                    if m - 0xD0 != expected {
-                        return None;
-                    }
-                    expected = (expected + 1) % 8;
-                    restarts += 1;
-                    at += 2;
-                }
-                _ => return Some((at, restarts)),
-            }
-        } else {
-            at += 1;
-        }
-    }
-    Some((at, restarts))
 }
 
 /// Every block is complete, the stream ends with the trailer byte and nothing follows it.

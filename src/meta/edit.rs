@@ -2,10 +2,9 @@
 
 use std::{borrow::Cow, path::Path};
 
-use super::{
-    CODEC, Edit, Exif, Ifd, Iptc, Kind, Segment, Tag, Value, Xmp, apply_edits, container_format, inspect, iptc,
-    write_atomic,
-};
+use super::{CODEC, Edit, Exif, Iptc, Kind, Segment, Xmp, apply_edits, container_format, inspect, iptc, write_atomic};
+#[cfg(feature = "metadata")]
+use super::{Ifd, Tag, Value};
 use crate::{Error, Format, Result};
 
 /// The EXIF block of the file, `None` when it has none.
