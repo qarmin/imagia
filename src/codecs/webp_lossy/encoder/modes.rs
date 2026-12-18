@@ -9,12 +9,6 @@ use std::io::Write;
 use std::sync::OnceLock;
 
 const LAMBDA_SCALE: f64 = 0.1;
-const QUANT_LAMBDA: f64 = 0.05;
-const NONZERO_BITS: f64 = 3.0;
-const LEVEL_BITS: f64 = 2.0;
-const ZERO_BITS: f64 = 0.8;
-const EMPTY_BLOCK_BITS: f64 = 0.4;
-const END_OF_BLOCK_BITS: f64 = 1.0;
 const LUMA_MODES: [LumaMode; 4] = [LumaMode::DC, LumaMode::V, LumaMode::H, LumaMode::TM];
 const CHROMA_MODES: [ChromaMode; 4] = [ChromaMode::DC, ChromaMode::V, ChromaMode::H, ChromaMode::TM];
 const SUBBLOCK_MODES: [IntraMode; 10] = [
@@ -29,89 +23,6 @@ const SUBBLOCK_MODES: [IntraMode; 10] = [
     IntraMode::HD,
     IntraMode::HU,
 ];
-
-/// Levels of a block (natural order, like `block`) chosen by a search over the last non-zero level and the choice
-/// between the rounded level and the one below it, priced with the constant bit estimates of `rate`; scan positions
-/// below `first` stay zero.
-pub(super) fn quantise_block(block: &[i32; 16], dc_step: i32, ac_step: i32, first: usize) -> [i32; 16] {
-    let scan = |p: usize| usize::from(ZIGZAG[p]);
-    let step = |p: usize| f64::from(if scan(p) == 0 { dc_step } else { ac_step });
-    let value = |p: usize| f64::from(block[scan(p)].unsigned_abs()) / step(p);
-    let mut zero_cost = [0.0_f64; 17];
-    for p in first..16 {
-        zero_cost[p + 1] = zero_cost[p] + value(p).powi(2);
-    }
-    // States are scan positions plus one; `first` stands for no non-zero level yet.
-    let mut best = [f64::INFINITY; 17];
-    let mut from = [0_usize; 17];
-    let mut chosen = [0_i32; 17];
-    best[first] = 0.0;
-    for p in first..16 {
-        let x = value(p);
-        let rounded = (x + 0.5).floor() as i32;
-        for level in [rounded, rounded - 1] {
-            if level < 1 {
-                continue;
-            }
-            let bits = NONZERO_BITS + LEVEL_BITS * f64::from(level.unsigned_abs().ilog2());
-            let distortion = (x - f64::from(level)).powi(2);
-            for j in first..=p {
-                if !best[j].is_finite() {
-                    continue;
-                }
-                let cost = best[j]
-                    + (zero_cost[p] - zero_cost[j])
-                    + distortion
-                    + QUANT_LAMBDA * (bits + ZERO_BITS * (p - j) as f64);
-                if cost < best[p + 1] {
-                    best[p + 1] = cost;
-                    from[p + 1] = j;
-                    chosen[p + 1] = level;
-                }
-            }
-        }
-    }
-    let mut last = first;
-    let mut total = f64::INFINITY;
-    for j in first..=16 {
-        if !best[j].is_finite() {
-            continue;
-        }
-        let tail = zero_cost[16] - zero_cost[j];
-        let end = if j == 16 { 0.0 } else { QUANT_LAMBDA * END_OF_BLOCK_BITS };
-        if best[j] + tail + end < total {
-            total = best[j] + tail + end;
-            last = j;
-        }
-    }
-    let mut out = [0_i32; 16];
-    let mut at = last;
-    while at > first {
-        let p = at - 1;
-        out[scan(p)] = chosen[at] * block[scan(p)].signum();
-        at = from[at];
-    }
-    out
-}
-
-fn rate(levels: &[i32]) -> f64 {
-    levels
-        .chunks_exact(16)
-        .map(|block| {
-            let Some(last) = ZIGZAG.iter().rposition(|&at| block[usize::from(at)] != 0) else {
-                return EMPTY_BLOCK_BITS;
-            };
-            ZIGZAG[..=last]
-                .iter()
-                .map(|&at| match block[usize::from(at)].unsigned_abs() {
-                    0 => ZERO_BITS,
-                    level => NONZERO_BITS + LEVEL_BITS * f64::from(level.ilog2()),
-                })
-                .sum::<f64>()
-                + END_OF_BLOCK_BITS
-        })
-        .sum()
-}
 
 fn tree_bits(tree: &[i8], probs: &[u8], value: i8) -> f64 {
     tree_decisions(tree, value, 0)
@@ -183,7 +94,12 @@ impl<W: Write> Vp8Encoder<W> {
         let mut predicted = self.get_predicted_luma_block_16x16(mode, mbx, mby);
         let blocks = self.get_luma_blocks_from_predicted_16x16(&predicted, mbx, mby);
         let mut coeffs = self.get_luma_block_coeffs_16x16(blocks, &self.segments[0]);
-        let bits = rate(&coeffs.y2_coeffs) + rate(&coeffs.y_coeffs);
+        let bits = self.rate_model.block_bits(Plane::Y2, &coeffs.y2_coeffs, 0)
+            + coeffs
+                .y_coeffs
+                .chunks_exact(16)
+                .map(|block| self.rate_model.block_bits(Plane::YCoeff1, block, 1))
+                .sum::<f64>();
         let residue = self.get_dequantized_blocks_from_coeffs_luma_16x16(&mut coeffs);
         let width = usize::from(self.macroblock_width) * 16;
         let mut distortion = 0.0;
@@ -210,7 +126,11 @@ impl<W: Write> Vp8Encoder<W> {
             let blocks = self.get_chroma_blocks_from_predicted(&predicted, source, mbx, mby);
             let coeffs = self.get_chroma_block_coeffs(blocks);
             let residue = self.get_dequantized_blocks_from_coeffs_chroma(&coeffs);
-            total += lambda * rate(&coeffs);
+            total += lambda
+                * coeffs
+                    .chunks_exact(16)
+                    .map(|block| self.rate_model.block_bits(Plane::Chroma, block, 0))
+                    .sum::<f64>();
             for (i, block) in residue.chunks_exact(16).enumerate() {
                 let (x0, y0) = (1 + (i % 2) * 4, 1 + (i / 2) * 4);
                 add_residue(&mut predicted, block.try_into().expect("16 values"), y0, x0, CHROMA_STRIDE);
@@ -263,11 +183,11 @@ impl<W: Write> Vp8Encoder<W> {
                     }
                 }
                 transform::dct4x4(&mut block);
-                let levels = quantise_block(&block, i32::from(segment.ydc), i32::from(segment.yac), 0);
+                let levels = self.rate_model.quantise(Plane::YCoeff0, &block, i32::from(segment.ydc), i32::from(segment.yac), 0);
                 let (sx, sy) = (index % 4, index / 4);
                 let top = if sy == 0 { self.top_b_pred[mbx * 4 + sx] } else { modes[index - 4] };
                 let left = if sx == 0 { self.left_b_pred[sy] } else { modes[index - 1] };
-                let bits = rate(&levels)
+                let bits = self.rate_model.block_bits(Plane::YCoeff0, &levels, 0)
                     + subblock_mode_bits()[top as usize][left as usize][mode as usize];
                 for (i, (c, &l)) in block.iter_mut().zip(&levels).enumerate() {
                     *c = l * i32::from(if i > 0 { segment.yac } else { segment.ydc });

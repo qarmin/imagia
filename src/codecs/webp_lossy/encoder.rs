@@ -8,6 +8,7 @@ use super::yuv::{convert_image_y, convert_image_yuv};
 use super::{Frame, transform};
 
 mod modes;
+mod rate;
 
 const FILTER_BASE: u32 = 8;
 const FILTER_PER_QUANT_PERCENT: u32 = 30;
@@ -87,6 +88,7 @@ struct Vp8Encoder<W> {
     quantization_indices: QuantizationIndices,
 
     token_probs: TokenProbTables,
+    rate_model: rate::RateModel,
     /// Set during the counting pass, which writes nothing.
     token_stats: Option<TokenStats>,
     /// Whether the macroblock being coded has any non zero level.
@@ -132,6 +134,7 @@ impl<W: Write> Vp8Encoder<W> {
 
             token_probs: Default::default(),
             token_stats: None,
+            rate_model: rate::RateModel::new(&COEFF_PROBS),
             mb_has_coeffs: false,
             skipped: Vec::new(),
 
@@ -458,7 +461,7 @@ impl<W: Write> Vp8Encoder<W> {
 
         // convert to zigzag and quantize
         // this is the only lossy part of the encoding
-        let levels = modes::quantise_block(block, i32::from(dc_quant), i32::from(ac_quant), first_coeff);
+        let levels = self.rate_model.quantise(plane, block, i32::from(dc_quant), i32::from(ac_quant), first_coeff);
         let mut zigzag_block = [0i32; 16];
         for i in first_coeff..16 {
             zigzag_block[i] = levels[usize::from(ZIGZAG[i])];
@@ -659,6 +662,7 @@ impl<W: Write> Vp8Encoder<W> {
         self.token_stats = Some(TokenStats::new());
         self.encode_macroblocks();
         self.token_probs = self.token_stats.take().map_or(COEFF_PROBS, |stats| stats.fitted());
+        self.rate_model = rate::RateModel::new(&self.token_probs);
         self.reset_pass();
         let total = self.skipped.len();
         let skipped = self.skipped.iter().filter(|&&s| s).count();
@@ -830,12 +834,13 @@ impl<W: Write> Vp8Encoder<W> {
         let mut coeffs0 = get_coeffs0_from_block(&luma_blocks);
         // wht transform the y2 block and quantize it
         transform::wht4x4(&mut coeffs0);
-        coeffs0 = modes::quantise_block(&coeffs0, i32::from(segment.y2dc), i32::from(segment.y2ac), 0);
+        coeffs0 = self.rate_model.quantise(Plane::Y2, &coeffs0, i32::from(segment.y2dc), i32::from(segment.y2ac), 0);
 
         // quantize the y blocks
         for y_block in luma_blocks.chunks_exact_mut(16) {
             let block: [i32; 16] = (*y_block).try_into().expect("blocks of 16");
-            y_block.copy_from_slice(&modes::quantise_block(
+            y_block.copy_from_slice(&self.rate_model.quantise(
+                Plane::YCoeff1,
                 &block,
                 i32::from(segment.ydc),
                 i32::from(segment.yac),
@@ -981,7 +986,7 @@ impl<W: Write> Vp8Encoder<W> {
                 luma_blocks[block_index..][..16].copy_from_slice(&current_subblock);
 
                 // quantize and de-quantize the subblock
-                let levels = modes::quantise_block(&current_subblock, i32::from(segment.ydc), i32::from(segment.yac), 0);
+                let levels = self.rate_model.quantise(Plane::YCoeff0, &current_subblock, i32::from(segment.ydc), i32::from(segment.yac), 0);
                 for (index, (y_value, level)) in current_subblock.iter_mut().zip(levels).enumerate() {
                     *y_value = level * i32::from(if index > 0 { segment.yac } else { segment.ydc });
                 }
@@ -1075,7 +1080,8 @@ impl<W: Write> Vp8Encoder<W> {
 
         for (block, coeff_block) in chroma_blocks.chunks_exact(16).zip(chroma_coeffs.chunks_exact_mut(16)) {
             let block: [i32; 16] = block.try_into().expect("blocks of 16");
-            coeff_block.copy_from_slice(&modes::quantise_block(
+            coeff_block.copy_from_slice(&self.rate_model.quantise(
+                Plane::Chroma,
                 &block,
                 i32::from(segment.uvdc),
                 i32::from(segment.uvac),
