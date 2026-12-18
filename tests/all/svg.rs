@@ -139,6 +139,26 @@ fn css_general_sibling_combinator() {
 }
 
 #[test]
+fn css_is_where_and_not_lists() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect { fill: red }
+                :is(.a, .b) { fill: green }
+                :where(.b) { fill: #ff0 }
+                rect:not(.a, .b, .c) { fill: #00f }
+                .c:is(.c, [x="30"]) { fill: #0ff }
+            </style>
+            <rect class="a" width="10" height="10"/><rect class="b" x="10" width="10" height="10"/>
+            <rect x="20" width="10" height="10"/><rect class="c" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, GREEN);
+    assert_pixel(&image, 15, 5, GREEN);
+    assert_pixel(&image, 25, 5, [0, 0, 255, 255]);
+    assert_pixel(&image, 35, 5, [0, 255, 255, 255]);
+}
+
+#[test]
 fn viewbox_scales_and_centres() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 10 10">

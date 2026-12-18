@@ -125,7 +125,15 @@ enum SimpleSelectorType<'a> {
 enum SubSelector<'a> {
     Attribute(&'a str, AttributeOperator<'a>),
     PseudoClass(PseudoClass<'a>),
-    Not(Box<SimpleSelector<'a>>),
+    Match(MatchList, Vec<SimpleSelector<'a>>),
+}
+
+/// The selector list functions: `:not()` needs none of the compound selectors to match, `:is()` and `:where()` any of them; `:where()` adds no specificity.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MatchList {
+    Not,
+    Is,
+    Where,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -143,7 +151,18 @@ impl SimpleSelector<'_> {
         for sub in &self.subselectors {
             match sub {
                 SubSelector::Attribute("id", _) => spec[0] = spec[0].saturating_add(1),
-                SubSelector::Not(inner) => inner.add_specificity(spec),
+                SubSelector::Match(MatchList::Where, _) => {}
+                SubSelector::Match(_, list) => {
+                    let mut highest = [0u8; 3];
+                    for inner in list {
+                        let mut own = [0u8; 3];
+                        inner.add_specificity(&mut own);
+                        highest = highest.max(own);
+                    }
+                    for (total, add) in spec.iter_mut().zip(highest) {
+                        *total = total.saturating_add(add);
+                    }
+                }
                 _ => spec[1] = spec[1].saturating_add(1),
             }
         }
@@ -264,8 +283,9 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
                     return false;
                 }
             }
-            SubSelector::Not(inner) => {
-                if match_selector(inner, element) {
+            SubSelector::Match(kind, list) => {
+                let any = list.iter().any(|inner| match_selector(inner, element));
+                if any == (*kind == MatchList::Not) {
                     return false;
                 }
             }
@@ -370,11 +390,11 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
                     PseudoClass::NthChild(nth)
                 }));
             }
-            SelectorToken::NotPseudoClass(argument) => {
-                let Some(inner) = parse_compound(argument) else {
+            SelectorToken::ListPseudoClass(kind, argument) => {
+                let Some(list) = parse_compound_list(argument) else {
                     return (None, tokenizer.stream.pos());
                 };
-                add_sub(SubSelector::Not(Box::new(inner)));
+                add_sub(SubSelector::Match(kind, list));
             }
             SelectorToken::DescendantCombinator => {
                 combinator = Combinator::Descendant;
@@ -404,6 +424,26 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
     } else {
         (Some(Selector { components }), tokenizer.stream.pos())
     }
+}
+
+/// Compound selectors separated by top-level commas.
+fn parse_compound_list(text: &str) -> Option<Vec<SimpleSelector<'_>>> {
+    let mut depth = 0u32;
+    let mut start = 0;
+    let mut list = Vec::new();
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                list.push(parse_compound(&text[start..i])?);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    list.push(parse_compound(&text[start..])?);
+    Some(list)
 }
 
 fn parse_compound(text: &str) -> Option<SimpleSelector<'_>> {
@@ -447,7 +487,7 @@ impl fmt::Display for Selector<'_> {
                         }
                     },
                     SubSelector::PseudoClass(class) => write!(f, ":{class}")?,
-                    SubSelector::Not(_) => write!(f, ":not(..)")?,
+                    SubSelector::Match(..) => write!(f, ":is(..)")?,
                 }
             }
         }
@@ -467,7 +507,7 @@ pub enum SelectorToken<'a> {
 
     NthPseudoClass(bool, &'a str),
 
-    NotPseudoClass(&'a str),
+    ListPseudoClass(MatchList, &'a str),
     DescendantCombinator,
     ChildCombinator,
     AdjacentCombinator,
@@ -587,7 +627,12 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                     }
 
                     Some(Ok(SelectorToken::LangPseudoClass(lang)))
-                } else if ident == "not" {
+                } else if let Some(kind) = match ident {
+                    "not" => Some(MatchList::Not),
+                    "is" | "matches" | "-webkit-any" | "-moz-any" => Some(MatchList::Is),
+                    "where" => Some(MatchList::Where),
+                    _ => None,
+                } {
                     try2!(self.stream.consume_byte(b'('));
                     let mut depth = 0u32;
                     let argument = self.stream.consume_bytes(|c| {
@@ -600,7 +645,7 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                         true
                     });
                     try2!(self.stream.consume_byte(b')'));
-                    Some(Ok(SelectorToken::NotPseudoClass(argument)))
+                    Some(Ok(SelectorToken::ListPseudoClass(kind, argument)))
                 } else if ident == "nth-child" || ident == "nth-last-child" {
                     try2!(self.stream.consume_byte(b'('));
                     let argument = self.stream.consume_bytes(|c| c != b')');
