@@ -5,6 +5,8 @@ use super::vp8l_enc::{
     tokenize,
 };
 
+/// Fixed, so that the output does not depend on the number of threads; copies do not cross bands.
+const BAND_ROWS: usize = 256;
 const PASSES: usize = 2;
 const CHAIN: usize = 8;
 /// A copy this long is taken as it is: the search for better ones costs more than it can save.
@@ -96,12 +98,33 @@ fn lengths_to_try(longest: usize, out: &mut Vec<usize>) {
 }
 
 /// `(length, distance)` at every start of a copy, like `lz77`, chosen by price instead of greedily.
-pub(super) fn optimal_matches(pixels: &[u32], width: usize, greedy: &[(u32, u32)]) -> Vec<(u32, u32)> {
-    let mut matches = greedy.to_vec();
-    for _ in 0..PASSES {
-        matches = parse(pixels, width, &matches);
-    }
-    matches
+pub(super) fn optimal_matches(pixels: &[u32], width: usize, greedy: &[(u32, u32)], threads: usize) -> Vec<(u32, u32)> {
+    let rows = pixels.len() / width.max(1);
+    let band_len = BAND_ROWS.min(rows.max(1)) * width;
+    let ranges: Vec<(usize, usize)> = (0..pixels.len())
+        .step_by(band_len.max(1))
+        .map(|start| (start, (start + band_len).min(pixels.len())))
+        .collect();
+    crate::threading::map_parallel(&ranges, threads, |&(start, end)| {
+        let band = &pixels[start..end];
+        // copies of the first pass that reach out of the band are dropped by clamping to the band
+        let mut matches: Vec<(u32, u32)> = greedy[start..end]
+            .iter()
+            .enumerate()
+            .map(|(i, &(length, distance))| {
+                if length > 0 && (distance as usize > start + i || i + length as usize > end - start) {
+                    (0, 0)
+                } else {
+                    (length, distance)
+                }
+            })
+            .collect();
+        for _ in 0..PASSES {
+            matches = parse(band, width, &matches);
+        }
+        matches
+    })
+    .concat()
 }
 
 fn parse(pixels: &[u32], width: usize, greedy: &[(u32, u32)]) -> Vec<(u32, u32)> {

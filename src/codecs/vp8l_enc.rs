@@ -1257,7 +1257,7 @@ fn encode_transformed(
     } else {
         (&residuals, None)
     };
-    let matches = super::vp8l_parse::optimal_matches(pixels, width, &lz77(pixels, width, MAX_CHAIN));
+    let matches = super::vp8l_parse::optimal_matches(pixels, width, &lz77(pixels, width, MAX_CHAIN), threads);
     let build = |cache_bits: u32, groups: usize| {
         let mut w = BitWriter::default();
         write_header(&mut w, width, height, has_alpha, header);
