@@ -15,6 +15,7 @@ thread_local! {
         feature = "dds",
         feature = "psd",
         feature = "tga",
+        feature = "bmp",
         feature = "dpx",
         feature = "hdr",
         feature = "jpeg",
@@ -25,9 +26,30 @@ thread_local! {
     allow(dead_code, reason = "no reporting codec enabled")
 )]
 pub(crate) fn record_rows(valid_rows: usize, total_rows: usize) {
+    record_extent(Extent {
+        valid_rows,
+        total_rows,
+        bottom_up: false,
+    });
+}
+
+/// Like [`record_rows`] for files that store the bottom row first: the rows read are the last ones of the picture.
+#[cfg_attr(
+    not(any(feature = "bmp", feature = "tga")),
+    allow(dead_code, reason = "no bottom-up codec enabled")
+)]
+pub(crate) fn record_rows_from_bottom(valid_rows: usize, total_rows: usize) {
+    record_extent(Extent {
+        valid_rows,
+        total_rows,
+        bottom_up: true,
+    });
+}
+
+fn record_extent(extent: Extent) {
     EXTENT.with(|cell| {
         if cell.get().is_some() {
-            cell.set(Some(Some(Extent { valid_rows, total_rows })));
+            cell.set(Some(Some(extent)));
         }
     });
 }
@@ -35,9 +57,11 @@ pub(crate) fn record_rows(valid_rows: usize, total_rows: usize) {
 /// How many rows of a partially decoded picture were read from the file; the others are filled in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Extent {
-    /// Leading rows decoded from real data (rows after a cut, a deflate error or a bad filter type are not counted).
+    /// Rows decoded from real data: the leading rows of the picture (rows after a cut, a deflate error or a bad filter type are not counted), or the last ones when `bottom_up` is set.
     pub valid_rows: usize,
     pub total_rows: usize,
+    /// The file stores the bottom row first (bottom-up BMP and TGA), so the rows read are the last `valid_rows` of the picture and the missing ones are at the top.
+    pub bottom_up: bool,
 }
 
 impl Extent {
@@ -64,16 +88,32 @@ pub enum FillMode {
     Transparent,
 }
 
-fn fill_rows<T: Copy>(samples: &mut [T], row_len: usize, valid_rows: usize, mode: FillMode, pixel: &[T]) {
-    let start = valid_rows * row_len;
+fn fill_rows<T: Copy>(
+    samples: &mut [T],
+    row_len: usize,
+    valid_rows: usize,
+    bottom_up: bool,
+    mode: FillMode,
+    pixel: &[T],
+) {
+    let boundary = if bottom_up {
+        samples.len() - valid_rows * row_len
+    } else {
+        valid_rows * row_len
+    };
+    let (head, tail) = samples.split_at_mut(boundary);
+    let (missing, kept) = if bottom_up { (head, tail) } else { (tail, head) };
     if mode == FillMode::PreviousRow && valid_rows > 0 {
-        let (head, tail) = samples.split_at_mut(start);
-        let last = &head[start - row_len..];
-        for row in tail.chunks_exact_mut(row_len) {
-            row.copy_from_slice(last);
+        let neighbour = if bottom_up {
+            &kept[..row_len]
+        } else {
+            &kept[kept.len() - row_len..]
+        };
+        for row in missing.chunks_exact_mut(row_len) {
+            row.copy_from_slice(neighbour);
         }
     } else {
-        for (i, sample) in samples[start..].iter_mut().enumerate() {
+        for (i, sample) in missing.iter_mut().enumerate() {
             *sample = pixel[i % pixel.len()];
         }
     }
@@ -125,7 +165,7 @@ impl DecodeReport {
 }
 
 impl DecodeReport {
-    /// Replaces the rows after [`Extent::valid_rows`] of a `Partial` picture by `mode`; does nothing without an image or extent. The row count is rescaled when the picture was decoded at a smaller scale.
+    /// Replaces the rows outside [`Extent::valid_rows`] (those after them, or before them for a bottom-up extent) of a `Partial` picture by `mode`; does nothing without an image or extent. The row count is rescaled when the picture was decoded at a smaller scale.
     pub fn fill_unrecovered(&mut self, mode: FillMode) {
         let (Some(image), Some(extent)) = (self.image.as_mut(), self.extent) else {
             return;
@@ -147,9 +187,9 @@ impl DecodeReport {
         let pixel: Vec<u16> = (0..channels).map(value).collect();
         if let Some(v) = image.as_u8_mut() {
             let pixel: Vec<u8> = pixel.iter().map(|&s| s as u8).collect();
-            fill_rows(v, row_len, valid, mode, &pixel);
+            fill_rows(v, row_len, valid, extent.bottom_up, mode, &pixel);
         } else if let Some(v) = image.as_u16_mut() {
-            fill_rows(v, row_len, valid, mode, &pixel);
+            fill_rows(v, row_len, valid, extent.bottom_up, mode, &pixel);
         }
     }
 }

@@ -235,8 +235,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let data = &bytes[map_start + map_bytes..];
     let bytes_per_pixel = usize::from(h.depth).div_ceil(8);
     let (raw, read) = read_pixels(data, w * ht, bytes_per_pixel, h.kind >= 8, options.partial)?;
-    if options.partial && h.descriptor & 0x20 != 0 && read < w * ht {
-        crate::report::record_rows(read / w.max(1), ht);
+    if options.partial && read < w * ht {
+        if h.descriptor & 0x20 != 0 {
+            crate::report::record_rows(read / w.max(1), ht);
+        } else {
+            crate::report::record_rows_from_bottom(read / w.max(1), ht);
+        }
     }
     let indexed = h.kind & 3 == 1;
     let gray = h.kind & 3 == 3;

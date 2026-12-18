@@ -84,6 +84,7 @@ fn cut_pnm_reports_the_rows_read() {
         extent,
         imagia::Extent {
             valid_rows: 53,
+            bottom_up: false,
             total_rows: 64
         }
     );
@@ -97,6 +98,7 @@ fn cut_dpx_reports_the_rows_read() {
         extent,
         imagia::Extent {
             valid_rows: 53,
+            bottom_up: false,
             total_rows: 64
         }
     );
@@ -130,6 +132,53 @@ fn cut_tga_reports_the_rows_read() {
 
 #[cfg(feature = "bmp")]
 #[test]
+fn cut_bottom_up_bmp_reports_the_last_rows_and_fills_the_first() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let source = Image::from_u8(64, 64, ColorType::Rgb, data).unwrap();
+    let bytes = source.encode(Encode::Bmp).unwrap();
+    let offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let mut report = Decode::new(&bytes[..offset + 64 * 3 * 20 + 7])
+        .format(imagia::Format::Bmp)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    assert_eq!(
+        report.extent.unwrap(),
+        imagia::Extent {
+            valid_rows: 20,
+            bottom_up: true,
+            total_rows: 64
+        }
+    );
+    report.fill_unrecovered(imagia::FillMode::Gray);
+    let row = 64 * 3;
+    let (got, want) = (report.image.unwrap(), source.as_u8().unwrap().to_vec());
+    let got = got.as_u8().unwrap();
+    assert_eq!(got[44 * row..], want[44 * row..]);
+    assert!(got[..44 * row].iter().all(|&v| v == 128));
+}
+
+#[cfg(feature = "tga")]
+#[test]
+fn cut_bottom_up_tga_reports_the_last_rows() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let mut bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Tga)
+        .unwrap();
+    bytes[17] &= !0x20;
+    let report = Decode::new(&bytes[..bytes.len() - 64 * 3 * 10 - 5])
+        .format(imagia::Format::Tga)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    let extent = report.extent.unwrap();
+    assert!(
+        extent.bottom_up && extent.total_rows == 64 && extent.valid_rows == 54,
+        "{extent:?}"
+    );
+}
+
+#[cfg(feature = "bmp")]
+#[test]
 fn cut_top_down_bmp_reports_the_rows_read() {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let mut bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
@@ -146,6 +195,7 @@ fn cut_top_down_bmp_reports_the_rows_read() {
         report.extent.unwrap(),
         imagia::Extent {
             valid_rows: 20,
+            bottom_up: false,
             total_rows: 64
         }
     );

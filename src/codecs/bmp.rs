@@ -157,8 +157,12 @@ fn rle_indices(info: &Info, data: &[u8], partial: bool) -> Result<Vec<u8>> {
     let mut out = vec![0u8; info.width * info.height];
     let mut row = 0;
     let result = rle_fill(info, data, &mut out, &mut row);
-    if partial && info.top_down && !matches!(result, Ok(true)) {
-        crate::report::record_rows(row.min(info.height), info.height);
+    if partial && !matches!(result, Ok(true)) {
+        if info.top_down {
+            crate::report::record_rows(row.min(info.height), info.height);
+        } else {
+            crate::report::record_rows_from_bottom(row.min(info.height), info.height);
+        }
     }
     match result {
         Err(_) if partial => Ok(out),
@@ -322,7 +326,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
 }
 
-/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present; only top-down files report an extent (the rows read lead the picture).
+/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present; the extent counts the rows read from the top, or from the bottom of a bottom-up file.
 fn pixel_rows(
     data: &[u8],
     stride: usize,
@@ -337,6 +341,8 @@ fn pixel_rows(
     if partial && data.len() >= stride {
         if top_down {
             crate::report::record_rows(data.len() / stride, h);
+        } else {
+            crate::report::record_rows_from_bottom(data.len() / stride, h);
         }
         let mut padded = data.to_vec();
         padded.resize(need, 0);

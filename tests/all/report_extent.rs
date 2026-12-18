@@ -65,11 +65,12 @@ fn check_against(name: &str, format: Format, bytes: &[u8], source: &Image) {
         previous = extent.valid_rows;
         let image = report.image.unwrap();
         let (a, b) = (image.as_u8().unwrap(), source.as_u8().unwrap());
-        let equal = a
-            .chunks(row_len)
-            .zip(b.chunks(row_len))
-            .take_while(|(x, y)| x == y)
-            .count();
+        let rows = a.chunks(row_len).zip(b.chunks(row_len));
+        let equal = if extent.bottom_up {
+            rows.rev().take_while(|(x, y)| x == y).count()
+        } else {
+            rows.take_while(|(x, y)| x == y).count()
+        };
         assert!(
             equal >= extent.valid_rows,
             "{name} {k}/{CUTS}: {extent:?} but only {equal} rows equal"
