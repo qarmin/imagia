@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 const MAX_CODE_LENGTH: u8 = 15;
-const MAX_LENGTH: usize = 4096;
-const MIN_MATCH: usize = 3;
-const MAX_DISTANCE: usize = (1 << 20) - 120;
-const HASH_BITS: u32 = 20;
+pub(super) const MAX_LENGTH: usize = 4096;
+pub(super) const MIN_MATCH: usize = 3;
+pub(super) const MAX_DISTANCE: usize = (1 << 20) - 120;
+pub(super) const HASH_BITS: u32 = 20;
 const MAX_CHAIN: usize = 4;
 const ALL_MODES: [u32; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 /// Modes tried by the fast encoder: left, top, select and gradient.
@@ -169,14 +169,14 @@ impl BitWriter {
 }
 
 #[derive(Clone, Copy)]
-enum Token {
+pub(super) enum Token {
     Literal(u32),
     Cache(u32),
     Copy { length: u32, code: u32 },
 }
 
 /// Prefix code symbol and extra bits for a 1-based length or distance value.
-fn prefix_encode(value: u32) -> (u32, u32, u32) {
+pub(super) fn prefix_encode(value: u32) -> (u32, u32, u32) {
     if value <= 4 {
         return (value - 1, 0, 0);
     }
@@ -191,7 +191,7 @@ fn cache_key(argb: u32, cache_bits: u32) -> usize {
     (argb.wrapping_mul(0x1e35_a7bd) >> (32 - cache_bits)) as usize
 }
 
-fn hash3(p: &[u32]) -> usize {
+pub(super) fn hash3(p: &[u32]) -> usize {
     let h = p[0]
         .wrapping_mul(0x9E37_79B1)
         .wrapping_add(p[1].wrapping_mul(0x85EB_CA6B))
@@ -199,13 +199,25 @@ fn hash3(p: &[u32]) -> usize {
     (h >> (32 - HASH_BITS)) as usize
 }
 
-struct DistanceCodes {
+/// The distances of the first `count` entries of the distance map, which have the shortest codes.
+pub(super) fn near_distances(width: usize, count: usize) -> Vec<usize> {
+    let mut near: Vec<usize> = DISTANCE_MAP[..count]
+        .iter()
+        .filter_map(|&(dx, dy)| usize::try_from(i64::from(dx) + i64::from(dy) * width as i64).ok())
+        .filter(|&d| d > 0)
+        .collect();
+    near.sort_unstable();
+    near.dedup();
+    near
+}
+
+pub(super) struct DistanceCodes {
     /// (plane distance, code) sorted by distance.
     plane: Vec<(usize, u32)>,
 }
 
 impl DistanceCodes {
-    fn new(width: usize) -> Self {
+    pub(super) fn new(width: usize) -> Self {
         let mut plane: Vec<(usize, u32)> = Vec::new();
         for (i, &(dx, dy)) in DISTANCE_MAP.iter().enumerate() {
             let d = i64::from(dx) + i64::from(dy) * width as i64;
@@ -217,7 +229,7 @@ impl DistanceCodes {
         Self { plane }
     }
 
-    fn code(&self, distance: usize) -> u32 {
+    pub(super) fn code(&self, distance: usize) -> u32 {
         match self.plane.binary_search_by_key(&distance, |&(d, _)| d) {
             Ok(i) => self.plane[i].1,
             Err(_) => distance as u32 + 120,
@@ -294,7 +306,7 @@ fn lz77(pixels: &[u32], width: usize, max_chain: usize) -> Vec<(u32, u32)> {
     found
 }
 
-fn tokenize(pixels: &[u32], width: usize, cache_bits: u32, matches: &[(u32, u32)]) -> Vec<Token> {
+pub(super) fn tokenize(pixels: &[u32], width: usize, cache_bits: u32, matches: &[(u32, u32)]) -> Vec<Token> {
     let codes = DistanceCodes::new(width);
     let mut cache = vec![0u32; if cache_bits > 0 { 1 << cache_bits } else { 0 }];
     let mut tokens = Vec::with_capacity(pixels.len() / 2);
@@ -1245,7 +1257,7 @@ fn encode_transformed(
     } else {
         (&residuals, None)
     };
-    let matches = lz77(pixels, width, MAX_CHAIN);
+    let matches = super::vp8l_parse::optimal_matches(pixels, width, &lz77(pixels, width, MAX_CHAIN));
     let build = |cache_bits: u32, groups: usize| {
         let mut w = BitWriter::default();
         write_header(&mut w, width, height, has_alpha, header);

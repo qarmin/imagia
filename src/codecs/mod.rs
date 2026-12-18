@@ -99,6 +99,8 @@ mod vp8l;
 #[cfg(feature = "webp")]
 mod vp8l_enc;
 #[cfg(feature = "webp")]
+mod vp8l_parse;
+#[cfg(feature = "webp")]
 mod webp;
 #[cfg(feature = "webp")]
 mod webp_placed;

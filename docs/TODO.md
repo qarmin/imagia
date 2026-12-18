@@ -112,7 +112,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: old-style LZW written by libtiff, truncated files.
 
 ### WebP
-- Lossy encoder (`webp_lossy/encoder.rs`): at equal PSNR the files are about 5 to 15 percent larger than `cwebp -m 4` at 40 dB (`scripts/webp_compare.sh` prints size and PSNR per quality). Levels and modes are priced with the token probabilities of the previous pass (`encoder/rate.rs`, first token of a block always in context 1 so that the reconstruction and the writer agree). Missing: segments with their own quantisers, the neighbour contexts in the price of the first token, the per macroblock and per mode filter strength search, SIMD. A better VP8L entropy image (tiles are clustered by residual size only).
+- Lossy encoder (`webp_lossy/encoder.rs`): at equal PSNR the files are about 5 to 15 percent larger than `cwebp -m 4` at 40 dB (`scripts/webp_compare.sh` prints size and PSNR per quality). Levels and modes are priced with the token probabilities of the previous pass (`encoder/rate.rs`, first token of a block always in context 1 so that the reconstruction and the writer agree). Missing: segments with their own quantisers, the neighbour contexts in the price of the first token, the per macroblock and per mode filter strength search, SIMD. A better VP8L entropy image (tiles are clustered by residual size only). The lossless encoder chooses copies by price (`vp8l_parse.rs`, two passes, serial, 0.6 s for 1024x1360 against 0.11 s with greedy copies; 2.5 percent smaller, 1 to 5 percent behind `cwebp -m 6`): the palette path still uses greedy copies, the cache is not priced, bands of rows could run in parallel.
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### OpenEXR
