@@ -23,6 +23,10 @@ impl BitSink {
         }
     }
 
+    pub(crate) fn bit_len(&self) -> usize {
+        self.bytes.len() * 8 + self.used as usize
+    }
+
     pub(crate) fn flag(&mut self, value: bool) {
         self.put(1, u64::from(value));
     }

@@ -2,7 +2,10 @@
 
 use std::collections::BinaryHeap;
 
-use super::bits::BitSink;
+use super::{
+    ans_enc::{self, Table},
+    bits::BitSink,
+};
 
 const SPLIT: u32 = 4;
 const MSB: u32 = 2;
@@ -118,6 +121,19 @@ struct Cluster {
 pub(crate) struct Coder {
     map: Vec<u8>,
     clusters: Vec<Cluster>,
+    ans: bool,
+    /// The rANS tables, made when the header is written.
+    tables: Vec<Table>,
+}
+
+fn entropy_bits(counts: &[u64]) -> f64 {
+    let total: u64 = counts.iter().sum();
+    let t = total as f64;
+    counts
+        .iter()
+        .filter(|&&c| c > 0)
+        .map(|&c| -(c as f64) * (c as f64 / t).log2())
+        .sum()
 }
 
 fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
@@ -128,10 +144,12 @@ fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
 }
 
 /// Approximate size in bits of a cluster: its symbols plus the description of its code.
-fn cluster_cost(counts: &[u64]) -> f64 {
+fn cluster_cost(counts: &[u64], ans: bool) -> f64 {
     let symbols = counts.iter().filter(|&&c| c > 0).count();
     let payload = if symbols <= 1 {
         0.0
+    } else if ans {
+        entropy_bits(counts)
     } else {
         let lengths = code_lengths(counts, MAX_LEN);
         counts
@@ -165,8 +183,17 @@ impl Ord for Pair {
 }
 
 impl Coder {
-    /// Builds the code for `num_contexts` contexts from the (context, value) pairs of all `streams`.
+    /// Builds a prefix code for `num_contexts` contexts from the (context, value) pairs of all `streams`.
     pub(crate) fn build<'a>(num_contexts: usize, streams: impl IntoIterator<Item = &'a [(u32, u32)]>) -> Self {
+        Self::build_with(num_contexts, streams, false)
+    }
+
+    /// Like `build` with an rANS code (every stream then starts with a 32 bit state).
+    pub(crate) fn build_ans<'a>(num_contexts: usize, streams: impl IntoIterator<Item = &'a [(u32, u32)]>) -> Self {
+        Self::build_with(num_contexts, streams, true)
+    }
+
+    fn build_with<'a>(num_contexts: usize, streams: impl IntoIterator<Item = &'a [(u32, u32)]>, ans: bool) -> Self {
         let mut hist: Vec<Vec<u64>> = vec![Vec::new(); num_contexts];
         for stream in streams {
             for &(ctx, value) in stream {
@@ -188,7 +215,7 @@ impl Coder {
         let mut heap = BinaryHeap::new();
         let delta_of = |slots: &[Option<(Vec<u64>, Vec<usize>)>], i: usize, j: usize| {
             let (a, b) = (slots[i].as_ref().expect("alive"), slots[j].as_ref().expect("alive"));
-            cluster_cost(&merged(&a.0, &b.0)) - cluster_cost(&a.0) - cluster_cost(&b.0)
+            cluster_cost(&merged(&a.0, &b.0), ans) - cluster_cost(&a.0, ans) - cluster_cost(&b.0, ans)
         };
         for i in 0..slots.len() {
             for j in i + 1..slots.len() {
@@ -225,7 +252,12 @@ impl Coder {
             let codes = canonical(&lengths);
             clusters.push(Cluster { counts, lengths, codes });
         }
-        Self { map, clusters }
+        Self {
+            map,
+            clusters,
+            ans,
+            tables: Vec::new(),
+        }
     }
 
     pub(crate) fn put(&self, out: &mut BitSink, ctx: u32, value: u32) {
@@ -239,15 +271,29 @@ impl Coder {
         out.put(extra_bits, u64::from(extra));
     }
 
-    /// Writes LZ77 flag, context map, configurations and prefix codes.
-    pub(crate) fn write_header(&self, out: &mut BitSink) {
+    /// Writes the LZ77 flag, context map, configurations and distributions.
+    pub(crate) fn write_header(&mut self, out: &mut BitSink) {
         out.flag(false);
         write_cluster_map(out, &self.map, self.clusters.len());
-        out.flag(true);
+        out.flag(!self.ans);
+        if self.ans {
+            out.put(2, u64::from(ans_enc::LOG_ALPHABET_SIZE - 5));
+        }
         for _ in &self.clusters {
-            out.put(4, u64::from(SPLIT));
+            out.put(
+                if self.ans {
+                    bits_for(ans_enc::LOG_ALPHABET_SIZE)
+                } else {
+                    4
+                },
+                u64::from(SPLIT),
+            );
             out.put(bits_for(SPLIT), u64::from(MSB));
             out.put(bits_for(SPLIT - MSB), 0);
+        }
+        if self.ans {
+            self.tables = self.clusters.iter().map(|c| Table::write(out, &c.counts)).collect();
+            return;
         }
         for c in &self.clusters {
             let size = (c.counts.len() as u32).max(1);
@@ -263,6 +309,24 @@ impl Coder {
         for c in &self.clusters {
             write_prefix_code(out, &c.counts, &c.lengths);
         }
+    }
+
+    /// Writes `tokens` as one stream; the header must be written before.
+    pub(crate) fn write_stream(&self, out: &mut BitSink, tokens: &[(u32, u32)]) {
+        if !self.ans {
+            for &(ctx, value) in tokens {
+                self.put(out, ctx, value);
+            }
+            return;
+        }
+        let coded: Vec<(&Table, u32, u32, u32)> = tokens
+            .iter()
+            .map(|&(ctx, value)| {
+                let (token, bits, extra) = hybrid(value);
+                (&self.tables[self.map[ctx as usize] as usize], token, bits, extra)
+            })
+            .collect();
+        ans_enc::write_tokens(out, &coded);
     }
 }
 
@@ -282,7 +346,7 @@ pub(crate) fn write_cluster_map(out: &mut BitSink, map: &[u8], clusters: usize) 
     out.flag(false);
     out.flag(false);
     let tokens: Vec<(u32, u32)> = map.iter().map(|&c| (0, u32::from(c))).collect();
-    let inner = Coder::build(1, [&tokens[..]]);
+    let mut inner = Coder::build(1, [&tokens[..]]);
     inner.write_header(out);
     for &(ctx, v) in &tokens {
         inner.put(out, ctx, v);
@@ -325,5 +389,64 @@ fn write_prefix_code(out: &mut BitSink, counts: &[u64], lengths: &[u8]) {
     }
     for &l in &lengths[..=last] {
         out.put(u32::from(cl_lengths[l as usize]), u64::from(cl_codes[l as usize]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::jxl_dec::{bitreader::BitReader, entropy::Decoder};
+
+    fn tokens(seed: &mut u64, contexts: u32, n: usize) -> Vec<(u32, u32)> {
+        let mut next = || {
+            *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (*seed >> 33) as u32
+        };
+        (0..n)
+            .map(|_| {
+                let ctx = next() % contexts;
+                let skew = next() % 100;
+                let value = match ctx % 4 {
+                    0 => 0,
+                    1 => u32::from(skew > 90),
+                    2 => skew / 8,
+                    _ => (next() % 5000) >> (next() % 12),
+                };
+                (ctx, value)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rans_streams_decode_to_the_tokens() {
+        let mut seed = 3;
+        for (contexts, n) in [(1u32, 10usize), (5, 0), (5, 1), (7, 3000), (40, 20000)] {
+            let first = tokens(&mut seed, contexts, n);
+            let second = tokens(&mut seed, contexts, n / 2 + 1);
+            let mut coder = Coder::build_ans(contexts as usize, [&first[..], &second[..]]);
+            let mut out = BitSink::new();
+            coder.write_header(&mut out);
+            let mut stream_starts = Vec::new();
+            for stream in [&first, &second] {
+                out.pad_to_byte();
+                stream_starts.push(out.bit_len() / 8);
+                coder.write_stream(&mut out, stream);
+            }
+            let bytes = out.finish();
+            let mut reader = BitReader::new(&bytes);
+            let mut decoder = Decoder::parse(&mut reader, contexts as usize).unwrap();
+            for (stream, &start) in [&first, &second].into_iter().zip(&stream_starts) {
+                let mut r = BitReader::new(&bytes[start..]);
+                decoder.begin(&mut r).unwrap();
+                for (i, &(ctx, value)) in stream.iter().enumerate() {
+                    assert_eq!(
+                        decoder.read(&mut r, ctx as usize, 0).unwrap(),
+                        value,
+                        "{contexts} contexts, token {i}"
+                    );
+                }
+                decoder.finalize(&r).unwrap();
+            }
+        }
     }
 }

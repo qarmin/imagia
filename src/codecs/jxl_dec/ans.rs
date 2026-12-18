@@ -187,11 +187,16 @@ fn read_counts(r: &mut BitReader, table_size: usize) -> Result<Vec<u16>> {
 impl AnsHistogram {
     pub(crate) fn parse(r: &mut BitReader, log_alphabet_size: u32) -> Result<Self> {
         debug_assert!((5..=8).contains(&log_alphabet_size));
+        let dist = read_counts(r, 1usize << log_alphabet_size)?;
+        Self::from_counts(dist, log_alphabet_size)
+    }
+
+    /// The table of a distribution of `1 << log_alphabet_size` 12 bit counts.
+    pub(crate) fn from_counts(dist: Vec<u16>, log_alphabet_size: u32) -> Result<Self> {
         let table_size = 1usize << log_alphabet_size;
         let log_bucket_size = 12 - log_alphabet_size;
         let bucket_size = 1u16 << log_bucket_size;
-        let dist = read_counts(r, table_size)?;
-        if dist.iter().map(|&d| u32::from(d)).sum::<u32>() != TOTAL {
+        if dist.len() != table_size || dist.iter().map(|&d| u32::from(d)).sum::<u32>() != TOTAL {
             return Err(invalid());
         }
 
@@ -251,6 +256,28 @@ impl AnsHistogram {
             alias_dist: dist,
             log_bucket_size,
         })
+    }
+
+    /// The symbol, its offset among the occurrences of that symbol and its count for the low 12 bits `idx` of a state.
+    pub(crate) fn locate(&self, idx: u32) -> (u32, u32, u32) {
+        let i = (idx >> self.log_bucket_size) as usize;
+        let pos = idx & ((1 << self.log_bucket_size) - 1);
+        let bucket = self.buckets[i];
+        if pos >= u32::from(bucket.cutoff) {
+            let s = bucket.alias_symbol as usize;
+            let dist = if u32::from(bucket.dist) == TOTAL {
+                TOTAL
+            } else {
+                u32::from(self.alias_dist[s])
+            };
+            (
+                s as u32,
+                u32::from(bucket.alias_offset) + pos - u32::from(bucket.cutoff),
+                dist,
+            )
+        } else {
+            (i as u32, pos, u32::from(bucket.dist))
+        }
     }
 
     /// Decodes one symbol and renormalises the state, pulling 16 bits when it dropped below 2^16.

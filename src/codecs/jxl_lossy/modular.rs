@@ -67,13 +67,9 @@ pub(crate) fn write_leaf_stream(
         tokens
     };
     let leaves = tree_nodes.iter().filter(|n| matches!(n, Node::Leaf { .. })).count();
-    let coder = Coder::build(leaves, [&tokens[..]]);
+    let mut coder = Coder::build_ans(leaves, [&tokens[..]]);
     coder.write_header(out);
-    if !all_zero {
-        for &(ctx, value) in &tokens {
-            coder.put(out, ctx, value);
-        }
-    }
+    coder.write_stream(out, if all_zero { &[] } else { &tokens });
 }
 
 /// Stream header (global tree not used, default weighted predictor parameters, no transforms) and the tree.
@@ -99,7 +95,7 @@ fn write_tree(out: &mut BitSink, tree_nodes: &[Node]) {
             }
         }
     }
-    let tree_coder = Coder::build(6, [&tree[..]]);
+    let mut tree_coder = Coder::build(6, [&tree[..]]);
     tree_coder.write_header(out);
     for &(ctx, value) in &tree {
         tree_coder.put(out, ctx, value);
@@ -204,11 +200,9 @@ pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tre
         }
     }
     let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
-    let coder = Coder::build(leaves, [&tokens[..]]);
+    let mut coder = Coder::build_ans(leaves, [&tokens[..]]);
     coder.write_header(out);
-    for &(ctx, value) in &tokens {
-        coder.put(out, ctx, value);
-    }
+    coder.write_stream(out, &tokens);
 }
 
 /// The header, tree and entropy code of a stream without samples (the global stream of a frame whose extra channels all live in group streams).
@@ -216,5 +210,7 @@ pub(crate) fn write_empty_stream(out: &mut BitSink, tree: &Tree) {
     let flat = flatten(tree);
     write_tree(out, &flat.nodes);
     let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
-    Coder::build(leaves, [&[][..]]).write_header(out);
+    let mut coder = Coder::build_ans(leaves, [&[][..]]);
+    coder.write_header(out);
+    coder.write_stream(out, &[]);
 }

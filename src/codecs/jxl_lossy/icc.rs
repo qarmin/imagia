@@ -48,7 +48,7 @@ fn write_stream(out: &mut BitSink, stream: &[u8]) {
         (b2, b1) = (b1, byte);
     }
     out.u64_value(stream.len() as u64);
-    let coder = Coder::build(CONTEXTS, [&tokens[..]]);
+    let mut coder = Coder::build(CONTEXTS, [&tokens[..]]);
     coder.write_header(out);
     for &(ctx, value) in &tokens {
         coder.put(out, ctx, value);

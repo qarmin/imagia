@@ -1,5 +1,6 @@
-//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 transforms, XYB colour, a global quantiser with a multiplier per block, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, prefix coded; alpha is a lossless modular extra channel.
+//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 transforms, XYB colour, a global quantiser with a multiplier per block, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
 
+mod ans_enc;
 mod bits;
 mod blocks;
 mod entropy;
@@ -323,7 +324,7 @@ pub(crate) fn encode(
         .flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy)))
         .map(|(gx, gy)| group_tokens(&coeffs, blocks, gx, gy))
         .collect();
-    let coder = Coder::build(CONTEXTS, streams.iter().map(Vec::as_slice));
+    let mut coder = Coder::build_ans(CONTEXTS, streams.iter().map(Vec::as_slice));
 
     let mut hf_global = BitSink::new();
     hf_global.flag(true);
@@ -335,9 +336,7 @@ pub(crate) fn encode(
         .enumerate()
         .map(|(index, tokens)| {
             let mut out = BitSink::new();
-            for &(ctx, value) in tokens {
-                coder.put(&mut out, ctx, value);
-            }
+            coder.write_stream(&mut out, tokens);
             if let Some(alpha) = alpha
                 .as_ref()
                 .filter(|a| a.width > GROUP_PIXELS || a.height > GROUP_PIXELS)
