@@ -12,6 +12,9 @@ mod modes;
 const FILTER_BASE: u32 = 8;
 const FILTER_PER_QUANT_PERCENT: u32 = 30;
 const FILTER_MAX: u32 = 63;
+/// Index offsets of the quantisers, measured as bytes at equal PSNR: the chroma errors are amplified by the YUV to RGB matrix.
+const UV_QUANT_DELTA: i8 = -10;
+const Y2_QUANT_DELTA: i8 = 6;
 /// Bits the empty blocks of a skipped macroblock cost without the skip flag, measured on photos and flat pictures.
 const SKIPPED_BLOCK_BITS: f64 = 3.0;
 mod tokens;
@@ -732,8 +735,14 @@ impl<W: Write> Vp8Encoder<W> {
         self.frame.filter_level = (FILTER_BASE + u32::from(quant_index) * FILTER_PER_QUANT_PERCENT / 100).min(FILTER_MAX) as u8;
         let quant_index_usize: usize = quant_index as usize;
 
+        let (y2, uv_delta) = (Y2_QUANT_DELTA, UV_QUANT_DELTA);
+        let shifted = |delta: i8| (i32::from(quant_index) + i32::from(delta)).clamp(0, 127) as usize;
         let quantization_indices = QuantizationIndices {
             yac_abs: quant_index,
+            y2dc_delta: (y2 != 0).then_some(y2),
+            y2ac_delta: (y2 != 0).then_some(y2),
+            uvdc_delta: (uv_delta != 0).then_some(uv_delta),
+            uvac_delta: (uv_delta != 0).then_some(uv_delta),
             ..Default::default()
         };
         self.quantization_indices = quantization_indices;
@@ -741,10 +750,10 @@ impl<W: Write> Vp8Encoder<W> {
         let segment = Segment {
             ydc: DC_QUANT[quant_index_usize],
             yac: AC_QUANT[quant_index_usize],
-            y2dc: DC_QUANT[quant_index_usize] * 2,
-            y2ac: ((i32::from(AC_QUANT[quant_index_usize]) * 155 / 100) as i16).max(8),
-            uvdc: DC_QUANT[quant_index_usize],
-            uvac: AC_QUANT[quant_index_usize],
+            y2dc: DC_QUANT[shifted(y2)] * 2,
+            y2ac: ((i32::from(AC_QUANT[shifted(y2)]) * 155 / 100) as i16).max(8),
+            uvdc: DC_QUANT[shifted(uv_delta)].min(132),
+            uvac: AC_QUANT[shifted(uv_delta)],
             ..Default::default()
         };
         self.segments[0] = segment;

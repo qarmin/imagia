@@ -108,7 +108,7 @@ impl ArithmeticEncoder {
         if let Some(value) = value {
             let abs_value = value.unsigned_abs();
             self.write_literal(num_bits, abs_value);
-            let sign = value >= 0;
+            let sign = value < 0;
             self.write_flag(sign);
         }
     }
