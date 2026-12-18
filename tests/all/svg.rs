@@ -122,6 +122,23 @@ fn css_structural_pseudo_classes_and_not() {
 }
 
 #[test]
+fn css_general_sibling_combinator() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">
+            <style>
+                rect { fill: red }
+                .mark ~ rect { fill: green }
+                [class~=mark]~rect:last-child { fill: #00f }
+            </style>
+            <rect width="10" height="10"/><rect class="mark" x="10" width="10" height="10"/>
+            <rect x="20" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [255, 0, 0, 255]);
+    assert_pixel(&image, 15, 5, [255, 0, 0, 255]);
+    assert_pixel(&image, 25, 5, [0, 0, 255, 255]);
+}
+
+#[test]
 fn viewbox_scales_and_centres() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 10 10">

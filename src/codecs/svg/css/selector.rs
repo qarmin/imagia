@@ -156,6 +156,7 @@ enum Combinator {
     Descendant,
     Child,
     AdjacentSibling,
+    GeneralSibling,
 }
 
 #[derive(Clone, Debug)]
@@ -223,6 +224,18 @@ impl Selector<'_> {
                     && self.matches_impl(idx - 1, &prev)
                 {
                     return true;
+                }
+
+                false
+            }
+            Combinator::GeneralSibling => {
+                let mut prev = element.prev_sibling_element();
+                while let Some(e) = prev {
+                    if self.matches_impl(idx - 1, &e) {
+                        return true;
+                    }
+
+                    prev = e.prev_sibling_element();
                 }
 
                 false
@@ -369,6 +382,9 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
             SelectorToken::ChildCombinator => {
                 combinator = Combinator::Child;
             }
+            SelectorToken::GeneralSiblingCombinator => {
+                combinator = Combinator::GeneralSibling;
+            }
             SelectorToken::AdjacentCombinator => {
                 combinator = Combinator::AdjacentSibling;
             }
@@ -405,6 +421,7 @@ impl fmt::Display for Selector<'_> {
                 Combinator::Descendant => write!(f, " ")?,
                 Combinator::Child => write!(f, " > ")?,
                 Combinator::AdjacentSibling => write!(f, " + ")?,
+                Combinator::GeneralSibling => write!(f, " ~ ")?,
                 Combinator::None => {}
             }
 
@@ -454,6 +471,7 @@ pub enum SelectorToken<'a> {
     DescendantCombinator,
     ChildCombinator,
     AdjacentCombinator,
+    GeneralSiblingCombinator,
 }
 pub struct SelectorTokenizer<'a> {
     stream: Stream<'a>,
@@ -614,6 +632,17 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                 self.after_combinator = true;
                 Some(Ok(SelectorToken::AdjacentCombinator))
             }
+            b'~' => {
+                if self.after_combinator {
+                    self.after_combinator = false;
+                    self.finished = true;
+                    return Some(Err(Error::UnexpectedCombinator));
+                }
+
+                self.stream.advance(1);
+                self.after_combinator = true;
+                Some(Ok(SelectorToken::GeneralSiblingCombinator))
+            }
             b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' => {
                 self.stream.skip_spaces();
 
@@ -627,7 +656,7 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                 }
 
                 match self.stream.curr_byte() {
-                    Ok(b'>' | b'+' | b',' | b'{') | Err(_) => self.next(),
+                    Ok(b'>' | b'+' | b'~' | b',' | b'{') | Err(_) => self.next(),
                     _ => {
                         if self.after_combinator {
                             self.after_combinator = false;
