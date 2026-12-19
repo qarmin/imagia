@@ -136,7 +136,15 @@ impl<'a> Builder<'a> {
     }
 
     fn href_bytes(&self, href: &str) -> Option<Vec<u8>> {
-        decode_data_url(href).or_else(|| self.base_dir.and_then(|base| super::resources::load(base, href)))
+        decode_data_url(href)
+            .or_else(|| {
+                self.metrics
+                    .options
+                    .image_resolver
+                    .as_ref()
+                    .and_then(|r| r.resolve(href))
+            })
+            .or_else(|| self.base_dir.and_then(|base| super::resources::load(base, href)))
     }
 
     fn load(&self, bytes: &[u8]) -> Option<Source> {

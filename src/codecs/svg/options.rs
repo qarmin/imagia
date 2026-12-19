@@ -1,3 +1,29 @@
+/// A function that returns the bytes of the file an `image` or `feImage` `href` names, `None` for unknown ones. Asked after `data:` URLs and before the base directory.
+#[derive(Clone)]
+pub struct SvgResolver(std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>);
+
+impl SvgResolver {
+    pub fn new(resolve: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(resolve))
+    }
+
+    pub(super) fn resolve(&self, href: &str) -> Option<Vec<u8>> {
+        (self.0)(href)
+    }
+}
+
+impl std::fmt::Debug for SvgResolver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SvgResolver")
+    }
+}
+
+impl PartialEq for SvgResolver {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Settings of the SVG renderer that are not part of the document.
 ///
 /// Each value is a default the document can still override with its own properties, except `stylesheet`, which is applied after the CSS of the file (so it wins at equal specificity; `!important` wins always).
@@ -21,6 +47,8 @@ pub struct SvgOptions {
     pub default_size: Option<(f64, f64)>,
     /// The font family of text that names none, `Times New Roman` when not set.
     pub default_font_family: Option<String>,
+    /// Serves the files `image` and `feImage` refer to from memory, an archive or the network the application owns; the directory of [`crate::Decode::svg_base_dir`] is used for what it does not know.
+    pub image_resolver: Option<SvgResolver>,
 }
 
 pub(super) const DEFAULT_LANGUAGE: &str = "en";
@@ -35,6 +63,7 @@ pub(super) static DEFAULT_OPTIONS: SvgOptions = SvgOptions {
     background: None,
     default_size: None,
     default_font_family: None,
+    image_resolver: None,
 };
 
 static INTERNED: std::sync::Mutex<Vec<&'static SvgOptions>> = std::sync::Mutex::new(Vec::new());

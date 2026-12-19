@@ -10,6 +10,7 @@ mod css_media;
 mod css_var;
 mod filter;
 mod font_shorthand;
+mod hit;
 mod image;
 mod linear_rgb;
 mod marker_angles;
@@ -23,6 +24,7 @@ mod render;
 mod render_filter;
 pub(crate) mod resources;
 mod shapes;
+mod shapes_api;
 mod style;
 mod text;
 mod transform_box;
@@ -32,8 +34,9 @@ pub(crate) use units::Metrics;
 mod viewbox;
 
 pub use api::{SvgBox, SvgElement, SvgFit, SvgTree};
-pub use options::SvgOptions;
+pub use options::{SvgOptions, SvgResolver};
 use roxmltree::{Document, ParsingOptions};
+pub use shapes_api::{SvgPaint, SvgSegment, SvgShape};
 pub use text::SvgFonts;
 
 use super::DecodeOptions;

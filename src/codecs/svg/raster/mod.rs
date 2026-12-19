@@ -19,6 +19,7 @@ pub use budget::{Budget, LimitError};
 pub use dash::Dash;
 pub use draw::{Paint, Stroke, fill_mask, fill_path, stroke_path};
 pub use fill::FillRule;
+pub use flatten::{Contour, flatten};
 pub use geom::{IRect, Point, Rect, Transform};
 pub use path::{Path, PathBuilder, Segment};
 pub use pixmap::{Mask, MaskType, Pixmap};

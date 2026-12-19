@@ -175,3 +175,41 @@ fn aliasing_defaults_and_default_size() {
     let image = with(empty, &sized);
     assert_eq!((image.width(), image.height()), (16, 8));
 }
+
+#[test]
+fn hit_testing_finds_the_element_under_a_point() {
+    let tree = Decode::new(ELEMENTS.as_bytes()).svg_tree().unwrap();
+    assert_eq!(tree.element_at(45.0, 15.0).unwrap().id, "red");
+    assert_eq!(tree.element_at(39.0, 15.0).unwrap().id, "red");
+    assert_eq!(tree.element_at(5.0, 35.0).unwrap().id, "green");
+    assert!(tree.element_at(80.0, 45.0).is_none());
+}
+
+#[test]
+fn resolver_serves_image_files() {
+    let png = {
+        let image = imagia::Image::new(1, 1, 8, imagia::ColorType::Rgba, Pixels::U8(vec![0, 255, 0, 255])).unwrap();
+        image.encode(imagia::Encode::Png).unwrap()
+    };
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><image href="logo.png" width="4" height="4"/></svg>"#;
+    assert_eq!(rgba(&Decode::new(svg.as_bytes()).run().unwrap(), 2, 2)[3], 0);
+    let options = SvgOptions {
+        image_resolver: Some(imagia::SvgResolver::new(move |href| {
+            (href == "logo.png").then(|| png.clone())
+        })),
+        ..SvgOptions::default()
+    };
+    assert_eq!(rgba(&with(svg, &options), 2, 2), [0, 255, 0, 255]);
+}
+
+#[test]
+fn shapes_list_geometry_in_user_space() {
+    let tree = Decode::new(ELEMENTS.as_bytes()).svg_tree().unwrap();
+    let shapes = tree.shapes();
+    assert_eq!(shapes.len(), 2);
+    assert_eq!(shapes[0].id.as_deref(), Some("red"));
+    assert_eq!(shapes[0].fill, Some(imagia::SvgPaint::Color([255, 0, 0, 255])));
+    assert_eq!(shapes[0].stroke, Some(imagia::SvgPaint::Color([0, 0, 255, 255])));
+    assert_eq!(shapes[0].stroke_width, 4.0);
+    assert!(shapes[0].path_data().starts_with("M 40 10 L 50 10"));
+}
