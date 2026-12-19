@@ -65,3 +65,44 @@ fn fit_modes_place_the_document() {
     assert_eq!(rgba(&zoom, 20, 30), [255, 0, 0, 255]);
     assert_eq!(rgba(&zoom, 1, 1)[3], 0);
 }
+
+const ELEMENTS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+<g id="shift" transform="translate(40 10)"><rect id="red" width="10" height="10" fill="#f00" stroke="#00f" stroke-width="4"/></g>
+<rect id="green" x="0" y="30" width="20" height="10" fill="#0f0"/>
+<rect id="hidden" width="5" height="5" display="none"/>
+<defs><rect id="def" width="5" height="5"/></defs>
+</svg>"##;
+
+#[test]
+fn elements_have_boxes() {
+    let tree = Decode::new(ELEMENTS.as_bytes()).svg_tree().unwrap();
+    let ids: Vec<String> = tree.elements().into_iter().map(|e| e.id).collect();
+    assert_eq!(ids, ["shift", "red", "green"]);
+    let red = tree.element("red").unwrap();
+    let bounds = red.bounds.unwrap();
+    assert_eq!(
+        (bounds.x, bounds.y, bounds.width, bounds.height),
+        (40.0, 10.0, 10.0, 10.0)
+    );
+    let stroked = red.stroke_bounds.unwrap();
+    assert!(stroked.width >= 14.0 && stroked.x <= 38.0);
+    assert!(tree.element("hidden").is_none());
+    let area = tree.drawing_box().unwrap();
+    assert!(area.x <= 0.0 && area.x + area.width >= 52.0);
+}
+
+#[test]
+fn one_element_is_drawn_alone() {
+    let tree = Decode::new(ELEMENTS.as_bytes()).svg_tree().unwrap();
+    let image = tree
+        .render_element("green", 100, 50, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+        .unwrap();
+    assert_eq!(rgba(&image, 5, 35), [0, 255, 0, 255]);
+    assert_eq!(rgba(&image, 45, 15)[3], 0);
+    let image = tree
+        .render_element("red", 20, 20, [1.0, 0.0, 0.0, 1.0, -38.0, -8.0])
+        .unwrap();
+    assert_eq!(rgba(&image, 6, 6), [255, 0, 0, 255]);
+    tree.render_element("nope", 5, 5, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+        .unwrap_err();
+}

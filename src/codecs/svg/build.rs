@@ -443,6 +443,9 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         let mut group = Group::new(ts);
+        if self.use_stack.is_empty() {
+            group.id = node.attribute("id").filter(|id| !id.is_empty()).map(Rc::from);
+        }
         match tag {
             Tag::Shape(shape) => self.shape(shape, node, &scope, &mut group.children)?,
             Tag::G => self.children(node, &scope, &mut group.children)?,

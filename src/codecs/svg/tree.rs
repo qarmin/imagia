@@ -38,6 +38,8 @@ pub(super) struct Group {
     /// The markers of a shape: drawn, but not part of the object bounding box.
     pub markers: bool,
     pub children: Vec<Node>,
+    /// The `id` of the element, unless it was drawn through a `use`.
+    pub id: Option<Rc<str>>,
 }
 
 /// The element `context-fill` and `context-stroke` paint servers of the descendants refer to.
@@ -64,6 +66,7 @@ impl Group {
             context: None,
             markers: false,
             children: Vec::new(),
+            id: None,
         }
     }
 

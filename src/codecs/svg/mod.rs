@@ -30,7 +30,7 @@ mod units;
 pub(crate) use units::Metrics;
 mod viewbox;
 
-pub use api::{SvgFit, SvgTree};
+pub use api::{SvgBox, SvgElement, SvgFit, SvgTree};
 use roxmltree::{Document, ParsingOptions};
 pub use text::SvgFonts;
 

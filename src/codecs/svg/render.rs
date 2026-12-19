@@ -75,7 +75,7 @@ fn children_box(children: &[Node]) -> Option<Rect> {
 }
 
 /// Bounds of a node under `ts`, with the reach of its strokes when `with_strokes` is set.
-fn group_bounds(group: &Group, ts: Transform, with_strokes: bool) -> Option<Rect> {
+pub(super) fn group_bounds(group: &Group, ts: Transform, with_strokes: bool) -> Option<Rect> {
     let ts = ts.pre_concat(group.transform);
     if with_strokes && !group.filters.is_empty() {
         return group.filters.iter().fold(None, |acc, f| {
@@ -166,6 +166,11 @@ pub(super) fn render(tree: &tree::Tree, width: u32, height: u32, scale: (f32, f3
 }
 
 pub(super) fn render_with(tree: &tree::Tree, width: u32, height: u32, ts: Transform, budget: u64) -> Result<Pixmap> {
+    render_group(&tree.root, width, height, ts, budget)
+}
+
+/// Draws `group` under `ts` (the space of its parent, as the group applies its own transform).
+pub(super) fn render_group(group: &Group, width: u32, height: u32, ts: Transform, budget: u64) -> Result<Pixmap> {
     let mut canvas = Pixmap::new(width, height).ok_or_else(|| Error::InvalidArgument("empty svg canvas".into()))?;
     let canvas_bytes = u64::from(width) * u64::from(height) * BYTES_PER_PIXEL;
     let mut renderer = Renderer {
@@ -174,7 +179,7 @@ pub(super) fn render_with(tree: &tree::Tree, width: u32, height: u32, ts: Transf
         tiles: HashMap::new(),
         frames: Vec::new(),
     };
-    renderer.group(&tree.root, ts, &mut canvas)?;
+    renderer.group(group, ts, &mut canvas)?;
     Ok(canvas)
 }
 

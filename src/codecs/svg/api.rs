@@ -1,4 +1,8 @@
-use super::{DecodeOptions, parse_tree, raster::Transform, render, tree};
+use super::{
+    DecodeOptions, parse_tree,
+    raster::{self, Rect, Transform},
+    render, tree,
+};
 use crate::{ColorType, Error, Image, Limits, Pixels, Result};
 
 /// How [`SvgTree::render_fit`] places the document in the picture; all modes centre it and leave the rest transparent or cut it off.
@@ -16,6 +20,36 @@ pub enum SvgFit {
     Height,
     /// A fixed scale, 1.0 is the intrinsic size.
     Zoom(f32),
+}
+
+/// A rectangle in the user space of the document (pixels at the document dpi, before any render transform).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SvgBox {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl SvgBox {
+    fn from_rect(r: Rect) -> Self {
+        Self {
+            x: r.x(),
+            y: r.y(),
+            width: r.width(),
+            height: r.height(),
+        }
+    }
+}
+
+/// An element with an `id` and where it is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SvgElement {
+    pub id: String,
+    /// The object bounding box with the transforms of the element and its ancestors, without strokes; `None` for an element that draws nothing.
+    pub bounds: Option<SvgBox>,
+    /// The same with the reach of strokes and filter regions.
+    pub stroke_bounds: Option<SvgBox>,
 }
 
 /// A parsed SVG document that can be drawn many times (at several sizes, with a transform) without parsing again.
@@ -47,6 +81,18 @@ impl SvgTree {
 
     /// Draws the document scaled by `transform` (SVG `matrix(a b c d e f)`: user units to output pixels) into a transparent picture of `width` x `height`; what falls outside is cut off.
     pub fn render_with(&self, width: u32, height: u32, transform: [f32; 6]) -> Result<Image> {
+        self.draw(width, height, transform, |ts, budget| {
+            render::render_with(&self.tree, width, height, ts, budget)
+        })
+    }
+
+    fn draw(
+        &self,
+        width: u32,
+        height: u32,
+        transform: [f32; 6],
+        render: impl FnOnce(Transform, u64) -> Result<raster::Pixmap>,
+    ) -> Result<Image> {
         if width == 0 || height == 0 {
             return Err(Error::InvalidArgument("empty svg canvas".into()));
         }
@@ -55,13 +101,7 @@ impl SvgTree {
         }
         self.limits.check(width, height, 4, 1)?;
         let [a, b, c, d, e, f] = transform;
-        let canvas = render::render_with(
-            &self.tree,
-            width,
-            height,
-            Transform::from_row(a, b, c, d, e, f),
-            self.limits.max_bytes,
-        )?;
+        let canvas = render(Transform::from_row(a, b, c, d, e, f), self.limits.max_bytes)?;
         Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(canvas.into_straight()))
     }
 
@@ -90,4 +130,70 @@ impl SvgTree {
         let (tx, ty) = ((f64::from(width) - w * sx) / 2.0, (f64::from(height) - h * sy) / 2.0);
         self.render_with(width, height, [sx as f32, 0.0, 0.0, sy as f32, tx as f32, ty as f32])
     }
+
+    /// The box of everything the document draws (strokes and filter regions included), the "drawing area"; `None` for an empty document.
+    pub fn drawing_box(&self) -> Option<SvgBox> {
+        render::group_bounds(&self.tree.root, Transform::identity(), true).map(SvgBox::from_rect)
+    }
+
+    /// Every element with an `id`, in document order. Elements drawn through `use` and elements that draw nothing (`display: none`, empty groups, `defs`) are not listed.
+    pub fn elements(&self) -> Vec<SvgElement> {
+        let mut out = Vec::new();
+        collect(&self.tree.root, Transform::identity(), &mut out);
+        out
+    }
+
+    /// The first element with this `id`.
+    pub fn element(&self, id: &str) -> Option<SvgElement> {
+        let (group, parent) = find(&self.tree.root, Transform::identity(), id)?;
+        Some(describe(group, parent))
+    }
+
+    /// Draws only the element with this `id` (and its descendants), at the place and with the transforms it has in the document, then `transform` as in [`SvgTree::render_with`]. Opacity, clip paths and masks of its ancestors are not applied.
+    pub fn render_element(&self, id: &str, width: u32, height: u32, transform: [f32; 6]) -> Result<Image> {
+        let (group, parent) = find(&self.tree.root, Transform::identity(), id)
+            .ok_or_else(|| Error::InvalidArgument(format!("no svg element with id {id:?}")))?;
+        self.draw(width, height, transform, |ts, budget| {
+            render::render_group(group, width, height, ts.pre_concat(parent), budget)
+        })
+    }
+}
+
+fn describe(group: &tree::Group, parent: Transform) -> SvgElement {
+    let id = group.id.as_deref().unwrap_or_default().to_owned();
+    SvgElement {
+        id,
+        bounds: render::group_bounds(group, parent, false).map(SvgBox::from_rect),
+        stroke_bounds: render::group_bounds(group, parent, true).map(SvgBox::from_rect),
+    }
+}
+
+fn child_groups(group: &tree::Group) -> impl Iterator<Item = &tree::Group> {
+    group.children.iter().filter_map(|n| match n {
+        tree::Node::Group(g) => Some(g),
+        tree::Node::Path(_) => None,
+    })
+}
+
+fn collect(group: &tree::Group, parent: Transform, out: &mut Vec<SvgElement>) {
+    let own = parent.pre_concat(group.transform);
+    for child in child_groups(group) {
+        if child.id.is_some() && render::group_bounds(child, own, true).is_some() {
+            out.push(describe(child, own));
+        }
+        collect(child, own, out);
+    }
+}
+
+fn find<'t>(group: &'t tree::Group, parent: Transform, id: &str) -> Option<(&'t tree::Group, Transform)> {
+    let own = parent.pre_concat(group.transform);
+    for child in child_groups(group) {
+        if child.id.as_deref() == Some(id) {
+            return Some((child, own));
+        }
+        if let Some(found) = find(child, own, id) {
+            return Some(found);
+        }
+    }
+    None
 }
