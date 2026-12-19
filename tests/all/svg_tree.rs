@@ -2,7 +2,7 @@
 #![cfg(feature = "svg")]
 #![allow(clippy::unwrap_used)]
 
-use imagia::{Decode, Pixels};
+use imagia::{Decode, Pixels, SvgFit};
 
 const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20.5" height="10" viewBox="0 0 20.5 10"><rect width="10" height="10" fill="#f00"/></svg>"##;
 
@@ -26,7 +26,7 @@ fn size_is_not_rounded() {
 fn same_tree_draws_at_several_sizes() {
     let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
     for width in [41, 82] {
-        let image = tree.render_stretched(width, 20).unwrap();
+        let image = tree.render_fit(width, 20, SvgFit::Stretch).unwrap();
         assert_eq!((image.width(), image.height()), (width, 20));
         assert_eq!(rgba(&image, 1, 1), [255, 0, 0, 255]);
         assert_eq!(rgba(&image, width - 2, 1)[3], 0);
@@ -48,4 +48,20 @@ fn bad_arguments_are_errors() {
     let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
     tree.render_with(0, 5, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap_err();
     tree.render_with(5, 5, [f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap_err();
+}
+
+#[test]
+fn fit_modes_place_the_document() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    let contain = tree.render_fit(40, 40, SvgFit::Contain).unwrap();
+    assert_eq!((contain.width(), contain.height()), (40, 40));
+    assert_eq!(rgba(&contain, 1, 5)[3], 0);
+    assert_eq!(rgba(&contain, 5, 15), [255, 0, 0, 255]);
+    let cover = tree.render_fit(40, 40, SvgFit::Cover).unwrap();
+    assert_eq!(rgba(&cover, 1, 1), [255, 0, 0, 255]);
+    let height = tree.render_fit(40, 40, SvgFit::Height).unwrap();
+    assert_eq!(rgba(&height, 1, 39), [255, 0, 0, 255]);
+    let zoom = tree.render_fit(60, 60, SvgFit::Zoom(2.0)).unwrap();
+    assert_eq!(rgba(&zoom, 20, 30), [255, 0, 0, 255]);
+    assert_eq!(rgba(&zoom, 1, 1)[3], 0);
 }

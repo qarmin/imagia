@@ -1,6 +1,23 @@
 use super::{DecodeOptions, parse_tree, raster::Transform, render, tree};
 use crate::{ColorType, Error, Image, Limits, Pixels, Result};
 
+/// How [`SvgTree::render_fit`] places the document in the picture; all modes centre it and leave the rest transparent or cut it off.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SvgFit {
+    /// The whole document, aspect ratio kept, as large as fits.
+    Contain,
+    /// Aspect ratio kept, as small as covers the picture.
+    Cover,
+    /// Fills the picture, aspect ratio not kept.
+    Stretch,
+    /// The width of the document matches the picture.
+    Width,
+    /// The height of the document matches the picture.
+    Height,
+    /// A fixed scale, 1.0 is the intrinsic size.
+    Zoom(f32),
+}
+
 /// A parsed SVG document that can be drawn many times (at several sizes, with a transform) without parsing again.
 ///
 /// Fonts, the dpi and the base directory are bound when it is parsed. It is not `Send`: the document keeps shared references.
@@ -48,14 +65,6 @@ impl SvgTree {
         Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(canvas.into_straight()))
     }
 
-    /// Draws the whole document stretched to fill `width` x `height` exactly.
-    pub fn render_stretched(&self, width: u32, height: u32) -> Result<Image> {
-        let (w, h) = self.size();
-        let sx = width as f32 / w as f32;
-        let sy = height as f32 / h as f32;
-        self.render_with(width, height, [sx, 0.0, 0.0, sy, 0.0, 0.0])
-    }
-
     /// Draws the document at its intrinsic size rounded up, like [`crate::Decode::run`].
     pub fn render(&self) -> Result<Image> {
         let (w, h) = self.size();
@@ -64,5 +73,21 @@ impl SvgTree {
             (h.ceil() as u32).max(1),
             [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
         )
+    }
+
+    /// Draws the document into a picture of exactly `width` x `height` placed by `fit`.
+    pub fn render_fit(&self, width: u32, height: u32, fit: SvgFit) -> Result<Image> {
+        let (w, h) = self.size();
+        let (ratio_x, ratio_y) = (f64::from(width) / w, f64::from(height) / h);
+        let (sx, sy) = match fit {
+            SvgFit::Contain => (ratio_x.min(ratio_y), ratio_x.min(ratio_y)),
+            SvgFit::Cover => (ratio_x.max(ratio_y), ratio_x.max(ratio_y)),
+            SvgFit::Stretch => (ratio_x, ratio_y),
+            SvgFit::Width => (ratio_x, ratio_x),
+            SvgFit::Height => (ratio_y, ratio_y),
+            SvgFit::Zoom(zoom) => (f64::from(zoom), f64::from(zoom)),
+        };
+        let (tx, ty) = ((f64::from(width) - w * sx) / 2.0, (f64::from(height) - h * sy) / 2.0);
+        self.render_with(width, height, [sx as f32, 0.0, 0.0, sy as f32, tx as f32, ty as f32])
     }
 }
