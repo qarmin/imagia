@@ -387,6 +387,12 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// SVG: parses the document once into an [`crate::SvgTree`] that is drawn many times, at any size and with a transform. Uses the fonts, base directory, dpi, font size and limits of this call.
+    #[cfg(feature = "svg")]
+    pub fn svg_tree(&self) -> Result<crate::SvgTree> {
+        crate::SvgTree::parse(self.bytes, &self.options())
+    }
+
     /// SVG: the font size in pixels of the root element and of `em`/`ex` without a `font-size`, 12 by default. Values that are not finite and positive are ignored. Other formats ignore it.
     #[cfg(feature = "svg")]
     pub fn svg_font_size(mut self, size: f64) -> Self {

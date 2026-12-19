@@ -1,0 +1,51 @@
+//! `SvgTree`: parse once, draw many times, with a transform.
+#![cfg(feature = "svg")]
+#![allow(clippy::unwrap_used)]
+
+use imagia::{Decode, Pixels};
+
+const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20.5" height="10" viewBox="0 0 20.5 10"><rect width="10" height="10" fill="#f00"/></svg>"##;
+
+fn rgba(image: &imagia::Image, x: u32, y: u32) -> [u8; 4] {
+    let Pixels::U8(data) = image.pixels() else {
+        panic!("not 8-bit")
+    };
+    let at = ((y * image.width() + x) * 4) as usize;
+    [data[at], data[at + 1], data[at + 2], data[at + 3]]
+}
+
+#[test]
+fn size_is_not_rounded() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    assert_eq!(tree.size(), (20.5, 10.0));
+    let image = tree.render().unwrap();
+    assert_eq!((image.width(), image.height()), (21, 10));
+}
+
+#[test]
+fn same_tree_draws_at_several_sizes() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    for width in [41, 82] {
+        let image = tree.render_stretched(width, 20).unwrap();
+        assert_eq!((image.width(), image.height()), (width, 20));
+        assert_eq!(rgba(&image, 1, 1), [255, 0, 0, 255]);
+        assert_eq!(rgba(&image, width - 2, 1)[3], 0);
+    }
+}
+
+#[test]
+fn transform_flips_and_moves() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    let image = tree.render_with(10, 10, [-1.0, 0.0, 0.0, 1.0, 10.0, 0.0]).unwrap();
+    assert_eq!(rgba(&image, 8, 5), [255, 0, 0, 255]);
+    let image = tree.render_with(30, 30, [1.0, 0.0, 0.0, 1.0, 15.0, 15.0]).unwrap();
+    assert_eq!(rgba(&image, 5, 5)[3], 0);
+    assert_eq!(rgba(&image, 20, 20), [255, 0, 0, 255]);
+}
+
+#[test]
+fn bad_arguments_are_errors() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    tree.render_with(0, 5, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap_err();
+    tree.render_with(5, 5, [f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap_err();
+}

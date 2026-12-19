@@ -92,8 +92,6 @@ pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
 pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>, u32) {
     codecs::j2k_own::ht_enc::encode_block(coefficients, w, h)
 }
-#[cfg(feature = "svg")]
-pub use codecs::SvgFonts;
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k_own::ht_dec::decode_block_half as ht_decode_block_half;
@@ -117,6 +115,8 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 #[cfg(all(feature = "fuzzing", feature = "png"))]
 #[doc(hidden)]
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
+#[cfg(feature = "svg")]
+pub use codecs::{SvgFonts, SvgTree};
 pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
 pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
 pub use encode::{

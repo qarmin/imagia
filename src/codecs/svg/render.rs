@@ -162,6 +162,10 @@ pub(super) struct Frame {
 }
 
 pub(super) fn render(tree: &tree::Tree, width: u32, height: u32, scale: (f32, f32), budget: u64) -> Result<Pixmap> {
+    render_with(tree, width, height, Transform::from_scale(scale.0, scale.1), budget)
+}
+
+pub(super) fn render_with(tree: &tree::Tree, width: u32, height: u32, ts: Transform, budget: u64) -> Result<Pixmap> {
     let mut canvas = Pixmap::new(width, height).ok_or_else(|| Error::InvalidArgument("empty svg canvas".into()))?;
     let canvas_bytes = u64::from(width) * u64::from(height) * BYTES_PER_PIXEL;
     let mut renderer = Renderer {
@@ -170,7 +174,6 @@ pub(super) fn render(tree: &tree::Tree, width: u32, height: u32, scale: (f32, f3
         tiles: HashMap::new(),
         frames: Vec::new(),
     };
-    let ts = Transform::from_scale(scale.0, scale.1);
     renderer.group(&tree.root, ts, &mut canvas)?;
     Ok(canvas)
 }

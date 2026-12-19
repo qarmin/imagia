@@ -2,6 +2,7 @@
 //! renders to RGBA8. Only XML and CSS parsing are crates; the attribute grammar (`attr/`), the path data, what the file
 //! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, `HarfRust` shaping, skrifa outlines).
 
+mod api;
 mod attr;
 mod build;
 mod css;
@@ -29,6 +30,7 @@ mod units;
 pub(crate) use units::Metrics;
 mod viewbox;
 
+pub use api::SvgTree;
 use roxmltree::{Document, ParsingOptions};
 pub use text::SvgFonts;
 
