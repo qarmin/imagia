@@ -3,9 +3,13 @@
 //! bits inside an error tolerance (the JPEG quantisation tables scaled by the quality level). Other half channels named
 //! Y, BY or RY take the same path alone, A is run-length coded, everything else (and all FLOAT channels) is deflated as is.
 
-use super::dwa::{END_OF_BLOCK, HEADER_SIZES, LOSSY_DCT, RLE, UNKNOWN, ZIGZAG, classify, lossy_groups, parse_rules};
-use super::piz::huffman_encode;
-use super::{Channel, f32_to_half, half_to_f32, reorder_and_predict, rle_encode};
+use super::{
+    Channel,
+    dwa::{END_OF_BLOCK, HEADER_SIZES, LOSSY_DCT, RLE, UNKNOWN, ZIGZAG, classify, lossy_groups, parse_rules},
+    f32_to_half, half_to_f32,
+    piz::huffman_encode,
+    reorder_and_predict, rle_encode,
+};
 
 const LEVEL_SCALE: f32 = 100_000.0;
 const VERSION: i64 = 2;
