@@ -98,6 +98,19 @@ impl Pixmap {
         }
     }
 
+    /// Composites the picture over an opaque or translucent backdrop of straight RGBA `color`.
+    pub fn put_over(&mut self, color: [u8; 4]) {
+        let alpha = u32::from(color[3]);
+        let backdrop = [0, 1, 2].map(|i| u32::from(color[i]) * alpha / 255);
+        for p in self.data.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
+            let rest = 255 - u32::from(p[3]);
+            for i in 0..3 {
+                p[i] = (u32::from(p[i]) + (backdrop[i] * rest + 127) / 255).min(255) as u8;
+            }
+            p[3] = (u32::from(p[3]) + (alpha * rest + 127) / 255).min(255) as u8;
+        }
+    }
+
     pub fn data(&self) -> &[u8] {
         &self.data
     }

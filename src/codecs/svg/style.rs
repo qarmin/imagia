@@ -106,6 +106,7 @@ pub(super) struct Style {
     pub clip_rule: FillRule,
     pub anti_alias: bool,
     pub image_filter: super::raster::Filter,
+    pub options: &'static super::options::SvgOptions,
     pub paint_order: [PaintItem; 3],
     pub markers: [Option<Rc<str>>; 3],
     pub dpi: f64,
@@ -135,11 +136,24 @@ impl Style {
             dashes: Vec::new(),
             dash_offset: 0.0,
             visible: true,
-            color: OPAQUE_BLACK,
+            color: metrics
+                .options
+                .current_color
+                .map_or(OPAQUE_BLACK, |[red, green, blue]| Color {
+                    red,
+                    green,
+                    blue,
+                    alpha: u8::MAX,
+                }),
             font_size: metrics.font_size,
             clip_rule: FillRule::Winding,
-            anti_alias: true,
-            image_filter: super::raster::Filter::Bicubic,
+            anti_alias: !metrics.options.aliased_shapes,
+            image_filter: if metrics.options.pixelated_images {
+                super::raster::Filter::Nearest
+            } else {
+                super::raster::Filter::Bicubic
+            },
+            options: metrics.options,
             paint_order: DEFAULT_PAINT_ORDER,
             markers: [None, None, None],
         }

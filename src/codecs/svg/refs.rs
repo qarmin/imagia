@@ -306,6 +306,7 @@ impl<'a> Builder<'a> {
             style: Style::new(Metrics {
                 dpi: scope.style.dpi,
                 font_size: DEFAULT_FONT_SIZE,
+                options: scope.style.options,
             }),
             viewport: scope.viewport,
         };

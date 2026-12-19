@@ -1,8 +1,8 @@
 //! `SvgTree`: parse once, draw many times, with a transform.
 #![cfg(feature = "svg")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::literal_string_with_formatting_args)]
 
-use imagia::{Decode, Pixels, SvgFit};
+use imagia::{Decode, Pixels, SvgFit, SvgOptions};
 
 const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20.5" height="10" viewBox="0 0 20.5 10"><rect width="10" height="10" fill="#f00"/></svg>"##;
 
@@ -105,4 +105,73 @@ fn one_element_is_drawn_alone() {
     assert_eq!(rgba(&image, 6, 6), [255, 0, 0, 255]);
     tree.render_element("nope", 5, 5, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
         .unwrap_err();
+}
+
+fn with(svg: &str, options: &SvgOptions) -> imagia::Image {
+    Decode::new(svg.as_bytes()).svg_options(options).run().unwrap()
+}
+
+#[test]
+fn stylesheet_recolours_by_class_and_wins_over_the_file() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>.a{fill:#00f}</style><rect class="a" width="10" height="10" fill="#f00"/></svg>"##;
+    let options = SvgOptions {
+        stylesheet: Some(".a{fill:#0f0}".into()),
+        ..SvgOptions::default()
+    };
+    assert_eq!(rgba(&with(svg, &options), 5, 5), [0, 255, 0, 255]);
+    assert_eq!(
+        rgba(&Decode::new(svg.as_bytes()).run().unwrap(), 5, 5),
+        [0, 0, 255, 255]
+    );
+}
+
+#[test]
+fn current_color_and_background() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="10" fill="currentColor"/></svg>"#;
+    let options = SvgOptions {
+        current_color: Some([0, 0, 255]),
+        background: Some([255, 255, 0, 255]),
+        ..SvgOptions::default()
+    };
+    let image = with(svg, &options);
+    assert_eq!(rgba(&image, 2, 5), [0, 0, 255, 255]);
+    assert_eq!(rgba(&image, 8, 5), [255, 255, 0, 255]);
+}
+
+#[test]
+fn languages_choose_the_switch_branch() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><switch>
+<rect systemLanguage="de-AT" width="10" height="10" fill="#f00"/>
+<rect systemLanguage="en" width="10" height="10" fill="#00f"/></switch></svg>"##;
+    let german = SvgOptions {
+        languages: vec!["de".into()],
+        ..SvgOptions::default()
+    };
+    assert_eq!(rgba(&with(svg, &german), 5, 5), [255, 0, 0, 255]);
+    assert_eq!(rgba(&with(svg, &SvgOptions::default()), 5, 5), [0, 0, 255, 255]);
+}
+
+#[test]
+fn aliasing_defaults_and_default_size() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4" fill="#000"/></svg>"##;
+    let aliased = SvgOptions {
+        aliased_shapes: true,
+        ..SvgOptions::default()
+    };
+    let image = with(svg, &aliased);
+    for y in 0..10 {
+        for x in 0..10 {
+            assert!(matches!(rgba(&image, x, y)[3], 0 | 255));
+        }
+    }
+    let smooth = with(svg, &SvgOptions::default());
+    assert!((0..10).any(|x| !matches!(rgba(&smooth, x, 1)[3], 0 | 255)));
+    let empty = r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#;
+    assert_eq!(Decode::new(empty.as_bytes()).run().unwrap().width(), 100);
+    let sized = SvgOptions {
+        default_size: Some((16.0, 8.0)),
+        ..SvgOptions::default()
+    };
+    let image = with(empty, &sized);
+    assert_eq!((image.width(), image.height()), (16, 8));
 }

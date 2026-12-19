@@ -35,7 +35,6 @@ const MAX_ELEMENTS: usize = 1 << 20;
 const MAX_DEPTH: usize = 256;
 /// The CSS initial origin of the root element; other elements default to 0 0.
 const ROOT_TRANSFORM_ORIGIN: &str = "50% 50%";
-const SUPPORTED_LANGUAGE: &str = "en";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tag {
@@ -136,6 +135,9 @@ pub(super) struct Builder<'a> {
     pub font_set: Option<super::text::SvgFonts>,
     pub font_cache: Option<super::text::FontCache>,
 }
+
+/// The size of a document with neither a size nor content, as in resvg.
+const EMPTY_SIZE: f64 = 100.0;
 
 pub(super) fn transform(text: &str) -> Option<Transform> {
     let t = parse_transform(text)?;
@@ -311,7 +313,7 @@ impl<'a> Builder<'a> {
             let origin = props.get("transform-origin").unwrap_or(ROOT_TRANSFORM_ORIGIN);
             group.transform = transform_at_origin(props.get("transform"), Some(origin), units);
         }
-        if props.get("display") != Some("none") && conditions_pass(root) {
+        if props.get("display") != Some("none") && conditions_pass(root, self.metrics.options) {
             if let Some(background) = props.get("background-color").and_then(parse_color)
                 && let Some(rect) = super::raster::Rect::from_xywh(0.0, 0.0, width as f32, height as f32)
             {
@@ -373,7 +375,8 @@ impl<'a> Builder<'a> {
                     a.bottom().max(b.bottom()),
                 ),
             });
-        Ok(bounds.map_or((100.0, 100.0), |b| {
+        let fallback = self.metrics.options.default_size.unwrap_or((EMPTY_SIZE, EMPTY_SIZE));
+        Ok(bounds.map_or(fallback, |b| {
             (f64::from(b.right()).max(1.0), f64::from(b.bottom()).max(1.0))
         }))
     }
@@ -429,7 +432,7 @@ impl<'a> Builder<'a> {
         instance: Option<Instance>,
     ) -> Result<()> {
         let props = self.props(node);
-        if props.get("display") == Some("none") || !conditions_pass(node) {
+        if props.get("display") == Some("none") || !conditions_pass(node, parent.style.options) {
             return Ok(());
         }
         let mut scope = parent.clone();
@@ -453,7 +456,7 @@ impl<'a> Builder<'a> {
                 if let Some(child) = node
                     .children()
                     .filter(Node::is_element)
-                    .find(|c| Tag::of(*c) != Tag::Other && conditions_pass(*c))
+                    .find(|c| Tag::of(*c) != Tag::Other && conditions_pass(*c, scope.style.options))
                 {
                     self.element(child, &scope, &mut group.children)?;
                 }
@@ -810,16 +813,12 @@ pub(super) fn aspect_ratio(node: Node) -> AspectRatio {
 }
 
 /// `systemLanguage`, `requiredExtensions` of a `switch` child.
-pub(super) fn conditions_pass(node: Node) -> bool {
+pub(super) fn conditions_pass(node: Node, options: &super::options::SvgOptions) -> bool {
     if node.has_attribute("requiredExtensions") {
         return false;
     }
-    node.attribute("systemLanguage").is_none_or(|langs| {
-        langs
-            .split(',')
-            .map(str::trim)
-            .any(|l| l == SUPPORTED_LANGUAGE || l.strip_prefix(SUPPORTED_LANGUAGE).is_some_and(|r| r.starts_with('-')))
-    })
+    node.attribute("systemLanguage")
+        .is_none_or(|langs| langs.split(',').map(str::trim).any(|l| options.language_matches(l)))
 }
 
 pub(super) fn parse_view_box(node: Node) -> Option<ViewBox> {

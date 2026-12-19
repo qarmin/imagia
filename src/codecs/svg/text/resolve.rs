@@ -104,7 +104,7 @@ fn weight_of(walk: &Walk, index: usize) -> f32 {
     weight
 }
 
-pub(super) fn font_of(walk: &Walk, index: usize) -> FontSpec {
+pub(super) fn font_of(walk: &Walk, index: usize, default_family: Option<&str>) -> FontSpec {
     let style = match walk.find(index, "font-style") {
         Some("italic") => FontStyle::Italic,
         Some("oblique") => FontStyle::Oblique,
@@ -136,7 +136,9 @@ pub(super) fn font_of(walk: &Walk, index: usize) -> FontSpec {
         .and_then(spec::parse_families)
         .unwrap_or_default();
     if families.is_empty() {
-        families.push(NamedFamily::Name(DEFAULT_FONT_FAMILY.to_owned()));
+        families.push(NamedFamily::Name(
+            default_family.unwrap_or(DEFAULT_FONT_FAMILY).to_owned(),
+        ));
     }
     FontSpec {
         families,

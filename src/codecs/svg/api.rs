@@ -58,6 +58,7 @@ pub struct SvgElement {
 pub struct SvgTree {
     tree: tree::Tree,
     limits: Limits,
+    background: Option<[u8; 4]>,
 }
 
 impl std::fmt::Debug for SvgTree {
@@ -71,6 +72,7 @@ impl SvgTree {
         Ok(Self {
             tree: parse_tree(bytes, options)?,
             limits: options.limits,
+            background: options.svg_metrics.options.background,
         })
     }
 
@@ -101,7 +103,10 @@ impl SvgTree {
         }
         self.limits.check(width, height, 4, 1)?;
         let [a, b, c, d, e, f] = transform;
-        let canvas = render(Transform::from_row(a, b, c, d, e, f), self.limits.max_bytes)?;
+        let mut canvas = render(Transform::from_row(a, b, c, d, e, f), self.limits.max_bytes)?;
+        if let Some(background) = self.background {
+            canvas.put_over(background);
+        }
         Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(canvas.into_straight()))
     }
 

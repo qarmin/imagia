@@ -149,7 +149,7 @@ impl<'a> Builder<'a> {
             fill,
             stroke,
             stroke_first: frame.scope.style.stroke_first(),
-            font: font_of(walk, index),
+            font: font_of(walk, index, frame.scope.style.options.default_font_family.as_deref()),
             size,
             caps: FontVariantCaps::parse(
                 walk.find(index, "font-variant-caps")
@@ -299,7 +299,11 @@ impl<'a> Builder<'a> {
             Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr") => WritingMode::TopToBottom,
             _ => WritingMode::LeftToRight,
         };
-        let anti_alias = !matches!(walk.find(0, "text-rendering"), Some("optimizeSpeed"));
+        let anti_alias = match walk.find(0, "text-rendering") {
+            Some("optimizeSpeed") => false,
+            Some(_) => true,
+            None => !scope.style.options.aliased_text,
+        };
         Ok(Layout {
             chunks: state.chunks,
             dx: positions.iter().map(|p| p.dx.unwrap_or(0.0)).collect(),
@@ -422,7 +426,7 @@ impl<'a> Builder<'a> {
 
     fn is_shown(node: Node<'a, 'a>, props: &Props<'a>, scope: &Scope) -> bool {
         props.get("display") != Some("none")
-            && crate::codecs::svg::build::conditions_pass(node)
+            && crate::codecs::svg::build::conditions_pass(node, scope.style.options)
             && crate::codecs::svg::build::transform_at_origin(
                 props.get("transform"),
                 props.get("transform-origin"),

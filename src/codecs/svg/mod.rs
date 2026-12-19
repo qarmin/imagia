@@ -14,6 +14,7 @@ mod image;
 mod linear_rgb;
 mod marker_angles;
 mod markers;
+mod options;
 mod pathdata;
 mod props;
 mod raster;
@@ -31,6 +32,7 @@ pub(crate) use units::Metrics;
 mod viewbox;
 
 pub use api::{SvgBox, SvgElement, SvgFit, SvgTree};
+pub use options::SvgOptions;
 use roxmltree::{Document, ParsingOptions};
 pub use text::SvgFonts;
 
@@ -79,6 +81,9 @@ fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
         builder.font_set = options.svg_fonts.cloned();
         builder.base_dir = options.svg_base_dir;
         builder.metrics = options.svg_metrics;
+        if let Some(css) = &options.svg_metrics.options.stylesheet {
+            builder.sheet.parse_more(css);
+        }
         builder.root(root)
     })
 }
@@ -145,7 +150,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let ratio = options.scale.ratio();
         (ratio, ratio)
     };
-    let canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
+    let mut canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
+    if let Some(background) = options.svg_metrics.options.background {
+        canvas.put_over(background);
+    }
     let rgba = canvas.into_straight();
     Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(rgba))
 }

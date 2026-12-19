@@ -20,6 +20,7 @@ pub(super) const DEFAULT_FONT_SIZE: f64 = 12.0;
 pub(crate) struct Metrics {
     pub dpi: f64,
     pub font_size: f64,
+    pub options: &'static super::options::SvgOptions,
 }
 
 impl Default for Metrics {
@@ -27,6 +28,7 @@ impl Default for Metrics {
         Self {
             dpi: DPI,
             font_size: DEFAULT_FONT_SIZE,
+            options: &super::options::DEFAULT_OPTIONS,
         }
     }
 }

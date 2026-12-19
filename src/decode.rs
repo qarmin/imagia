@@ -393,6 +393,13 @@ impl<'a> Decode<'a> {
         crate::SvgTree::parse(self.bytes, &self.options())
     }
 
+    /// SVG: settings that are not part of the document (languages, aliasing, a style sheet, `currentColor`, background, default size and font family), see [`crate::SvgOptions`]. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_options(mut self, options: &crate::SvgOptions) -> Self {
+        self.svg_metrics.options = options.interned();
+        self
+    }
+
     /// SVG: the font size in pixels of the root element and of `em`/`ex` without a `font-size`, 12 by default. Values that are not finite and positive are ignored. Other formats ignore it.
     #[cfg(feature = "svg")]
     pub fn svg_font_size(mut self, size: f64) -> Self {
