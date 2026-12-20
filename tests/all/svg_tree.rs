@@ -239,7 +239,10 @@ fn render_onto_places_tiles_on_a_sheet() {
 fn colors_are_listed_and_mapped() {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><linearGradient id="g"><stop offset="0" stop-color="#00f"/><stop offset="1" stop-color="#0f0"/></linearGradient></defs><rect width="5" height="10" fill="#f00" stroke="#f00"/><rect x="5" width="5" height="10" fill="url(#g)"/></svg>"##;
     let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
-    assert_eq!(tree.colors(), vec![[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]]);
+    assert_eq!(
+        tree.colors(),
+        vec![[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]]
+    );
     let identity = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
     let image = tree
         .render_recoloured(10, 10, identity, |[r, g, b, a]| [b, g, r, a])
@@ -284,20 +287,23 @@ fn pointer_events_separate_fill_and_stroke() {
 
 #[test]
 fn element_and_text_limits_can_be_lowered() {
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="1" height="1"/><rect width="1" height="1"/><rect width="1" height="1"/></svg>"##;
-    assert!(Decode::new(svg.as_bytes()).svg_tree().is_ok());
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="1" height="1"/><rect width="1" height="1"/><rect width="1" height="1"/></svg>"#;
+    Decode::new(svg.as_bytes()).svg_tree().unwrap();
     let strict = SvgOptions {
         max_elements: Some(2),
         ..SvgOptions::default()
     };
     let err = Decode::new(svg.as_bytes()).svg_options(&strict).svg_tree().unwrap_err();
     assert!(matches!(err, imagia::Error::LimitExceeded { limit: 2, .. }), "{err:?}");
-    let text = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>abcdef</text></svg>"##;
+    let text = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>abcdef</text></svg>"#;
     let strict = SvgOptions {
         max_text_chars: Some(3),
         ..SvgOptions::default()
     };
-    assert!(Decode::new(text.as_bytes()).svg_options(&strict).svg_tree().is_err());
+    Decode::new(text.as_bytes())
+        .svg_options(&strict)
+        .svg_tree()
+        .unwrap_err();
 }
 
 fn clipped_by(shape: &str) -> imagia::Image {
@@ -341,9 +347,12 @@ fn element_in_context_keeps_ancestor_effects() {
     assert_eq!(rgba(&alone, 5, 5), [255, 0, 0, 255]);
     let in_context = tree.render_element_in_context("a", 20, 10, identity).unwrap();
     let [r, g, b, a] = rgba(&in_context, 5, 5);
-    assert!(r == 255 && g == 0 && b == 0 && (127..=129).contains(&a), "{r} {g} {b} {a}");
+    assert!(
+        r == 255 && g == 0 && b == 0 && (127..=129).contains(&a),
+        "{r} {g} {b} {a}"
+    );
     assert_eq!(rgba(&in_context, 15, 5)[3], 0);
-    assert!(tree.render_element_in_context("nope", 5, 5, identity).is_err());
+    tree.render_element_in_context("nope", 5, 5, identity).unwrap_err();
 }
 
 #[test]
@@ -384,7 +393,10 @@ fn filter_colours_are_listed_and_mapped() {
         .render_recoloured(10, 10, identity, |[r, g, b, a]| [b, g, r, a])
         .unwrap();
     assert_eq!(rgba(&image, 5, 5), [255, 0, 0, 255]);
-    assert_eq!(rgba(&tree.render_with(10, 10, identity).unwrap(), 5, 5), [0, 0, 255, 255]);
+    assert_eq!(
+        rgba(&tree.render_with(10, 10, identity).unwrap(), 5, 5),
+        [0, 0, 255, 255]
+    );
 }
 
 #[test]

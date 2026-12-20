@@ -573,7 +573,10 @@ impl<'a> Builder<'a> {
             }
         };
         let Some(bbox) = bbox else {
-            return Some(Arc::new(super::viewbox::clip_of_path(None, super::raster::FillRule::Winding)));
+            return Some(Arc::new(super::viewbox::clip_of_path(
+                None,
+                super::raster::FillRule::Winding,
+            )));
         };
         let (path, rule) = super::css_shape::parse(value, bbox, scope.units())?;
         Some(Arc::new(super::viewbox::clip_of_path(Some(path), rule)))

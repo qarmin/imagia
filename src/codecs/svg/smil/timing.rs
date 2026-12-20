@@ -44,7 +44,12 @@ pub(super) fn clock(text: &str) -> Option<f64> {
         .iter()
         .find_map(|(unit, scale)| body.strip_suffix(unit).map(|n| (n, *scale)))
         .unwrap_or((body, 1.0));
-    number.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| sign * v * scale)
+    number
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(|v| sign * v * scale)
 }
 
 fn duration(text: Option<&str>) -> Option<f64> {
@@ -94,11 +99,7 @@ pub(super) fn sync_reference(token: &str) -> Option<(&str, bool, f64)> {
 }
 
 /// Times of a `begin` or `end` list that do not depend on events; sync references are resolved against `others`.
-pub(super) fn times(
-    list: Option<&str>,
-    default: &[f64],
-    others: &HashMap<String, Timing>,
-) -> Vec<f64> {
+pub(super) fn times(list: Option<&str>, default: &[f64], others: &HashMap<String, Timing>) -> Vec<f64> {
     let Some(list) = list else {
         return default.to_vec();
     };
@@ -139,7 +140,11 @@ impl Timing {
     /// The time the interval that starts at `begin` ends.
     pub(super) fn active_end(&self, begin: f64) -> f64 {
         let natural = begin + self.active_duration();
-        self.ends.iter().copied().find(|e| *e > begin).map_or(natural, |e| e.min(natural))
+        self.ends
+            .iter()
+            .copied()
+            .find(|e| *e > begin)
+            .map_or(natural, |e| e.min(natural))
     }
 
     /// The state at `time`, `None` when the animation has no effect then.
@@ -158,7 +163,11 @@ impl Timing {
             Some(d) => {
                 let cycles = local / d;
                 let part = cycles.fract();
-                if frozen && part == 0.0 && cycles > 0.0 { 1.0 } else { part }
+                if frozen && part == 0.0 && cycles > 0.0 {
+                    1.0
+                } else {
+                    part
+                }
             }
             None => 0.0,
         };

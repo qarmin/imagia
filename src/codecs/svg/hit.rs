@@ -31,7 +31,11 @@ fn collect<'t>(
     if group.opacity <= 0.0 || group.hidden_by_effects() || !passes_clip(group, own, point) {
         return;
     }
-    let owner = if group.id.is_some() { Some((group, parent)) } else { owner };
+    let owner = if group.id.is_some() {
+        Some((group, parent))
+    } else {
+        owner
+    };
     for node in group.children.iter().rev() {
         match node {
             Node::Group(g) => collect(g, own, point, owner, out),
@@ -72,7 +76,9 @@ fn passes_clip(group: &Group, own: Transform, point: Point) -> bool {
     let bbox = group
         .children
         .iter()
-        .fold(None, |acc, n| super::render::union(acc, bounds(n, Transform::identity())))
+        .fold(None, |acc, n| {
+            super::render::union(acc, bounds(n, Transform::identity()))
+        })
         .filter(|b| b.width() > 0.0 && b.height() > 0.0);
     clip_contains(clip, own, bbox, point)
 }
@@ -90,7 +96,10 @@ fn fills_point(group: &Group, parent: Transform, point: Point) -> bool {
     let own = parent.pre_concat(group.transform);
     group.children.iter().any(|node| match node {
         Node::Group(g) => fills_point(g, own, point),
-        Node::Path(p) => p.fill.as_ref().is_some_and(|f| shape_contains(&p.path, own, point, f.rule)),
+        Node::Path(p) => p
+            .fill
+            .as_ref()
+            .is_some_and(|f| shape_contains(&p.path, own, point, f.rule)),
     })
 }
 
@@ -108,7 +117,10 @@ fn hits(node: &PathNode, ts: Transform, point: Point) -> bool {
         HitMode::Painted => painted,
         HitMode::Always => true,
     };
-    let (fill_counts, stroke_counts) = (counts(hit.fill, node.fill.is_some()), counts(hit.stroke, node.stroke.is_some()));
+    let (fill_counts, stroke_counts) = (
+        counts(hit.fill, node.fill.is_some()),
+        counts(hit.stroke, node.stroke.is_some()),
+    );
     if !fill_counts && !stroke_counts {
         return false;
     }
@@ -118,7 +130,13 @@ fn hits(node: &PathNode, ts: Transform, point: Point) -> bool {
     let Ok(contours) = flatten(&node.path, FLATNESS, None, &mut Budget::default()) else {
         return false;
     };
-    if fill_counts && winding_contains(&contours, local, node.fill.as_ref().map_or(FillRule::Winding, |f| f.rule)) {
+    if fill_counts
+        && winding_contains(
+            &contours,
+            local,
+            node.fill.as_ref().map_or(FillRule::Winding, |f| f.rule),
+        )
+    {
         return true;
     }
     if !stroke_counts {

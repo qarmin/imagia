@@ -120,9 +120,9 @@ pub use codecs::{
     SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
 };
 pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
-pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
 #[cfg(feature = "svg")]
 pub use decode::MAX_SVG_FRAMES;
+pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
 pub use encode::{
     BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
 };

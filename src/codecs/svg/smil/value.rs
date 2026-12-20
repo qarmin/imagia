@@ -19,7 +19,9 @@ fn tokens(text: &str) -> Vec<Token> {
                 if text_start < at {
                     out.push(Token::Text(text.get(text_start..at).unwrap_or_default().to_owned()));
                 }
-                out.push(Token::Number(text.get(at..end).and_then(|n| n.parse().ok()).unwrap_or(0.0)));
+                out.push(Token::Number(
+                    text.get(at..end).and_then(|n| n.parse().ok()).unwrap_or(0.0),
+                ));
                 at = end;
                 text_start = end;
             }
@@ -117,11 +119,19 @@ const LINEAR_GAMMA: f64 = 2.4;
 
 fn to_linear(byte: f64) -> f64 {
     let v = byte / 255.0;
-    if v <= LINEAR_THRESHOLD { v / LINEAR_SLOPE } else { ((v + LINEAR_OFFSET) / LINEAR_SCALE).powf(LINEAR_GAMMA) }
+    if v <= LINEAR_THRESHOLD {
+        v / LINEAR_SLOPE
+    } else {
+        ((v + LINEAR_OFFSET) / LINEAR_SCALE).powf(LINEAR_GAMMA)
+    }
 }
 
 fn from_linear(v: f64) -> f64 {
-    let s = if v <= LINEAR_THRESHOLD / LINEAR_SLOPE { v * LINEAR_SLOPE } else { LINEAR_SCALE * v.powf(1.0 / LINEAR_GAMMA) - LINEAR_OFFSET };
+    let s = if v <= LINEAR_THRESHOLD / LINEAR_SLOPE {
+        v * LINEAR_SLOPE
+    } else {
+        LINEAR_SCALE * v.powf(1.0 / LINEAR_GAMMA) - LINEAR_OFFSET
+    };
     s * 255.0
 }
 
@@ -142,7 +152,11 @@ fn color_text(a: &str, b: &str, linear: bool, f: impl Fn(f64, f64) -> f64) -> Op
         channel(a.blue, b.blue),
         channel(a.alpha, b.alpha),
     );
-    let al = if linear { (f(f64::from(a.alpha), f64::from(b.alpha))).round().clamp(0.0, 255.0) as u8 } else { al };
+    let al = if linear {
+        (f(f64::from(a.alpha), f64::from(b.alpha))).round().clamp(0.0, 255.0) as u8
+    } else {
+        al
+    };
     Some(if al == u8::MAX {
         format!("rgb({r},{g},{bl})")
     } else {

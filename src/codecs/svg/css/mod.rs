@@ -215,7 +215,10 @@ fn consume_keyframes<'a>(s: &mut Stream<'a>, out: &mut Vec<Keyframes<'a>>) -> Re
             let offset = match selector.trim() {
                 "from" => Some(0.0),
                 "to" => Some(1.0),
-                percent => percent.strip_suffix('%').and_then(|p| p.trim().parse::<f64>().ok()).map(|p| p / 100.0),
+                percent => percent
+                    .strip_suffix('%')
+                    .and_then(|p| p.trim().parse::<f64>().ok())
+                    .map(|p| p / 100.0),
             };
             if let Some(offset) = offset.filter(|o| (0.0..=1.0).contains(o)) {
                 frames.push((offset, declarations.clone()));

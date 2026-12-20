@@ -136,15 +136,27 @@ impl SvgTree {
     }
 
     /// Draws the document like [`SvgTree::render_with`] into a tile of `width` x `height` and composites it (source over) onto an 8-bit RGBA `canvas` with the top left corner of the tile at (`x`, `y`); the part outside the canvas is dropped. Only the tile is allocated, so sprite sheets and tiled renders never need the whole picture of the document.
-    pub fn render_onto(&self, canvas: &mut Image, x: i32, y: i32, width: u32, height: u32, transform: [f32; 6]) -> Result<()> {
+    pub fn render_onto(
+        &self,
+        canvas: &mut Image,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        transform: [f32; 6],
+    ) -> Result<()> {
         let (canvas_w, canvas_h) = (canvas.width(), canvas.height());
         let channels = canvas.channels();
         if canvas.color() != ColorType::Rgba || canvas.bits() != 8 {
             return Err(Error::InvalidArgument("svg canvas must be 8-bit RGBA".into()));
         }
         let tile = self.render_with(width, height, transform)?;
-        let tile = tile.as_u8().ok_or_else(|| Error::InvalidArgument("svg tile is not 8-bit".into()))?;
-        let pixels = canvas.as_u8_mut().ok_or_else(|| Error::InvalidArgument("svg canvas must be 8-bit RGBA".into()))?;
+        let tile = tile
+            .as_u8()
+            .ok_or_else(|| Error::InvalidArgument("svg tile is not 8-bit".into()))?;
+        let pixels = canvas
+            .as_u8_mut()
+            .ok_or_else(|| Error::InvalidArgument("svg canvas must be 8-bit RGBA".into()))?;
         let (x, y) = (i64::from(x), i64::from(y));
         for row in 0..i64::from(height) {
             let cy = y + row;
@@ -259,14 +271,20 @@ impl SvgTree {
         self.text_layout(id)?.into_iter().find_map(|cell| {
             let [a, b, c, d, e, f] = cell.transform;
             let local = Transform::from_row(a, b, c, d, e, f).invert()?.map(point);
-            let inside = local.x >= 0.0 && local.x <= cell.advance && local.y >= -cell.ascent && local.y <= cell.descent;
+            let inside =
+                local.x >= 0.0 && local.x <= cell.advance && local.y >= -cell.ascent && local.y <= cell.descent;
             inside.then_some(cell.index)
         })
     }
 
     /// The cells of the characters with an index in `range`, for drawing a selection.
     pub fn text_range(&self, id: &str, range: std::ops::Range<usize>) -> Option<Vec<SvgGlyphBox>> {
-        Some(self.text_layout(id)?.into_iter().filter(|c| range.contains(&c.index)).collect())
+        Some(
+            self.text_layout(id)?
+                .into_iter()
+                .filter(|c| range.contains(&c.index))
+                .collect(),
+        )
     }
 
     /// The first element with this `id`.
@@ -371,8 +389,16 @@ fn collect_text(group: &tree::Group, parent: Transform, out: &mut Vec<SvgGlyphBo
     let own = parent.pre_concat(group.transform);
     for cell in group.text.iter().flat_map(|cells| cells.iter()) {
         let transform = own.pre_concat(cell.transform);
-        let rect = Rect::from_xywh(0.0, -cell.ascent, cell.advance, cell.ascent + cell.descent).and_then(|r| r.transform(transform));
-        let (a, b, c, d, e, f) = (transform.sx, transform.ky, transform.kx, transform.sy, transform.tx, transform.ty);
+        let rect = Rect::from_xywh(0.0, -cell.ascent, cell.advance, cell.ascent + cell.descent)
+            .and_then(|r| r.transform(transform));
+        let (a, b, c, d, e, f) = (
+            transform.sx,
+            transform.ky,
+            transform.kx,
+            transform.sy,
+            transform.tx,
+            transform.ty,
+        );
         out.push(SvgGlyphBox {
             ch: cell.ch,
             index: cell.index,
@@ -380,7 +406,15 @@ fn collect_text(group: &tree::Group, parent: Transform, out: &mut Vec<SvgGlyphBo
             advance: cell.advance,
             ascent: cell.ascent,
             descent: cell.descent,
-            bounds: rect.map_or(SvgBox { x: e, y: f, width: 0.0, height: 0.0 }, SvgBox::from_rect),
+            bounds: rect.map_or(
+                SvgBox {
+                    x: e,
+                    y: f,
+                    width: 0.0,
+                    height: 0.0,
+                },
+                SvgBox::from_rect,
+            ),
         });
     }
     for child in child_groups(group) {

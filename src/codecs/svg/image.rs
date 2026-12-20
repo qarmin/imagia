@@ -9,7 +9,7 @@ use super::{
     build::{Builder, Scope, XLINK_NS},
     raster::{FillRule, Filter, PathBuilder, Pixmap, Rect, Transform},
     refs::Slot,
-    tree::{self, Fill, Group, ImagePaint, Paint, PathNode, Hit},
+    tree::{self, Fill, Group, Hit, ImagePaint, Paint, PathNode},
     units::{Axis, Viewport},
     viewbox,
 };

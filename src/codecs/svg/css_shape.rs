@@ -3,9 +3,9 @@
 //! The reference box is the object bounding box (`fill-box`, the default), the box with strokes (`stroke-box`, `border-box`, `margin-box`) or the viewport (`view-box`).
 
 use super::{
+    attr::LengthUnit,
     pathdata,
     raster::{FillRule, Path, PathBuilder, Rect},
-    attr::LengthUnit,
     units::{self, Units},
 };
 
@@ -159,7 +159,10 @@ impl Context {
         let words: Vec<&str> = text.split_whitespace().collect();
         let value = |i: usize| -> Option<(f32, f32)> {
             let word = words.get(side_index(words.len(), i)?)?;
-            Some((self.length(word, Axis::X)?.max(0.0), self.length(word, Axis::Y)?.max(0.0)))
+            Some((
+                self.length(word, Axis::X)?.max(0.0),
+                self.length(word, Axis::Y)?.max(0.0),
+            ))
         };
         let mut radii = [value(0)?, value(1)?, value(2)?, value(3)?];
         let (w, h) = (rect.width(), rect.height());
@@ -258,7 +261,11 @@ impl Context {
     fn path(&self, args: &str) -> Option<(Path, FillRule)> {
         let (rule, data) = match args.split_once(',') {
             Some((rule, data)) if matches!(rule.trim(), "nonzero" | "evenodd") => (
-                if rule.trim() == "evenodd" { FillRule::EvenOdd } else { FillRule::Winding },
+                if rule.trim() == "evenodd" {
+                    FillRule::EvenOdd
+                } else {
+                    FillRule::Winding
+                },
                 data.trim(),
             ),
             _ => (FillRule::Winding, args),

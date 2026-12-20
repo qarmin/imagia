@@ -69,7 +69,10 @@ fn animation_duration_is_reported() {
     let tree = Decode::new(WIDTH.as_bytes()).svg_tree().unwrap();
     assert_eq!(tree.animation_duration(), Some(12.0));
     let still = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
-    assert_eq!(Decode::new(still.as_bytes()).svg_tree().unwrap().animation_duration(), None);
+    assert_eq!(
+        Decode::new(still.as_bytes()).svg_tree().unwrap().animation_duration(),
+        None
+    );
     let endless = WIDTH.replace("fill=\"freeze\"", "repeatCount=\"indefinite\"");
     assert_eq!(
         Decode::new(endless.as_bytes()).svg_tree().unwrap().animation_duration(),
@@ -92,7 +95,8 @@ fn animate_motion_follows_a_path() {
 
 #[test]
 fn hostile_animations_stay_bounded() {
-    let mut svg = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="4">"#);
+    let mut svg =
+        String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="4">"#);
     for _ in 0..20_000 {
         svg.push_str(r#"<animateTransform attributeName="transform" type="translate" from="0" to="1e308" dur="1e-9s" repeatCount="1e308" additive="sum"/>"#);
     }
@@ -131,7 +135,10 @@ fn css_animation_duration_is_reported() {
     let tree = Decode::new(SPINNER.as_bytes()).svg_tree().unwrap();
     assert_eq!(tree.animation_duration(), Some(f64::INFINITY));
     let finite = SPINNER.replace(" infinite", " 2");
-    assert_eq!(Decode::new(finite.as_bytes()).svg_tree().unwrap().animation_duration(), Some(8.0));
+    assert_eq!(
+        Decode::new(finite.as_bytes()).svg_tree().unwrap().animation_duration(),
+        Some(8.0)
+    );
 }
 
 #[test]
@@ -140,13 +147,15 @@ fn svg_frames_follow_the_animation() {
     assert_eq!(frames.len(), 24);
     assert!(frames.iter().all(|f| f.delay_ms == 500));
     let alpha = |i: usize, x: usize| {
-        let imagia::Pixels::U8(data) = frames[i].image.pixels() else { panic!() };
+        let imagia::Pixels::U8(data) = frames[i].image.pixels() else {
+            panic!()
+        };
         data[(5 * frames[i].image.width() as usize + x) * 4 + 3]
     };
     assert_eq!(alpha(0, 10), 0);
     assert_eq!(alpha(23, 15), 255);
     let still = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
     assert_eq!(Decode::new(still.as_bytes()).svg_frames(10.0, 5.0).unwrap().len(), 1);
-    assert!(Decode::new(WIDTH.as_bytes()).svg_frames(0.0, 5.0).is_err());
-    assert!(Decode::new(WIDTH.as_bytes()).svg_frames(1000.0, 100.0).is_err());
+    Decode::new(WIDTH.as_bytes()).svg_frames(0.0, 5.0).unwrap_err();
+    Decode::new(WIDTH.as_bytes()).svg_frames(1000.0, 100.0).unwrap_err();
 }

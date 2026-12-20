@@ -224,7 +224,9 @@ fn split_words(text: &str) -> Vec<&str> {
 }
 
 fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
-    let mut specs: Vec<Spec> = map.get(SHORTHAND).map_or_else(Vec::new, |s| split_list(s).into_iter().map(shorthand).collect());
+    let mut specs: Vec<Spec> = map
+        .get(SHORTHAND)
+        .map_or_else(Vec::new, |s| split_list(s).into_iter().map(shorthand).collect());
     let list = |name: &str| map.get(name).map(|v| split_list(v));
     if let Some(names) = list("animation-name") {
         specs.resize_with(specs.len().max(names.len()), Spec::default);
@@ -239,14 +241,28 @@ fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
             }
         }
     };
-    each(&mut specs, "animation-duration", &|s, v| s.duration = time_value(v).unwrap_or(s.duration));
-    each(&mut specs, "animation-delay", &|s, v| s.delay = time_value(v).unwrap_or(s.delay));
-    each(&mut specs, "animation-iteration-count", &|s, v| {
-        s.iterations = if v == INFINITE { f64::INFINITY } else { v.parse().map_or(s.iterations, |n: f64| n.max(0.0)) };
+    each(&mut specs, "animation-duration", &|s, v| {
+        s.duration = time_value(v).unwrap_or(s.duration)
     });
-    each(&mut specs, "animation-direction", &|s, v| s.direction = Direction::parse(v).unwrap_or(s.direction));
-    each(&mut specs, "animation-fill-mode", &|s, v| s.fill = Fill::parse(v).unwrap_or(s.fill));
-    each(&mut specs, "animation-timing-function", &|s, v| s.easing = Easing::parse(v).unwrap_or(s.easing));
+    each(&mut specs, "animation-delay", &|s, v| {
+        s.delay = time_value(v).unwrap_or(s.delay)
+    });
+    each(&mut specs, "animation-iteration-count", &|s, v| {
+        s.iterations = if v == INFINITE {
+            f64::INFINITY
+        } else {
+            v.parse().map_or(s.iterations, |n: f64| n.max(0.0))
+        };
+    });
+    each(&mut specs, "animation-direction", &|s, v| {
+        s.direction = Direction::parse(v).unwrap_or(s.direction)
+    });
+    each(&mut specs, "animation-fill-mode", &|s, v| {
+        s.fill = Fill::parse(v).unwrap_or(s.fill)
+    });
+    each(&mut specs, "animation-timing-function", &|s, v| {
+        s.easing = Easing::parse(v).unwrap_or(s.easing)
+    });
     specs.retain(|s| !s.name.is_empty() && s.name != "none");
     specs
 }
@@ -256,7 +272,10 @@ fn progress(spec: &Spec, time: f64) -> Option<f64> {
     let local = time - spec.delay;
     let total = spec.duration * spec.iterations;
     if local < 0.0 {
-        return spec.fill.before().then(|| if spec.direction.reversed(0) { 1.0 } else { 0.0 });
+        return spec
+            .fill
+            .before()
+            .then(|| if spec.direction.reversed(0) { 1.0 } else { 0.0 });
     }
     if spec.duration <= 0.0 || local >= total {
         if !spec.fill.after() {
@@ -267,13 +286,25 @@ fn progress(spec: &Spec, time: f64) -> Option<f64> {
             return None;
         }
         let last = (iterations.ceil() - 1.0).max(0.0);
-        let fraction = if iterations.fract() == 0.0 { 1.0 } else { iterations.fract() };
-        return Some(if spec.direction.reversed(last as u64) { 1.0 - fraction } else { fraction });
+        let fraction = if iterations.fract() == 0.0 {
+            1.0
+        } else {
+            iterations.fract()
+        };
+        return Some(if spec.direction.reversed(last as u64) {
+            1.0 - fraction
+        } else {
+            fraction
+        });
     }
     let cycles = local / spec.duration;
     let iteration = cycles.floor();
     let fraction = cycles - iteration;
-    Some(if spec.direction.reversed(iteration as u64) { 1.0 - fraction } else { fraction })
+    Some(if spec.direction.reversed(iteration as u64) {
+        1.0 - fraction
+    } else {
+        fraction
+    })
 }
 
 fn declared<'k, 'a>(frames: &'k [(f64, Vec<Declaration<'a>>)], property: &str) -> Vec<(f64, &'a str)> {
@@ -314,14 +345,24 @@ fn keyframes_named<'s, 'a>(sheet: &'s StyleSheet<'a>, name: &str) -> Option<&'s 
 /// Replaces the animated properties in `map` by their values at `time`.
 pub(super) fn apply<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, sheet: &StyleSheet<'a>, time: f64) {
     for spec in specs(map) {
-        let Some(frames) = keyframes_named(sheet, &spec.name) else { continue };
-        let Some(position) = progress(&spec, time) else { continue };
-        let mut properties: Vec<&str> = frames.frames.iter().flat_map(|(_, d)| d.iter().map(|d| d.name)).collect();
+        let Some(frames) = keyframes_named(sheet, &spec.name) else {
+            continue;
+        };
+        let Some(position) = progress(&spec, time) else {
+            continue;
+        };
+        let mut properties: Vec<&str> = frames
+            .frames
+            .iter()
+            .flat_map(|(_, d)| d.iter().map(|d| d.name))
+            .collect();
         properties.sort_unstable();
         properties.dedup();
         for property in properties {
-            let mut points: Vec<(f64, String)> =
-                declared(&frames.frames, property).into_iter().map(|(o, v)| (o, v.to_owned())).collect();
+            let mut points: Vec<(f64, String)> = declared(&frames.frames, property)
+                .into_iter()
+                .map(|(o, v)| (o, v.to_owned()))
+                .collect();
             let base = super::props::current(map, property).map(str::to_owned);
             if let Some(base) = base {
                 if points.first().is_none_or(|p| p.0 > 0.0) {
@@ -343,6 +384,12 @@ pub(super) fn end_time(map: &HashMap<&'static str, Cow<'_, str>>, sheet: &StyleS
     specs(map)
         .into_iter()
         .filter(|spec| keyframes_named(sheet, &spec.name).is_some())
-        .map(|spec| if spec.fill.after() || spec.duration > 0.0 { spec.delay + spec.duration * spec.iterations } else { spec.delay })
+        .map(|spec| {
+            if spec.fill.after() || spec.duration > 0.0 {
+                spec.delay + spec.duration * spec.iterations
+            } else {
+                spec.delay
+            }
+        })
         .reduce(f64::max)
 }

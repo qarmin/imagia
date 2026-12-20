@@ -86,7 +86,11 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
         "skew" => {
             let x = s.list_angle_degrees()?;
             s.skip_spaces();
-            let y = if s.peek() == Some(b')') { 0.0 } else { s.list_angle_degrees()? };
+            let y = if s.peek() == Some(b')') {
+                0.0
+            } else {
+                s.list_angle_degrees()?
+            };
             TransformMatrix::new(1.0, y.to_radians().tan(), x.to_radians().tan(), 1.0, 0.0, 0.0)
         }
         _ => return None,

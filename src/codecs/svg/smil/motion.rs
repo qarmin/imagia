@@ -2,7 +2,13 @@
 
 use roxmltree::{Document, Node};
 
-use super::{super::{raster::{Budget, Point, flatten}, shapes}, XLINK_NS};
+use super::{
+    super::{
+        raster::{Budget, Point, flatten},
+        shapes,
+    },
+    XLINK_NS,
+};
 
 const FLATNESS: f32 = 0.1;
 const SEGMENT_BUDGET: usize = 1 << 16;
@@ -31,7 +37,9 @@ fn path_points(node: Node, doc: &Document) -> Option<Vec<Point>> {
         .children()
         .find(|c| c.is_element() && c.tag_name().name() == "mpath")
     {
-        let href = mpath.attribute("href").or_else(|| mpath.attribute((XLINK_NS, "href")))?;
+        let href = mpath
+            .attribute("href")
+            .or_else(|| mpath.attribute((XLINK_NS, "href")))?;
         let id = href.trim().strip_prefix('#')?;
         doc.descendants()
             .find(|n| n.is_element() && n.attribute("id") == Some(id))?
@@ -67,7 +75,10 @@ pub(super) fn transform_at(node: Node, doc: &Document, fraction: f64) -> Option<
         Some(angle) => Rotate::Fixed(angle.parse().ok()?),
         None => Rotate::Fixed(0.0),
     };
-    let lengths: Vec<f32> = points.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).collect();
+    let lengths: Vec<f32> = points
+        .windows(2)
+        .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
+        .collect();
     let total: f32 = lengths.iter().sum();
     let mut remaining = fraction.clamp(0.0, 1.0) as f32 * total;
     let (mut at, mut angle) = (*points.first()?, 0.0f32);

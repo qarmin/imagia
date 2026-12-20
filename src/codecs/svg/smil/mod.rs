@@ -58,7 +58,8 @@ fn target_of<'a>(doc: &'a Document, node: Node<'a, 'a>) -> Option<Node<'a, 'a>> 
     match href {
         Some(href) => {
             let id = href.strip_prefix('#')?;
-            doc.descendants().find(|n| n.is_element() && n.attribute("id") == Some(id))
+            doc.descendants()
+                .find(|n| n.is_element() && n.attribute("id") == Some(id))
         }
         None => node.parent_element(),
     }
@@ -145,7 +146,10 @@ fn resolve_times(animations: &mut [Animation]) {
         .filter_map(|(i, a)| a.node.attribute("id").map(|id| (id.to_owned(), i)))
         .collect();
     for _ in 0..SYNC_ROUNDS {
-        let named: HashMap<String, Timing> = ids.iter().map(|(id, i)| (id.clone(), animations[*i].timing.clone())).collect();
+        let named: HashMap<String, Timing> = ids
+            .iter()
+            .map(|(id, i)| (id.clone(), animations[*i].timing.clone()))
+            .collect();
         for a in animations.iter_mut() {
             a.timing.begins = timing::times(a.node.attribute("begin"), &[0.0], &named);
             a.timing.ends = timing::times(a.node.attribute("end"), &[], &named);
@@ -185,7 +189,11 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
         list.split(SEPARATOR).map(|v| v.trim().to_owned()).collect()
     } else {
         let from = node.attribute("from").map(str::trim);
-        let zero = || (kind == Kind::Transform).then(|| zero_like(node.attribute("by").or(node.attribute("to"))?)).flatten();
+        let zero = || {
+            (kind == Kind::Transform)
+                .then(|| zero_like(node.attribute("by").or(node.attribute("to"))?))
+                .flatten()
+        };
         let from_value = from.map(str::to_owned).or_else(|| {
             if kind == Kind::Transform && node.attribute("additive").is_none_or(|a| a.trim() != "sum") {
                 zero()
@@ -205,13 +213,21 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
     }
     let mode = node.attribute("calcMode").map_or("linear", str::trim);
     let key_times: Option<Vec<f64>> = node.attribute("keyTimes").and_then(|k| {
-        k.split(SEPARATOR).map(|t| t.trim().parse::<f64>().ok()).collect::<Option<Vec<_>>>()
+        k.split(SEPARATOR)
+            .map(|t| t.trim().parse::<f64>().ok())
+            .collect::<Option<Vec<_>>>()
     });
     let n = values.len();
-    let key_times = key_times.filter(|k| k.len() == n && k.windows(2).all(|w| w[0] <= w[1])).unwrap_or_else(|| {
-        let steps = if mode == "discrete" { n } else { n.saturating_sub(1).max(1) };
-        (0..n).map(|i| i as f64 / steps as f64).collect()
-    });
+    let key_times = key_times
+        .filter(|k| k.len() == n && k.windows(2).all(|w| w[0] <= w[1]))
+        .unwrap_or_else(|| {
+            let steps = if mode == "discrete" {
+                n
+            } else {
+                n.saturating_sub(1).max(1)
+            };
+            (0..n).map(|i| i as f64 / steps as f64).collect()
+        });
     if n == 1 {
         return Some(values[0].clone());
     }
@@ -224,21 +240,38 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
     }
     let segment = key_times.iter().rposition(|k| *k <= fraction).unwrap_or(0).min(n - 2);
     let span = key_times[segment + 1] - key_times[segment];
-    let mut local = if span > 0.0 { (fraction - key_times[segment]) / span } else { 1.0 };
+    let mut local = if span > 0.0 {
+        (fraction - key_times[segment]) / span
+    } else {
+        1.0
+    };
     if mode == "spline" {
         let splines: Vec<[f64; 4]> = node
             .attribute("keySplines")
-            .map(|s| s.split(SEPARATOR).filter_map(|one| {
-                let v: Vec<f64> = one.split([' ', ',']).filter(|p| !p.is_empty()).filter_map(|p| p.parse().ok()).collect();
-                <[f64; 4]>::try_from(v).ok()
-            }).collect())
+            .map(|s| {
+                s.split(SEPARATOR)
+                    .filter_map(|one| {
+                        let v: Vec<f64> = one
+                            .split([' ', ','])
+                            .filter(|p| !p.is_empty())
+                            .filter_map(|p| p.parse().ok())
+                            .collect();
+                        <[f64; 4]>::try_from(v).ok()
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         if let Some(spline) = splines.get(segment) {
             local = value::spline(*spline, local);
         }
     }
     let linear = node.attribute("color-interpolation").map(str::trim) == Some("linearRGB");
-    Some(value::lerp(&values[segment], &values[segment + 1], local.clamp(0.0, 1.0), linear))
+    Some(value::lerp(
+        &values[segment],
+        &values[segment + 1],
+        local.clamp(0.0, 1.0),
+        linear,
+    ))
 }
 
 /// The neutral value shaped like `sample` (`0 0` for `10 20`), the start of a `by` transform.

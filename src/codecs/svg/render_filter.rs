@@ -73,18 +73,29 @@ impl Renderer {
             let mut budget = std::mem::take(&mut self.layer_budget);
             let recolor = self.recolor.clone();
             let recoloured = recolor.is_some();
-            let map = |c: [f32; 4]| recolor.as_ref().map_or(c, |r| r(super::raster::Color::from_rgba(c)).rgba());
+            let map = |c: [f32; 4]| {
+                recolor
+                    .as_ref()
+                    .map_or(c, |r| r(super::raster::Color::from_rgba(c)).rgba())
+            };
             let result = group.filters.iter().try_for_each(|f| {
-                filter::apply(f, &mut layer, layer_ts, &mut budget, &mut |root, ts, (w, h), left| {
-                    std::mem::swap(&mut self.layer_budget, left);
-                    let outer = std::mem::take(&mut self.frames);
-                    let image = self
-                        .layer(w, h)
-                        .and_then(|mut p| self.group(root, ts, &mut p).map(|()| p));
-                    self.frames = outer;
-                    std::mem::swap(&mut self.layer_budget, left);
-                    image
-                }, recoloured.then_some(&map as &dyn Fn([f32; 4]) -> [f32; 4]))
+                filter::apply(
+                    f,
+                    &mut layer,
+                    layer_ts,
+                    &mut budget,
+                    &mut |root, ts, (w, h), left| {
+                        std::mem::swap(&mut self.layer_budget, left);
+                        let outer = std::mem::take(&mut self.frames);
+                        let image = self
+                            .layer(w, h)
+                            .and_then(|mut p| self.group(root, ts, &mut p).map(|()| p));
+                        self.frames = outer;
+                        std::mem::swap(&mut self.layer_budget, left);
+                        image
+                    },
+                    recoloured.then_some(&map as &dyn Fn([f32; 4]) -> [f32; 4]),
+                )
             });
             self.layer_budget = budget;
             result

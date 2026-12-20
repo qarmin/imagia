@@ -418,7 +418,9 @@ impl<'a> Decode<'a> {
     #[cfg(feature = "svg")]
     pub fn svg_frames(self, fps: f64, seconds: f64) -> Result<Vec<crate::Frame>> {
         if !(fps.is_finite() && fps > 0.0 && seconds.is_finite() && seconds >= 0.0) {
-            return Err(Error::InvalidArgument("svg frame rate and duration must be positive".into()));
+            return Err(Error::InvalidArgument(
+                "svg frame rate and duration must be positive".into(),
+            ));
         }
         let format = match self.format {
             Some(f) => f,
@@ -430,7 +432,9 @@ impl<'a> Decode<'a> {
         let end = self.svg_tree()?.animation_duration().map_or(0.0, |d| d.min(seconds));
         let count = (end * fps).ceil().max(1.0);
         if count > f64::from(MAX_SVG_FRAMES) {
-            return Err(Error::InvalidArgument(format!("{count} svg frames, at most {MAX_SVG_FRAMES}")));
+            return Err(Error::InvalidArgument(format!(
+                "{count} svg frames, at most {MAX_SVG_FRAMES}"
+            )));
         }
         let delay_ms = (MS_PER_SECOND / fps).round() as u32;
         (0..count as u32)

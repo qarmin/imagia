@@ -65,7 +65,9 @@ fn element(node: Node, changes: &HashMap<NodeId, Changes>, out: &mut String) {
     let own = changes.get(&node.id());
     for attribute in node.attributes() {
         let attr_name = prefixed(node, attribute.namespace(), attribute.name());
-        let replaced = own.is_some_and(|c| attribute.namespace().is_none() && c.attributes.iter().any(|(n, _)| n == attribute.name()));
+        let replaced = own.is_some_and(|c| {
+            attribute.namespace().is_none() && c.attributes.iter().any(|(n, _)| n == attribute.name())
+        });
         if replaced {
             continue;
         }

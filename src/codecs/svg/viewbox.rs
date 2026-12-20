@@ -3,7 +3,7 @@
 use super::{
     attr::{Align, AspectRatio, ViewBox},
     raster::{FillRule, PathBuilder, Transform},
-    tree::{ClipPath, Fill, Group, Node, Paint, PathNode, Hit},
+    tree::{ClipPath, Fill, Group, Hit, Node, Paint, PathNode},
 };
 
 /// Maps the view box into a viewport of `width` x `height` (the viewport starts at the origin).

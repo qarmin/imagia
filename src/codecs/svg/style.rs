@@ -1,12 +1,12 @@
 //! Inherited presentation properties (fill, stroke, colour, font size) of the element being built.
 
-use std::{sync::Arc, str::FromStr};
+use std::{str::FromStr, sync::Arc};
 
 use super::{
-    tree::Pointer,
     attr::{Color, LengthUnit, Paint, PaintFallback, length_list, parse_color, parse_paint},
     props::Props,
     raster::{BlendMode, FillRule, LineCap, LineJoin},
+    tree::Pointer,
     units::{self, Axis, Metrics, Units, Viewport},
 };
 

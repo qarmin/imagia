@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-    raster::Color,
     filter::Primitive,
+    raster::Color,
     tree::{Group, Node, Paint},
 };
 
@@ -47,7 +47,10 @@ fn walk(group: &Group, out: &mut Vec<[u8; 4]>, patterns: &mut Vec<*const super::
         match node {
             Node::Group(g) => walk(g, out, patterns),
             Node::Path(path) => {
-                let paints = [path.fill.as_ref().map(|f| &f.paint), path.stroke.as_ref().map(|s| &s.paint)];
+                let paints = [
+                    path.fill.as_ref().map(|f| &f.paint),
+                    path.stroke.as_ref().map(|s| &s.paint),
+                ];
                 for paint in paints.into_iter().flatten() {
                     paint_colors(paint, out, patterns);
                 }
