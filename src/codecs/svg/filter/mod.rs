@@ -30,7 +30,7 @@ pub(super) fn urls(text: &str) -> Vec<&str> {
         .collect()
 }
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{
     raster::BlendMode,
@@ -184,7 +184,7 @@ pub(super) enum Primitive {
         channels: [Channel; 2],
     },
     Lighting(Lighting),
-    Image(Rc<Group>),
+    Image(Arc<Group>),
 }
 
 /// A rectangle of pixels of a plane, from `x0`, `y0` inclusive to `x1`, `y1` exclusive.

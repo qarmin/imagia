@@ -4,7 +4,6 @@
 use std::{
     collections::HashMap,
     path::Path as FsPath,
-    rc::Rc,
     sync::{Arc, OnceLock},
 };
 
@@ -241,7 +240,7 @@ pub struct Instance {
     pub font: Font,
     pub plans: Vec<harfrust::ShapePlan>,
     outlines: HashMap<u32, Option<Path>>,
-    bitmaps: HashMap<u32, Option<Rc<GlyphBitmap>>>,
+    bitmaps: HashMap<u32, Option<Arc<GlyphBitmap>>>,
     /// Whether the font has any colour glyph source (`COLR`, bitmap strikes, `SVG `).
     pub colorful: bool,
 }
@@ -264,13 +263,13 @@ impl FontCache {
     }
 
     /// The embedded picture of a glyph, if the font has one.
-    pub fn bitmap(&mut self, id: ID, variations: &[VariationSetting], glyph: u32) -> Option<Rc<GlyphBitmap>> {
+    pub fn bitmap(&mut self, id: ID, variations: &[VariationSetting], glyph: u32) -> Option<Arc<GlyphBitmap>> {
         let instance = self.instance(id, variations).filter(|i| i.colorful)?;
         let upem = instance.font.metrics().raw_units_per_em;
         instance
             .bitmaps
             .entry(glyph)
-            .or_insert_with(|| bitmap_glyph(&instance.font, glyph, f32::from(upem)).map(Rc::new))
+            .or_insert_with(|| bitmap_glyph(&instance.font, glyph, f32::from(upem)).map(Arc::new))
             .clone()
     }
 }
@@ -283,7 +282,7 @@ struct Loaded {
 pub struct FontCache {
     fonts: SvgFonts,
     loaded: HashMap<ID, Option<Loaded>>,
-    resolved: HashMap<FontSpec, Option<Rc<Resolved>>>,
+    resolved: HashMap<FontSpec, Option<Arc<Resolved>>>,
 }
 
 fn skrifa_variation(v: VariationSetting) -> Variation {
@@ -318,7 +317,7 @@ impl FontCache {
     }
 
     /// The face for a font specification, its metrics fixed (`None` when nothing matches or the face is unusable).
-    pub fn select(&mut self, spec: &FontSpec) -> Option<Rc<Resolved>> {
+    pub fn select(&mut self, spec: &FontSpec) -> Option<Arc<Resolved>> {
         if let Some(found) = self.resolved.get(spec) {
             return found.clone();
         }
@@ -370,10 +369,10 @@ impl FontCache {
         })
     }
 
-    pub fn resolve(&mut self, id: ID, variations: &[VariationSetting]) -> Option<Rc<Resolved>> {
+    pub fn resolve(&mut self, id: ID, variations: &[VariationSetting]) -> Option<Arc<Resolved>> {
         let instance = self.instance(id, variations)?;
         let metrics = metrics_of(&instance.font)?;
-        Some(Rc::new(Resolved { id, metrics }))
+        Some(Arc::new(Resolved { id, metrics }))
     }
 
     pub fn instance(&mut self, id: ID, variations: &[VariationSetting]) -> Option<&mut Instance> {
@@ -421,7 +420,7 @@ impl FontCache {
 
 /// An embedded colour picture of a glyph (`sbix`, `CBDT`) of the largest strike.
 pub struct GlyphBitmap {
-    pub pixmap: Rc<Pixmap>,
+    pub pixmap: Arc<Pixmap>,
     /// The font units of the glyph per pixel of the picture.
     pub pixel_size: f32,
     /// The lower left corner of the picture in pixels from the glyph origin, y up.
@@ -460,7 +459,7 @@ fn bitmap_glyph(font: &Font, glyph: u32, units_per_em: f32) -> Option<GlyphBitma
         Origin::TopLeft => top_or_bottom - height,
     };
     Some(GlyphBitmap {
-        pixmap: Rc::new(pixmap),
+        pixmap: Arc::new(pixmap),
         pixel_size: units_per_em / f32::from(found.ppem_y().max(1)),
         left: found.inner_x_bearing() as f32,
         bottom,

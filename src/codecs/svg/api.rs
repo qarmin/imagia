@@ -72,7 +72,7 @@ pub struct SvgElement {
 
 /// A parsed SVG document that can be drawn many times (at several sizes, with a transform) without parsing again.
 ///
-/// Fonts, the dpi and the base directory are bound when it is parsed. It is not `Send`: the document keeps shared references.
+/// Fonts, the dpi and the base directory are bound when it is parsed. It is `Send` and `Sync`: parse once, draw from several threads.
 pub struct SvgTree {
     tree: tree::Tree,
     limits: Limits,
@@ -177,7 +177,7 @@ impl SvgTree {
         transform: [f32; 6],
         map: impl Fn([u8; 4]) -> [u8; 4] + 'static,
     ) -> Result<Image> {
-        let recolor: render::Recolor = std::rc::Rc::new(move |c| recolor::from_rgba8(map(recolor::to_rgba8(c))));
+        let recolor: render::Recolor = std::sync::Arc::new(move |c| recolor::from_rgba8(map(recolor::to_rgba8(c))));
         self.draw(width, height, transform, |ts, budget| {
             render::render_group_recoloured(&self.tree.root, width, height, ts, budget, Some(recolor))
         })

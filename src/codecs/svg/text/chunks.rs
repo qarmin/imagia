@@ -1,7 +1,7 @@
 //! Splits the content of a `text` element into chunks (runs that start at an absolute position) of spans (runs with
 //! one style), and resolves the per-character positions, offsets and rotations.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use roxmltree::Node;
 
@@ -363,7 +363,7 @@ impl<'a> Builder<'a> {
             state.chars += count;
             return Ok(());
         };
-        let style = Rc::new(style);
+        let style = Arc::new(style);
         let vertical = matches!(
             walk.find(0, "writing-mode"),
             Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr")

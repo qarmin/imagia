@@ -1,6 +1,6 @@
 //! `COLR` colour glyphs (version 0 layers and version 1 paint graphs) as groups of clipped fills in font units, y up.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use skrifa::{
     GlyphId,
@@ -153,7 +153,7 @@ impl Painter<'_> {
         let stops = self.stops(stops);
         let fallback = stops.first().map(|s| s.1);
         Paint::Gradient(
-            Rc::new(Gradient {
+            Arc::new(Gradient {
                 kind,
                 bbox_units: false,
                 transform: Transform::identity(),
@@ -176,7 +176,7 @@ impl Painter<'_> {
         let mut group = Group::new(Transform::identity());
         let mut children = Group::new(Transform::identity());
         children.children.push(filled(path, Paint::Color(Color::BLACK)));
-        group.clip = Some(Rc::new(ClipPath {
+        group.clip = Some(Arc::new(ClipPath {
             transform: Transform::identity(),
             bbox_units: false,
             children,

@@ -1,6 +1,6 @@
 //! From the XML tree to the render tree: structure (`g`, `use`, `symbol`, nested `svg`, `switch`) and shapes.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 use roxmltree::{Document, Node, NodeId};
 
@@ -116,9 +116,9 @@ pub(super) struct Builder<'a> {
     pub ids: HashMap<&'a str, Node<'a, 'a>>,
     pub sheet: StyleSheet<'a>,
     pub gradients: HashMap<&'a str, Option<Paint>>,
-    pub clips: HashMap<&'a str, Option<Rc<ClipPath>>>,
-    pub masks: HashMap<(&'a str, Option<MaskType>), Option<Rc<Mask>>>,
-    pub patterns: HashMap<&'a str, Option<Rc<tree::Pattern>>>,
+    pub clips: HashMap<&'a str, Option<Arc<ClipPath>>>,
+    pub masks: HashMap<(&'a str, Option<MaskType>), Option<Arc<Mask>>>,
+    pub patterns: HashMap<&'a str, Option<Arc<tree::Pattern>>>,
     pub cuts: Option<std::collections::HashSet<super::refs::PaintSlot>>,
     pub resolving: Vec<&'a str>,
     pub in_clip: bool,
@@ -469,7 +469,7 @@ impl<'a> Builder<'a> {
         }
         let mut group = Group::new(ts);
         if self.use_stack.is_empty() {
-            group.id = node.attribute("id").filter(|id| !id.is_empty()).map(Rc::from);
+            group.id = node.attribute("id").filter(|id| !id.is_empty()).map(Arc::from);
         }
         match tag {
             Tag::Shape(shape) => self.shape(shape, node, &scope, &mut group.children)?,
@@ -550,7 +550,7 @@ impl<'a> Builder<'a> {
     }
 
     /// `clip-path` with a CSS basic shape; a value that is not one leaves the element unclipped.
-    fn shape_clip(group: &Group, value: &str, scope: &Scope) -> Option<Rc<ClipPath>> {
+    fn shape_clip(group: &Group, value: &str, scope: &Scope) -> Option<Arc<ClipPath>> {
         use super::css_shape::ReferenceBox;
         let bbox = match super::css_shape::reference_box(value) {
             ReferenceBox::Fill => super::render::object_bbox(&group.children)
@@ -573,10 +573,10 @@ impl<'a> Builder<'a> {
             }
         };
         let Some(bbox) = bbox else {
-            return Some(Rc::new(super::viewbox::clip_of_path(None, super::raster::FillRule::Winding)));
+            return Some(Arc::new(super::viewbox::clip_of_path(None, super::raster::FillRule::Winding)));
         };
         let (path, rule) = super::css_shape::parse(value, bbox, scope.units())?;
-        Some(Rc::new(super::viewbox::clip_of_path(Some(path), rule)))
+        Some(Arc::new(super::viewbox::clip_of_path(Some(path), rule)))
     }
 
     fn use_element(&mut self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) -> Result<()> {
@@ -606,7 +606,7 @@ impl<'a> Builder<'a> {
             group.context = Some(tree::ContextFrame::Own);
         }
         let mut scope = scope.clone();
-        scope.style.context = Some(Rc::new(context));
+        scope.style.context = Some(Arc::new(context));
         let scope = &scope;
         let instance = Instance {
             width: units.attr(node, "width", Axis::X),
@@ -661,7 +661,7 @@ impl<'a> Builder<'a> {
         self.children(node, &inner_scope, &mut inner.children)?;
         let mut clipped = Group::new(Transform::identity());
         if props.get("overflow").is_none_or(|o| !matches!(o, "visible" | "auto")) {
-            clipped.clip = Some(Rc::new(viewbox::rect_clip(x, y, width, height)));
+            clipped.clip = Some(Arc::new(viewbox::rect_clip(x, y, width, height)));
         }
         clipped.children.push(tree::Node::Group(inner));
         group.children.push(tree::Node::Group(clipped));
@@ -796,7 +796,7 @@ impl<'a> Builder<'a> {
                 c.set_alpha(1.0);
                 Some(Paint::Color(c))
             }
-            Some(server @ (Paint::Gradient(..) | Paint::Pattern(_))) => Some(Paint::Context(Rc::new(server))),
+            Some(server @ (Paint::Gradient(..) | Paint::Pattern(_))) => Some(Paint::Context(Arc::new(server))),
             Some(context @ Paint::Context(_)) => Some(context),
             Some(Paint::Image(_)) | None => None,
         })

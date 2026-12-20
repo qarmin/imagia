@@ -1,7 +1,7 @@
 //! Applying a filter to a rendered layer: the graph is evaluated on whole-layer planes of premultiplied RGBA8,
 //! every primitive computing only its subregion, in the colour space the primitive asks for.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{
     Area, Filter, Input, Primitive,
@@ -27,9 +27,9 @@ type RenderImage<'r> = dyn FnMut(&Group, Transform, (u32, u32), &mut u64) -> Res
 type Cell = [i64; 4];
 
 struct Value {
-    data: Rc<Vec<u8>>,
+    data: Arc<Vec<u8>>,
     space: Space,
-    other: Option<Rc<Vec<u8>>>,
+    other: Option<Arc<Vec<u8>>>,
     cell: Cell,
 }
 
@@ -58,25 +58,25 @@ impl Pool<'_> {
 
     fn release(&mut self, value: Value) {
         for rc in std::iter::once(value.data).chain(value.other) {
-            if let Ok(plane) = Rc::try_unwrap(rc) {
+            if let Ok(plane) = Arc::try_unwrap(rc) {
                 self.give_back(&plane);
                 Scratch::give(plane);
             }
         }
     }
 
-    fn view(&mut self, value: &mut Value, space: Space) -> Result<Rc<Vec<u8>>> {
+    fn view(&mut self, value: &mut Value, space: Space) -> Result<Arc<Vec<u8>>> {
         if value.space == space {
-            return Ok(Rc::clone(&value.data));
+            return Ok(Arc::clone(&value.data));
         }
         if let Some(other) = &value.other {
-            return Ok(Rc::clone(other));
+            return Ok(Arc::clone(other));
         }
         let mut converted = self.plane()?;
         converted.copy_from_slice(&value.data);
         color_space::convert(&mut converted, space);
-        let converted = Rc::new(converted);
-        value.other = Some(Rc::clone(&converted));
+        let converted = Arc::new(converted);
+        value.other = Some(Arc::clone(&converted));
         Ok(converted)
     }
 }
@@ -183,7 +183,7 @@ pub(in crate::codecs::svg) fn apply(
             plane[region.row(y, width)].copy_from_slice(&layer.data()[region.row(y, width)]);
         }
         Value {
-            data: Rc::new(plane),
+            data: Arc::new(plane),
             space: Space::Srgb,
             other: None,
             cell: source_cell,
@@ -219,7 +219,7 @@ pub(in crate::codecs::svg) fn apply(
                             let mut plane = pool.plane()?;
                             simple::alpha(&graphic.data, &mut plane);
                             *alpha_only = Some(Value {
-                                data: Rc::new(plane),
+                                data: Arc::new(plane),
                                 space: Space::Srgb,
                                 other: None,
                                 cell: source_cell,
@@ -277,7 +277,7 @@ pub(in crate::codecs::svg) fn apply(
                 }
             }
             results[index] = Some(Value {
-                data: Rc::new(dst),
+                data: Arc::new(dst),
                 space,
                 other: None,
                 cell,

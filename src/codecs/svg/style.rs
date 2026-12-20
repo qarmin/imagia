@@ -1,6 +1,6 @@
 //! Inherited presentation properties (fill, stroke, colour, font size) of the element being built.
 
-use std::{rc::Rc, str::FromStr};
+use std::{sync::Arc, str::FromStr};
 
 use super::{
     tree::Pointer,
@@ -88,7 +88,7 @@ pub(super) struct ContextPaint {
 
 #[derive(Clone)]
 pub(super) struct Style {
-    pub context: Option<Rc<ContextPaint>>,
+    pub context: Option<Arc<ContextPaint>>,
     pub fill: PaintSpec,
     pub fill_opacity: f32,
     pub fill_rule: FillRule,
@@ -110,7 +110,7 @@ pub(super) struct Style {
     pub image_filter: super::raster::Filter,
     pub options: &'static super::options::SvgOptions,
     pub paint_order: [PaintItem; 3],
-    pub markers: [Option<Rc<str>>; 3],
+    pub markers: [Option<Arc<str>>; 3],
     pub dpi: f64,
 }
 
@@ -313,7 +313,7 @@ impl Style {
         }
         for kind in MarkerKind::ALL {
             if let Some(v) = props.get(kind.property()) {
-                self.markers[kind as usize] = super::build::func_iri(v).map(Rc::from);
+                self.markers[kind as usize] = super::build::func_iri(v).map(Arc::from);
             }
         }
         if let Some(filter) = props.get("image-rendering").and_then(super::image::filter_of) {

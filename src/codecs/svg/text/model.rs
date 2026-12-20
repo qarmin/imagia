@@ -1,6 +1,6 @@
 //! The data of the laid out text: spans with their styles, chunks and the per-character offsets.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use roxmltree::Node;
 
@@ -160,7 +160,7 @@ impl SpanStyle {
 pub(super) struct Span {
     pub start: usize,
     pub end: usize,
-    pub style: Rc<SpanStyle>,
+    pub style: Arc<SpanStyle>,
 }
 
 /// The geometry a `textPath` chunk follows.
@@ -172,7 +172,7 @@ pub(super) struct PathFlow {
 #[derive(Clone)]
 pub(super) enum Flow {
     Linear,
-    Path(Rc<PathFlow>),
+    Path(Arc<PathFlow>),
 }
 
 pub(super) struct Chunk {
@@ -204,7 +204,7 @@ impl Chunk {
         }
     }
 
-    pub fn push_char(&mut self, c: char, style: &Rc<SpanStyle>, new_span: bool) {
+    pub fn push_char(&mut self, c: char, style: &Arc<SpanStyle>, new_span: bool) {
         let (start, len) = (self.text.len(), c.len_utf8());
         if new_span || self.spans.is_empty() {
             self.spans.push(Span {

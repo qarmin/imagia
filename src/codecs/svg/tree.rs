@@ -1,6 +1,6 @@
 //! The simplified render tree: groups and paths with every style resolved (the counterpart of usvg's tree).
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{
     attr::{AspectRatio, ViewBox},
@@ -25,11 +25,11 @@ pub(super) enum Node {
 pub(super) struct Group {
     pub transform: Transform,
     pub opacity: f32,
-    pub clip: Option<Rc<ClipPath>>,
-    pub mask: Option<Rc<Mask>>,
+    pub clip: Option<Arc<ClipPath>>,
+    pub mask: Option<Arc<Mask>>,
     pub blend: BlendMode,
     pub isolate: bool,
-    pub filters: Vec<Rc<Filter>>,
+    pub filters: Vec<Arc<Filter>>,
     /// The object box when it is not the union of the children (a cropped image).
     pub bounds: Option<Rect>,
     /// The object bounding box used by `objectBoundingBox` units when it is not the union of the children (text).
@@ -39,9 +39,9 @@ pub(super) struct Group {
     pub markers: bool,
     pub children: Vec<Node>,
     /// The `id` of the element, unless it was drawn through a `use`.
-    pub id: Option<Rc<str>>,
+    pub id: Option<Arc<str>>,
     /// The laid out characters of a `text` element, in the space of the group's parent.
-    pub text: Option<Rc<Vec<TextCluster>>>,
+    pub text: Option<Arc<Vec<TextCluster>>>,
 }
 
 /// One character cell of laid out text: the box `0, -ascent` to `advance, descent` under `transform`.
@@ -219,15 +219,15 @@ pub(super) struct Stroke {
 pub(super) enum Paint {
     Color(Color),
     /// With the colour to use when the box of the shape is empty.
-    Gradient(Rc<Gradient>, Option<Color>),
-    Pattern(Rc<Pattern>),
-    Image(Rc<ImagePaint>),
+    Gradient(Arc<Gradient>, Option<Color>),
+    Pattern(Arc<Pattern>),
+    Image(Arc<ImagePaint>),
     /// A gradient or pattern taken over from a `use` or a marked shape with `context-fill` or `context-stroke`.
-    Context(Rc<Self>),
+    Context(Arc<Self>),
 }
 
 pub(super) struct ImagePaint {
-    pub pixmap: Rc<Pixmap>,
+    pub pixmap: Arc<Pixmap>,
     pub filter: ImageFilter,
 }
 
@@ -292,7 +292,7 @@ pub(super) struct ClipPath {
     pub transform: Transform,
     pub bbox_units: bool,
     pub children: Group,
-    pub clip: Option<Rc<Self>>,
+    pub clip: Option<Arc<Self>>,
     /// Set when the clip is exactly this rectangle in the group's own space (nested `svg` viewports).
     pub rect: Option<super::raster::Rect>,
 }
@@ -303,5 +303,5 @@ pub(super) struct Mask {
     pub kind: MaskType,
     pub linear_rgb: bool,
     pub children: Group,
-    pub mask: Option<Rc<Self>>,
+    pub mask: Option<Arc<Self>>,
 }

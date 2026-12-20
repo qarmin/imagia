@@ -1,7 +1,7 @@
 //! Placing the glyphs of the chunks: clusters, letter and word spacing, `textLength`, anchors, offsets, rotation,
 //! baselines and decoration lines. Follows what resvg does (which follows Chrome) where the specification is vague.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 use unicode_script::{Script, UnicodeScript};
 
@@ -35,7 +35,7 @@ pub(super) fn is_zero(v: f32) -> bool {
 pub(super) struct PlacedGlyph {
     glyph_ts: Transform,
     pub id: u32,
-    pub font: Rc<Resolved>,
+    pub font: Arc<Resolved>,
     size: f32,
 }
 
@@ -68,12 +68,12 @@ impl Cluster {
 /// A glyph with the transform that maps its outline (font units, y up) to the user space of the text.
 pub(super) struct DrawnGlyph {
     pub id: u32,
-    pub font: Rc<Resolved>,
+    pub font: Arc<Resolved>,
     pub transform: Transform,
 }
 
 pub(super) struct LaidSpan {
-    pub style: Rc<SpanStyle>,
+    pub style: Arc<SpanStyle>,
     pub glyphs: Vec<DrawnGlyph>,
     pub underline: Option<Path>,
     pub overline: Option<Path>,

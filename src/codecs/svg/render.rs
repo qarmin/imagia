@@ -1,6 +1,6 @@
 //! Drawing the render tree. Groups with opacity, clip or mask are drawn on a layer cropped to their bounds.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 use super::{
     linear_rgb,
@@ -150,7 +150,7 @@ pub(super) struct Renderer {
     /// Bytes still allowed for layers.
     pub(super) layer_budget: u64,
     pub(super) work: Budget,
-    tiles: HashMap<TileKey, (Rc<Pixmap>, u64)>,
+    tiles: HashMap<TileKey, (Arc<Pixmap>, u64)>,
     /// The context elements around the shape that is drawn, innermost last, in the space of the current target.
     pub(super) frames: Vec<Frame>,
     pub(super) recolor: Option<Recolor>,
@@ -171,7 +171,7 @@ impl Focus {
 }
 
 /// Maps every solid colour and gradient stop before it is painted.
-pub(super) type Recolor = Rc<dyn Fn(super::raster::Color) -> super::raster::Color>;
+pub(super) type Recolor = Arc<dyn Fn(super::raster::Color) -> super::raster::Color>;
 
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
@@ -591,7 +591,7 @@ impl Renderer {
             object.map_or(0, |o| o.1.to_bits()),
         );
         let tile = if let Some((tile, _)) = self.tiles.get(&key) {
-            Rc::clone(tile)
+            Arc::clone(tile)
         } else {
             let mut tile = self.layer(width as u32, height as u32)?;
             let held = tile.data().len() as u64;
@@ -618,8 +618,8 @@ impl Renderer {
                 self.layer_budget += freed;
                 self.tiles.clear();
             }
-            let tile = Rc::new(tile);
-            self.tiles.insert(key, (Rc::clone(&tile), held));
+            let tile = Arc::new(tile);
+            self.tiles.insert(key, (Arc::clone(&tile), held));
             tile
         };
         let tile_ts = rebase
@@ -654,7 +654,7 @@ fn shader_paint(
             None => out.set_color(faded((*fallback)?)),
         },
         tree::Paint::Image(image) => {
-            out.shader = Shader::image(Rc::clone(&image.pixmap), opacity, image.filter, Transform::identity())?;
+            out.shader = Shader::image(Arc::clone(&image.pixmap), opacity, image.filter, Transform::identity())?;
         }
         tree::Paint::Pattern(_) | tree::Paint::Context(_) => return None,
     }

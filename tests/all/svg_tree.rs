@@ -386,3 +386,12 @@ fn filter_colours_are_listed_and_mapped() {
     assert_eq!(rgba(&image, 5, 5), [255, 0, 0, 255]);
     assert_eq!(rgba(&tree.render_with(10, 10, identity).unwrap(), 5, 5), [0, 0, 255, 255]);
 }
+
+#[test]
+fn tree_can_move_between_threads() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<imagia::SvgTree>();
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    let size = std::thread::scope(|s| s.spawn(|| tree.render().unwrap().width()).join().unwrap());
+    assert_eq!(size, 21);
+}

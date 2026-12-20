@@ -1,6 +1,6 @@
 //! The `image` element: raster pictures and nested SVG documents from `data:` URLs.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use roxmltree::Node;
 
@@ -22,7 +22,7 @@ const BASE64_PAD: u8 = b'=';
 
 /// One decoded picture: its size and either pixels or a vector tree.
 enum Source {
-    Raster(Rc<Pixmap>),
+    Raster(Arc<Pixmap>),
     Vector(Box<tree::Tree>),
 }
 
@@ -156,7 +156,7 @@ impl<'a> Builder<'a> {
                 .ok()
                 .map(|t| Source::Vector(Box::new(t)));
         }
-        decode_raster(bytes).map(|pixmap| Source::Raster(Rc::new(pixmap)))
+        decode_raster(bytes).map(|pixmap| Source::Raster(Arc::new(pixmap)))
     }
 }
 
@@ -207,7 +207,7 @@ fn place(
             inner.children.push(tree::Node::Path(PathNode {
                 path: PathBuilder::from_rect(rect),
                 fill: Some(Fill {
-                    paint: Paint::Image(Rc::new(ImagePaint { pixmap, filter })),
+                    paint: Paint::Image(Arc::new(ImagePaint { pixmap, filter })),
                     opacity: 1.0,
                     rule: FillRule::Winding,
                 }),
@@ -219,13 +219,13 @@ fn place(
             }));
         }
         Source::Vector(tree) => {
-            inner.clip = Some(Rc::new(viewbox::rect_clip(0.0, 0.0, iw, ih)));
+            inner.clip = Some(Arc::new(viewbox::rect_clip(0.0, 0.0, iw, ih)));
             inner.children.push(tree::Node::Group(tree.root));
         }
     }
     if aspect.slice && !raster {
         let mut outer = Group::new(Transform::identity());
-        outer.clip = Some(Rc::new(viewbox::rect_clip(x, y, width, height)));
+        outer.clip = Some(Arc::new(viewbox::rect_clip(x, y, width, height)));
         outer.children.push(tree::Node::Group(inner));
         outer.bounds = Some(tree::Rect {
             x: x as f32,

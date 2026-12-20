@@ -1,6 +1,6 @@
 //! Running one primitive on its input planes.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{
     Area, Primitive, blur,
@@ -29,7 +29,7 @@ pub(super) struct Ctx<'a> {
 #[inline(always)]
 pub(super) fn primitive(
     node: &super::Node,
-    inputs: &[Rc<Vec<u8>>],
+    inputs: &[Arc<Vec<u8>>],
     dst: &mut [u8],
     ctx: &Ctx,
     pool: &mut Pool,

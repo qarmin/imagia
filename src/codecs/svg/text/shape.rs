@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    rc::Rc,
+    sync::Arc,
 };
 
 use fontdb::ID;
@@ -22,7 +22,7 @@ pub(super) struct Glyph {
     pub dx: i32,
     pub dy: i32,
     pub width: i32,
-    pub font: Rc<Resolved>,
+    pub font: Arc<Resolved>,
 }
 
 impl Glyph {
@@ -49,7 +49,7 @@ fn char_at(text: &str, byte: usize) -> char {
 
 fn shape_with_font(
     text: &str,
-    font: &Rc<Resolved>,
+    font: &Arc<Resolved>,
     variations: &[VariationSetting],
     style: &SpanStyle,
     fonts: &mut FontCache,
@@ -142,7 +142,7 @@ fn shape_with_font(
 }
 
 /// Shapes `text` with the face of a span, asking other faces for the characters it lacks.
-fn shape_text(text: &str, font: &Rc<Resolved>, style: &SpanStyle, fonts: &mut FontCache) -> Vec<Glyph> {
+fn shape_text(text: &str, font: &Arc<Resolved>, style: &SpanStyle, fonts: &mut FontCache) -> Vec<Glyph> {
     let variations = variations_for(style);
     let mut glyphs = shape_with_font(text, font, &variations, style, fonts).unwrap_or_default();
     let mut used: Vec<ID> = vec![font.id];

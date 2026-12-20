@@ -15,7 +15,7 @@ mod source;
 mod spec;
 mod transform;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub use fonts::{FontCache, GlyphBitmap, SvgFonts};
 use layout::LaidSpan;
@@ -71,7 +71,7 @@ impl<'a> Builder<'a> {
             width: bbox.width(),
             height: bbox.height(),
         });
-        inner.text = Some(Rc::new(laid.clusters));
+        inner.text = Some(Arc::new(laid.clusters));
         for span in &laid.spans {
             emit_span(
                 span,
@@ -178,7 +178,7 @@ fn bitmap_group(bitmap: &GlyphBitmap, glyph: Transform) -> Group {
         group.children.push(tree::Node::Path(PathNode {
             path: PathBuilder::from_rect(rect),
             fill: Some(tree::Fill {
-                paint: tree::Paint::Image(Rc::new(tree::ImagePaint {
+                paint: tree::Paint::Image(Arc::new(tree::ImagePaint {
                     pixmap: bitmap.pixmap.clone(),
                     filter: Filter::Bicubic,
                 })),

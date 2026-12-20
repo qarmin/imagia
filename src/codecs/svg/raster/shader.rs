@@ -3,6 +3,7 @@
 use std::{
     cell::{Cell, OnceCell},
     rc::Rc,
+    sync::Arc,
 };
 
 use super::{
@@ -127,7 +128,7 @@ pub enum Shader {
     /// A tile repeated in both directions (or an image with its edge pixels extended); `inverse` maps device
     /// pixels to tile pixels.
     Tile {
-        tile: Rc<Pixmap>,
+        tile: Arc<Pixmap>,
         opacity: f32,
         inverse: Transform,
         sampling: Sampling,
@@ -217,7 +218,7 @@ impl Shader {
     }
 
     /// `None` when the transform (tile pixels to user space) cannot be inverted.
-    pub fn tile(tile: Rc<Pixmap>, opacity: f32, ts: Transform) -> Option<Self> {
+    pub fn tile(tile: Arc<Pixmap>, opacity: f32, ts: Transform) -> Option<Self> {
         Some(Self::Tile {
             tile,
             opacity,
@@ -230,7 +231,7 @@ impl Shader {
     }
 
     /// An image drawn at `ts` (image pixels to user space) with the given filter.
-    pub fn image(image: Rc<Pixmap>, opacity: f32, filter: Filter, ts: Transform) -> Option<Self> {
+    pub fn image(image: Arc<Pixmap>, opacity: f32, filter: Filter, ts: Transform) -> Option<Self> {
         Some(Self::Tile {
             tile: image,
             opacity,
@@ -265,7 +266,7 @@ impl Shader {
                 },
                 Some(back),
             ) => Self::Tile {
-                tile: Rc::clone(tile),
+                tile: Arc::clone(tile),
                 opacity: *opacity,
                 inverse: inverse.pre_concat(back),
                 sampling: *sampling,

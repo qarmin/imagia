@@ -1,6 +1,6 @@
 //! The colours a document paints with, and drawing it with other colours.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{
     raster::Color,
@@ -62,7 +62,7 @@ fn paint_colors(paint: &Paint, out: &mut Vec<[u8; 4]>, patterns: &mut Vec<*const
         Paint::Gradient(g, _) => g.stops.iter().for_each(|(_, c)| push(out, *c)),
         Paint::Context(inner) => paint_colors(inner, out, patterns),
         Paint::Pattern(pattern) => {
-            let id = Rc::as_ptr(pattern);
+            let id = Arc::as_ptr(pattern);
             if !patterns.contains(&id) {
                 patterns.push(id);
                 walk(&pattern.children, out, patterns);
