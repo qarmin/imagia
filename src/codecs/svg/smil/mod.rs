@@ -171,6 +171,7 @@ fn evaluate(doc: &Document, animation: &Animation, fraction: f64, base: Option<&
     }
     let additive = node.attribute("additive").map(str::trim) == Some("sum");
     match base.filter(|_| additive && animation.kind == Kind::Animate) {
+        Some(base) if animation.attribute == TRANSFORM => Some(format!("{base} {value}")),
         Some(base) => value::add(base, &value).or(Some(value)),
         None => Some(value),
     }
@@ -233,7 +234,8 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
             local = value::spline(*spline, local);
         }
     }
-    Some(value::lerp(&values[segment], &values[segment + 1], local.clamp(0.0, 1.0)))
+    let linear = node.attribute("color-interpolation").map(str::trim) == Some("linearRGB");
+    Some(value::lerp(&values[segment], &values[segment + 1], local.clamp(0.0, 1.0), linear))
 }
 
 /// The neutral value shaped like `sample` (`0 0` for `10 20`), the start of a `by` transform.

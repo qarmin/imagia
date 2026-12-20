@@ -109,15 +109,40 @@ fn combine(a: &str, b: &str, f: impl Fn(f64, f64) -> f64) -> Option<String> {
     Some(out)
 }
 
-fn color_text(a: &str, b: &str, f: impl Fn(f64, f64) -> f64) -> Option<String> {
+const LINEAR_THRESHOLD: f64 = 0.04045;
+const LINEAR_SLOPE: f64 = 12.92;
+const LINEAR_OFFSET: f64 = 0.055;
+const LINEAR_SCALE: f64 = 1.055;
+const LINEAR_GAMMA: f64 = 2.4;
+
+fn to_linear(byte: f64) -> f64 {
+    let v = byte / 255.0;
+    if v <= LINEAR_THRESHOLD { v / LINEAR_SLOPE } else { ((v + LINEAR_OFFSET) / LINEAR_SCALE).powf(LINEAR_GAMMA) }
+}
+
+fn from_linear(v: f64) -> f64 {
+    let s = if v <= LINEAR_THRESHOLD / LINEAR_SLOPE { v * LINEAR_SLOPE } else { LINEAR_SCALE * v.powf(1.0 / LINEAR_GAMMA) - LINEAR_OFFSET };
+    s * 255.0
+}
+
+/// Colours combined channel by channel with `f`, in linear light when `linear` is set.
+fn color_text(a: &str, b: &str, linear: bool, f: impl Fn(f64, f64) -> f64) -> Option<String> {
     let (a, b) = (parse_color(a)?, parse_color(b)?);
-    let channel = |x: u8, y: u8| f(f64::from(x), f64::from(y)).round().clamp(0.0, 255.0) as u8;
+    let channel = |x: u8, y: u8| {
+        let value = if linear {
+            from_linear(f(to_linear(f64::from(x)), to_linear(f64::from(y))))
+        } else {
+            f(f64::from(x), f64::from(y))
+        };
+        value.round().clamp(0.0, 255.0) as u8
+    };
     let (r, g, bl, al) = (
         channel(a.red, b.red),
         channel(a.green, b.green),
         channel(a.blue, b.blue),
         channel(a.alpha, b.alpha),
     );
+    let al = if linear { (f(f64::from(a.alpha), f64::from(b.alpha))).round().clamp(0.0, 255.0) as u8 } else { al };
     Some(if al == u8::MAX {
         format!("rgb({r},{g},{bl})")
     } else {
@@ -126,16 +151,16 @@ fn color_text(a: &str, b: &str, f: impl Fn(f64, f64) -> f64) -> Option<String> {
 }
 
 /// The value `t` of the way from `a` to `b` (0 to 1); numbers and colours are interpolated, anything else switches halfway.
-pub(super) fn lerp(a: &str, b: &str, t: f64) -> String {
+pub(super) fn lerp(a: &str, b: &str, t: f64, linear: bool) -> String {
     let mix = |x: f64, y: f64| x + (y - x) * t;
-    color_text(a, b, mix)
+    color_text(a, b, linear, mix)
         .or_else(|| combine(a, b, mix))
         .unwrap_or_else(|| if t < 0.5 { a } else { b }.to_owned())
 }
 
 /// `base` plus `delta` (numbers, lists and colours); `None` when the two do not have the same shape.
 pub(super) fn add(base: &str, delta: &str) -> Option<String> {
-    color_text(base, delta, |x, y| x + y).or_else(|| combine(base, delta, |x, y| x + y))
+    color_text(base, delta, false, |x, y| x + y).or_else(|| combine(base, delta, |x, y| x + y))
 }
 
 /// A cubic Bezier easing `(x1, y1, x2, y2)` of the progress `x`.
