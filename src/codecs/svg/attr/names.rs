@@ -131,6 +131,7 @@ const NAMES: &[(&str, Color)] = &[
     ("plum", rgba(221, 160, 221, 255)),
     ("powderblue", rgba(176, 224, 230, 255)),
     ("purple", rgba(128, 0, 128, 255)),
+    ("rebeccapurple", rgba(102, 51, 153, 255)),
     ("red", rgba(255, 0, 0, 255)),
     ("rosybrown", rgba(188, 143, 143, 255)),
     ("royalblue", rgba(65, 105, 225, 255)),

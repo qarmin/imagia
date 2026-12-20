@@ -439,3 +439,29 @@ fn root_blend_mode_applies_over_the_background() {
     let tiled = tree.render_with(4, 4, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
     assert_eq!(rgba(&tiled, 1, 1), multiplied);
 }
+
+#[test]
+fn css_color_4_notations_resolve_to_srgb() {
+    let pixel = |fill: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" style="fill:{fill}"/></svg>"#
+        );
+        rgba(&Decode::new(svg.as_bytes()).run().unwrap(), 0, 0)
+    };
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2);
+    assert!(near(pixel("rgb(255 0 0 / 50%)"), [255, 0, 0, 128]));
+    assert!(near(pixel("rgb(100% 0% 0% / 0.5)"), [255, 0, 0, 128]));
+    assert!(near(pixel("rebeccapurple"), [102, 51, 153, 255]));
+    assert!(near(pixel("oklab(1 0 0)"), [255, 255, 255, 255]));
+    assert!(near(pixel("oklch(0.628 0.2577 29.23)"), [255, 0, 0, 255]));
+    assert!(near(pixel("lab(54.29% 80.8 69.89)"), [255, 0, 0, 255]));
+    assert!(near(pixel("lch(54.29 106.84 40.85)"), [255, 0, 0, 255]));
+    assert!(near(pixel("color(srgb 0 1 0 / 0.5)"), [0, 255, 0, 128]));
+    assert!(near(pixel("color(display-p3 1 1 1)"), [255, 255, 255, 255]));
+    assert!(near(pixel("color-mix(in srgb, red, blue)"), [128, 0, 128, 255]));
+    assert!(near(pixel("color-mix(in srgb, red 25%, blue)"), [64, 0, 191, 255]));
+    assert!(near(pixel("color-mix(in oklab, white, black)"), [99, 99, 99, 255]));
+    assert!(near(pixel("light-dark(#0f0, #00f)"), [0, 255, 0, 255]));
+    assert!(near(pixel("color-mix(in oklch, red, red)"), [255, 0, 0, 255]));
+    assert!(near(pixel("nonsense(1 2 3)"), [0, 0, 0, 255]));
+}
