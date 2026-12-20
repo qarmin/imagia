@@ -240,6 +240,9 @@ fn function(name: &str, args: &[Quantity]) -> Option<Quantity> {
 
 /// `value` with every math function replaced by the length it comes to; the function stays when it cannot be folded.
 pub(super) fn fold(value: &str) -> Option<String> {
+    if !value.contains('(') {
+        return None;
+    }
     let lower = value.to_ascii_lowercase();
     if !FUNCTIONS.iter().any(|f| lower.contains(f)) {
         return None;
