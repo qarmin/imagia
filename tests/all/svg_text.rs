@@ -143,7 +143,11 @@ fn a_cluster_of_several_characters_gets_a_cell_per_character() {
 }
 
 fn percent_encoded(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("%{b:02X}")).collect()
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "%{b:02X}");
+        out
+    })
 }
 
 fn woff_of(sfnt: &[u8]) -> Vec<u8> {
