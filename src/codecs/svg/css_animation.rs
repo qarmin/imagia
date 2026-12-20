@@ -1,6 +1,6 @@
 //! CSS animations (`@keyframes` and the `animation` properties) evaluated at one moment: the animated properties of an element are replaced by their values then.
 //!
-//! Not supported: `animation-timeline`, `animation-composition`, `animation-timing-function` inside keyframes, transitions, and the interpolation of values that are not numbers, colours or lists of them (those switch halfway).
+//! Not supported: `animation-timeline`, `animation-composition`, transitions, and the interpolation of values that are not numbers, colours or lists of them (those switch halfway).
 
 use std::{borrow::Cow, collections::HashMap};
 
@@ -146,6 +146,8 @@ impl Default for Spec {
         }
     }
 }
+
+const EASING_PROPERTY: &str = "animation-timing-function";
 
 fn time_value(word: &str) -> Option<f64> {
     if let Some(ms) = word.strip_suffix("ms") {
@@ -307,22 +309,27 @@ fn progress(spec: &Spec, time: f64) -> Option<f64> {
     })
 }
 
-fn declared<'k, 'a>(frames: &'k [(f64, Vec<Declaration<'a>>)], property: &str) -> Vec<(f64, &'a str)> {
-    let mut out: Vec<(f64, &'a str)> = frames
+/// A keyframe value with the easing its own `animation-timing-function` sets for the segment that starts there.
+type Point = (f64, String, Option<Easing>);
+
+fn declared(frames: &[(f64, Vec<Declaration<'_>>)], property: &str) -> Vec<Point> {
+    let mut out: Vec<Point> = frames
         .iter()
         .filter_map(|(offset, declarations)| {
-            declarations
+            let value = declarations.iter().rev().find(|d| d.name == property)?.value;
+            let easing = declarations
                 .iter()
                 .rev()
-                .find(|d| d.name == property)
-                .map(|d| (*offset, d.value))
+                .find(|d| d.name == EASING_PROPERTY)
+                .and_then(|d| Easing::parse(d.value));
+            Some((*offset, value.to_owned(), easing))
         })
         .collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
 
-fn value_at(points: &[(f64, String)], progress: f64, easing: Easing) -> Option<String> {
+fn value_at(points: &[Point], progress: f64, easing: Easing) -> Option<String> {
     let first = points.first()?;
     let last = points.last()?;
     if progress <= first.0 {
@@ -331,11 +338,11 @@ fn value_at(points: &[(f64, String)], progress: f64, easing: Easing) -> Option<S
     if progress >= last.0 {
         return Some(last.1.clone());
     }
-    let at = points.iter().rposition(|(o, _)| *o <= progress)?;
+    let at = points.iter().rposition(|(o, _, _)| *o <= progress)?;
     let (from, to) = (&points[at], points.get(at + 1)?);
     let span = to.0 - from.0;
     let t = if span > 0.0 { (progress - from.0) / span } else { 1.0 };
-    Some(value::lerp(&from.1, &to.1, easing.apply(t), false))
+    Some(value::lerp(&from.1, &to.1, from.2.unwrap_or(easing).apply(t), false))
 }
 
 fn keyframes_named<'s, 'a>(sheet: &'s StyleSheet<'a>, name: &str) -> Option<&'s Keyframes<'a>> {
@@ -355,21 +362,19 @@ pub(super) fn apply<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, sheet: &S
             .frames
             .iter()
             .flat_map(|(_, d)| d.iter().map(|d| d.name))
+            .filter(|name| *name != EASING_PROPERTY)
             .collect();
         properties.sort_unstable();
         properties.dedup();
         for property in properties {
-            let mut points: Vec<(f64, String)> = declared(&frames.frames, property)
-                .into_iter()
-                .map(|(o, v)| (o, v.to_owned()))
-                .collect();
+            let mut points = declared(&frames.frames, property);
             let base = super::props::current(map, property).map(str::to_owned);
             if let Some(base) = base {
                 if points.first().is_none_or(|p| p.0 > 0.0) {
-                    points.insert(0, (0.0, base.clone()));
+                    points.insert(0, (0.0, base.clone(), None));
                 }
                 if points.last().is_none_or(|p| p.0 < 1.0) {
-                    points.push((1.0, base));
+                    points.push((1.0, base, None));
                 }
             }
             if let Some(value) = value_at(&points, position, spec.easing) {

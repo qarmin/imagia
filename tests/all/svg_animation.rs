@@ -196,3 +196,17 @@ fn animate_motion_key_points_remap_the_progress() {
     assert_eq!(rgba(svg, Some(3.0), 11, 1), [255, 0, 0, 255]);
     assert_eq!(rgba(svg, Some(3.0), 21, 1)[3], 0);
 }
+
+#[test]
+fn keyframe_timing_function_eases_its_own_segment() {
+    let svg = |frame: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><style>@keyframes f {{ 0% {{ opacity: 0; {frame} }} 100% {{ opacity: 1 }} }} rect {{ animation: f 4s linear forwards }}</style><rect width="4" height="4" fill="#000"/></svg>"##
+        )
+    };
+    let linear = rgba(&svg(""), Some(1.0), 1, 1)[3];
+    let stepped = rgba(&svg("animation-timing-function: steps(2, jump-end)"), Some(1.0), 1, 1)[3];
+    assert!(linear.abs_diff(64) <= 1, "{linear}");
+    assert_eq!(stepped, 0);
+    assert!(rgba(&svg("animation-timing-function: steps(2, jump-end)"), Some(3.0), 1, 1)[3].abs_diff(128) <= 1);
+}
