@@ -407,3 +407,13 @@ fn tree_can_move_between_threads() {
     let size = std::thread::scope(|s| s.spawn(|| tree.render().unwrap().width()).join().unwrap());
     assert_eq!(size, 21);
 }
+
+#[test]
+fn use_instances_are_listed_and_hit() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><defs><rect id="r" width="10" height="10" fill="red"/></defs><use id="u1" href="#r" x="5"/><use id="u2" href="#r" x="25"/></svg>"##;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let ids: Vec<String> = tree.elements().into_iter().map(|e| e.id).collect();
+    assert!(ids.contains(&"u1".to_owned()) && ids.contains(&"u2".to_owned()));
+    assert_eq!(tree.element_at(30.0, 5.0).map(|e| e.id).as_deref(), Some("u2"));
+    assert_eq!(tree.element_at(10.0, 5.0).map(|e| e.id).as_deref(), Some("u1"));
+}
