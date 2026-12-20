@@ -19,6 +19,7 @@ mod options;
 mod pathdata;
 mod props;
 mod raster;
+mod recolor;
 mod refs;
 mod render;
 mod render_filter;

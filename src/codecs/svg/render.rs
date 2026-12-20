@@ -153,7 +153,11 @@ pub(super) struct Renderer {
     tiles: HashMap<TileKey, (Rc<Pixmap>, u64)>,
     /// The context elements around the shape that is drawn, innermost last, in the space of the current target.
     pub(super) frames: Vec<Frame>,
+    recolor: Option<Recolor>,
 }
+
+/// Maps every solid colour and gradient stop before it is painted.
+pub(super) type Recolor = Rc<dyn Fn(super::raster::Color) -> super::raster::Color>;
 
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
@@ -171,6 +175,17 @@ pub(super) fn render_with(tree: &tree::Tree, width: u32, height: u32, ts: Transf
 
 /// Draws `group` under `ts` (the space of its parent, as the group applies its own transform).
 pub(super) fn render_group(group: &Group, width: u32, height: u32, ts: Transform, budget: u64) -> Result<Pixmap> {
+    render_group_recoloured(group, width, height, ts, budget, None)
+}
+
+pub(super) fn render_group_recoloured(
+    group: &Group,
+    width: u32,
+    height: u32,
+    ts: Transform,
+    budget: u64,
+    recolor: Option<Recolor>,
+) -> Result<Pixmap> {
     let mut canvas = Pixmap::new(width, height).ok_or_else(|| Error::InvalidArgument("empty svg canvas".into()))?;
     let canvas_bytes = u64::from(width) * u64::from(height) * BYTES_PER_PIXEL;
     let mut renderer = Renderer {
@@ -178,6 +193,7 @@ pub(super) fn render_group(group: &Group, width: u32, height: u32, ts: Transform
         work: Budget::default(),
         tiles: HashMap::new(),
         frames: Vec::new(),
+        recolor,
     };
     renderer.group(group, ts, &mut canvas)?;
     Ok(canvas)
@@ -478,7 +494,7 @@ impl Renderer {
     ) -> Result<Option<(SkPaint, u64)>> {
         match paint {
             tree::Paint::Pattern(pattern) => self.pattern_paint(pattern, opacity, bbox, anti_alias, ts, rebase),
-            _ => Ok(shader_paint(paint, opacity, bbox, anti_alias, rebase).map(|p| (p, 0))),
+            _ => Ok(shader_paint(paint, opacity, bbox, anti_alias, rebase, self.recolor.as_deref()).map(|p| (p, 0))),
         }
     }
 
@@ -577,18 +593,20 @@ fn shader_paint(
     bbox: Option<Rect>,
     anti_alias: bool,
     rebase: Transform,
+    recolor: Option<&dyn Fn(super::raster::Color) -> super::raster::Color>,
 ) -> Option<SkPaint> {
     let mut out = SkPaint {
         anti_alias,
         ..SkPaint::default()
     };
-    let faded = |mut c: super::raster::Color| {
+    let faded = |c: super::raster::Color| {
+        let mut c = recolor.map_or(c, |map| map(c));
         c.set_alpha(c.alpha() * opacity);
         c
     };
     match paint {
         tree::Paint::Color(c) => out.set_color(faded(*c)),
-        tree::Paint::Gradient(g, fallback) => match gradient_shader(g, opacity, bbox, rebase) {
+        tree::Paint::Gradient(g, fallback) => match gradient_shader(g, opacity, bbox, rebase, recolor) {
             Some(shader) => out.shader = shader,
             None => out.set_color(faded((*fallback)?)),
         },
@@ -600,7 +618,13 @@ fn shader_paint(
     Some(out)
 }
 
-fn gradient_shader(g: &Gradient, opacity: f32, bbox: Option<Rect>, rebase: Transform) -> Option<Shader> {
+fn gradient_shader(
+    g: &Gradient,
+    opacity: f32,
+    bbox: Option<Rect>,
+    rebase: Transform,
+    recolor: Option<&dyn Fn(super::raster::Color) -> super::raster::Color>,
+) -> Option<Shader> {
     let mut ts = g.transform;
     if g.bbox_units {
         let b = bbox.filter(|b| b.width() > 0.0 && b.height() > 0.0)?;
@@ -611,7 +635,7 @@ fn gradient_shader(g: &Gradient, opacity: f32, bbox: Option<Rect>, rebase: Trans
         .stops
         .iter()
         .map(|(offset, c)| {
-            let mut c = *c;
+            let mut c = recolor.map_or(*c, |map| map(*c));
             c.set_alpha(c.alpha() * opacity);
             (*offset, c)
         })

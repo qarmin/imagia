@@ -1,7 +1,7 @@
 use super::{
     DecodeOptions, parse_tree,
     raster::{self, Rect, Transform},
-    render, tree,
+    recolor, render, tree,
 };
 use crate::{ColorType, Error, Image, Limits, Pixels, Result};
 
@@ -137,6 +137,25 @@ impl SvgTree {
             }
         }
         Ok(())
+    }
+
+    /// The colours of fills and strokes (solid paints, gradient stops, pattern content; not clip paths, masks, filters or images) as straight RGBA, distinct, in order of first use. Stop opacity is the alpha; `fill-opacity` is not.
+    pub fn colors(&self) -> Vec<[u8; 4]> {
+        recolor::colors(&self.tree.root)
+    }
+
+    /// Draws the document like [`SvgTree::render_with`] with `map` applied to every colour of [`SvgTree::colors`] before it is painted (recolouring icons, dark mode, grayscale). Colours of filters, masks and clip paths are left as they are.
+    pub fn render_recoloured(
+        &self,
+        width: u32,
+        height: u32,
+        transform: [f32; 6],
+        map: impl Fn([u8; 4]) -> [u8; 4] + 'static,
+    ) -> Result<Image> {
+        let recolor: render::Recolor = std::rc::Rc::new(move |c| recolor::from_rgba8(map(recolor::to_rgba8(c))));
+        self.draw(width, height, transform, |ts, budget| {
+            render::render_group_recoloured(&self.tree.root, width, height, ts, budget, Some(recolor))
+        })
     }
 
     /// Draws the document at its intrinsic size rounded up, like [`crate::Decode::run`].

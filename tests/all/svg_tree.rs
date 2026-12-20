@@ -230,3 +230,17 @@ fn render_onto_places_tiles_on_a_sheet() {
     let mut rgb = imagia::Image::from_u8(2, 2, imagia::ColorType::Rgb, vec![0; 12]).unwrap();
     assert!(tree.render_onto(&mut rgb, 0, 0, 2, 2, identity).is_err());
 }
+
+#[test]
+fn colors_are_listed_and_mapped() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><linearGradient id="g"><stop offset="0" stop-color="#00f"/><stop offset="1" stop-color="#0f0"/></linearGradient></defs><rect width="5" height="10" fill="#f00" stroke="#f00"/><rect x="5" width="5" height="10" fill="url(#g)"/></svg>"##;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    assert_eq!(tree.colors(), vec![[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]]);
+    let identity = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let image = tree
+        .render_recoloured(10, 10, identity, |[r, g, b, a]| [b, g, r, a])
+        .unwrap();
+    assert_eq!(rgba(&image, 2, 5), [0, 0, 255, 255]);
+    let plain = tree.render_with(10, 10, identity).unwrap();
+    assert_eq!(rgba(&plain, 2, 5), [255, 0, 0, 255]);
+}
