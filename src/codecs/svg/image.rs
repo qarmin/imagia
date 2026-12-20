@@ -9,7 +9,7 @@ use super::{
     build::{Builder, Scope, XLINK_NS},
     raster::{FillRule, Filter, PathBuilder, Pixmap, Rect, Transform},
     refs::Slot,
-    tree::{self, Fill, Group, ImagePaint, Paint, PathNode, Pointer},
+    tree::{self, Fill, Group, ImagePaint, Paint, PathNode, Hit},
     units::{Axis, Viewport},
     viewbox,
 };
@@ -215,7 +215,7 @@ fn place(
                 anti_alias: true,
                 stroke_first: false,
                 paint_box: None,
-                pointer: Pointer::default(),
+                pointer: Hit::default(),
             }));
         }
         Source::Vector(tree) => {

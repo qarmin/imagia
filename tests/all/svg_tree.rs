@@ -268,6 +268,21 @@ fn hit_testing_honours_clip_and_pointer_events() {
 }
 
 #[test]
+fn pointer_events_separate_fill_and_stroke() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20">
+<rect id="stroke" x="2" y="2" width="16" height="16" fill="#f00" stroke-width="4" pointer-events="stroke"/>
+<rect id="fill" x="22" y="2" width="16" height="16" fill="none" stroke="#00f" stroke-width="4" pointer-events="fill"/>
+<rect id="hidden" x="42" y="2" width="16" height="16" fill="#f00" visibility="hidden" pointer-events="visiblePainted"/>
+</svg>"##;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    assert!(tree.element_at(10.0, 10.0).is_none());
+    assert_eq!(tree.element_at(2.0, 10.0).unwrap().id, "stroke");
+    assert_eq!(tree.element_at(30.0, 10.0).unwrap().id, "fill");
+    assert!(tree.element_at(22.0, 10.0).is_none() || tree.element_at(22.0, 10.0).unwrap().id == "fill");
+    assert!(tree.element_at(50.0, 10.0).is_none());
+}
+
+#[test]
 fn element_and_text_limits_can_be_lowered() {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="1" height="1"/><rect width="1" height="1"/><rect width="1" height="1"/></svg>"##;
     assert!(Decode::new(svg.as_bytes()).svg_tree().is_ok());

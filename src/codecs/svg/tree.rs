@@ -121,24 +121,78 @@ pub(super) struct PathNode {
     pub stroke_first: bool,
     /// The box that `objectBoundingBox` paint servers refer to, when it is not the box of the path (text).
     pub paint_box: Option<super::raster::Rect>,
-    pub pointer: Pointer,
+    pub pointer: Hit,
 }
 
-/// `pointer-events`, as far as hit testing uses it.
+/// The `pointer-events` values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Pointer {
-    /// Painted fill and stroke (`visiblePainted`, `painted`, and the values that need a stroke or fill we do not distinguish).
     #[default]
+    VisiblePainted,
+    VisibleFill,
+    VisibleStroke,
+    Visible,
     Painted,
-    /// The shape is never a target.
-    None,
-    /// The fill area counts whatever the paint (`all`, `fill`, `visible`).
+    Fill,
+    Stroke,
     All,
+    None,
+}
+
+/// What of a shape takes part in hit testing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HitMode {
+    Never,
+    /// Only where the shape has paint.
+    Painted,
+    /// Whatever the paint.
+    Always,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hit {
+    pub fill: HitMode,
+    pub stroke: HitMode,
+    /// The stroke width to use when the stroke has no paint.
+    pub stroke_width: f32,
+}
+
+impl Default for Hit {
+    fn default() -> Self {
+        Self {
+            fill: HitMode::Painted,
+            stroke: HitMode::Painted,
+            stroke_width: 0.0,
+        }
+    }
+}
+
+impl Hit {
+    pub(super) fn needs_geometry(self) -> bool {
+        self.fill == HitMode::Always || self.stroke == HitMode::Always
+    }
 }
 
 impl Pointer {
-    pub(super) fn hits_unpainted(self) -> bool {
-        self == Self::All
+    pub(super) fn hit(self, visible: bool, stroke_width: f32) -> Hit {
+        use HitMode::{Always, Never, Painted};
+        let (fill, stroke) = match self {
+            Self::None => (Never, Never),
+            Self::Fill => (Always, Never),
+            Self::Stroke => (Never, Always),
+            Self::All => (Always, Always),
+            Self::Painted => (Painted, Painted),
+            _ if !visible => (Never, Never),
+            Self::VisiblePainted => (Painted, Painted),
+            Self::VisibleFill => (Always, Never),
+            Self::VisibleStroke => (Never, Always),
+            Self::Visible => (Always, Always),
+        };
+        Hit {
+            fill,
+            stroke,
+            stroke_width,
+        }
     }
 }
 

@@ -298,8 +298,14 @@ impl Style {
         }
         self.pointer = match props.get("pointer-events") {
             Some("none") => Pointer::None,
-            Some("all" | "fill" | "visible" | "visibleFill") => Pointer::All,
-            Some("auto" | "visiblePainted" | "painted" | "visibleStroke" | "stroke") => Pointer::Painted,
+            Some("all") => Pointer::All,
+            Some("fill") => Pointer::Fill,
+            Some("stroke") => Pointer::Stroke,
+            Some("visible") => Pointer::Visible,
+            Some("visibleFill") => Pointer::VisibleFill,
+            Some("visibleStroke") => Pointer::VisibleStroke,
+            Some("painted") => Pointer::Painted,
+            Some("auto" | "visiblePainted") => Pointer::VisiblePainted,
             _ => self.pointer,
         };
         if let Some(v) = props.get("paint-order").and_then(paint_order) {

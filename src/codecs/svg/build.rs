@@ -17,7 +17,7 @@ use super::{
     shapes::{self, Shape},
     style::{self, ContextPaint, PaintItem, PaintSpec, Style},
     transform_box::{self, TransformBox},
-    tree::{self, ClipPath, Fill, Group, Mask, Paint, PathNode, Pointer, Stroke},
+    tree::{self, ClipPath, Fill, Group, Mask, Paint, PathNode, Stroke},
     units::{Axis, Metrics, Units, Viewport},
     viewbox,
 };
@@ -334,7 +334,7 @@ impl<'a> Builder<'a> {
                     anti_alias: true,
                     stroke_first: false,
                     paint_box: None,
-                    pointer: Pointer::default(),
+                    pointer: tree::Hit::default(),
                 }));
             }
             self.children(root, &scope, &mut inner.children)?;
@@ -681,7 +681,7 @@ impl<'a> Builder<'a> {
                 anti_alias: style.anti_alias,
                 stroke_first: style.stroke_first(),
                 paint_box: None,
-                pointer: style.pointer,
+                pointer: style.pointer.hit(style.visible, style.stroke_width as f32),
             }));
             return Ok(());
         }
@@ -714,7 +714,7 @@ impl<'a> Builder<'a> {
                 anti_alias: style.anti_alias,
                 stroke_first: style.stroke_first(),
                 paint_box: None,
-                pointer: style.pointer,
+                pointer: style.pointer.hit(style.visible, style.stroke_width as f32),
             })
         };
         let marker_group = |markers: Vec<tree::Node>| {
@@ -724,7 +724,7 @@ impl<'a> Builder<'a> {
             tree::Node::Group(group)
         };
         if markers.is_empty() {
-            if fill.is_some() || stroke.is_some() || style.pointer.hits_unpainted() {
+            if fill.is_some() || stroke.is_some() || style.pointer.hit(style.visible, 0.0).needs_geometry() {
                 out.push(node_for(path, fill, stroke));
             }
             return Ok(());

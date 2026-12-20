@@ -3,12 +3,12 @@
 use super::{
     raster::{Budget, FillRule, Point, Transform, flatten},
     render::{bbox_transform, bounds},
-    tree::{ClipPath, Group, Node, PathNode, Pointer},
+    tree::{ClipPath, Group, HitMode, Node, PathNode},
 };
 
 const FLATNESS: f32 = 0.1;
 
-/// The element with an `id` that owns the topmost shape painted at `point` (user space), with the transform of its parent; clip paths, `pointer-events` (`none`, `all`, `fill`, `visible`) and zero opacity are honoured, masks and filters are not.
+/// The element with an `id` that owns the topmost shape painted at `point` (user space), with the transform of its parent; clip paths, `pointer-events` and zero opacity are honoured, masks and filters are not.
 pub(super) fn element_at(root: &Group, point: Point) -> Option<(&Group, Transform)> {
     visit(root, Transform::identity(), point, None)
 }
@@ -102,11 +102,15 @@ fn shape_contains(path: &super::raster::Path, ts: Transform, point: Point, rule:
 }
 
 fn hits(node: &PathNode, ts: Transform, point: Point) -> bool {
-    if node.pointer == Pointer::None {
+    let hit = node.pointer;
+    let counts = |mode: HitMode, painted: bool| match mode {
+        HitMode::Never => false,
+        HitMode::Painted => painted,
+        HitMode::Always => true,
+    };
+    let (fill_counts, stroke_counts) = (counts(hit.fill, node.fill.is_some()), counts(hit.stroke, node.stroke.is_some()));
+    if !fill_counts && !stroke_counts {
         return false;
-    }
-    if node.pointer == Pointer::All && node.fill.is_none() && shape_contains(&node.path, ts, point, FillRule::Winding) {
-        return true;
     }
     let Some(local) = ts.invert().map(|inverse| inverse.map(point)) else {
         return false;
@@ -114,25 +118,28 @@ fn hits(node: &PathNode, ts: Transform, point: Point) -> bool {
     let Ok(contours) = flatten(&node.path, FLATNESS, None, &mut Budget::default()) else {
         return false;
     };
-    if let Some(fill) = &node.fill
-        && winding_contains(&contours, local, fill.rule)
-    {
+    if fill_counts && winding_contains(&contours, local, node.fill.as_ref().map_or(FillRule::Winding, |f| f.rule)) {
         return true;
     }
-    node.stroke.as_ref().is_some_and(|stroke| {
-        let reach = if stroke.non_scaling {
-            stroke.width / ts.min_scale().max(f32::MIN_POSITIVE)
-        } else {
-            stroke.width
-        } / 2.0;
-        contours.iter().any(|c| {
-            let closing = c.closed.then(|| (c.points.last().copied(), c.points.first().copied()));
-            c.points
-                .windows(2)
-                .map(|w| (Some(w[0]), Some(w[1])))
-                .chain(closing)
-                .any(|(a, b)| a.zip(b).is_some_and(|(a, b)| distance_to_segment(local, a, b) <= reach))
-        })
+    if !stroke_counts {
+        return false;
+    }
+    let (width, non_scaling) = node
+        .stroke
+        .as_ref()
+        .map_or((hit.stroke_width, false), |s| (s.width, s.non_scaling));
+    let reach = if non_scaling {
+        width / ts.min_scale().max(f32::MIN_POSITIVE)
+    } else {
+        width
+    } / 2.0;
+    contours.iter().any(|c| {
+        let closing = c.closed.then(|| (c.points.last().copied(), c.points.first().copied()));
+        c.points
+            .windows(2)
+            .map(|w| (Some(w[0]), Some(w[1])))
+            .chain(closing)
+            .any(|(a, b)| a.zip(b).is_some_and(|(a, b)| distance_to_segment(local, a, b) <= reach))
     })
 }
 
