@@ -280,3 +280,35 @@ fn element_and_text_limits_can_be_lowered() {
     };
     assert!(Decode::new(text.as_bytes()).svg_options(&strict).svg_tree().is_err());
 }
+
+fn clipped_by(shape: &str) -> imagia::Image {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#f00" style="clip-path: {shape}"/></svg>"##
+    );
+    Decode::new(svg.as_bytes()).svg_tree().unwrap().render().unwrap()
+}
+
+#[test]
+fn css_shapes_clip() {
+    let circle = clipped_by("circle(50%)");
+    assert_eq!(rgba(&circle, 10, 10)[3], 255);
+    assert_eq!(rgba(&circle, 1, 1)[3], 0);
+    let inset = clipped_by("inset(5px 10px 0 0)");
+    assert_eq!(rgba(&inset, 4, 7)[3], 255);
+    assert_eq!(rgba(&inset, 4, 3)[3], 0);
+    assert_eq!(rgba(&inset, 15, 10)[3], 0);
+    let rounded = clipped_by("inset(0 round 8px)");
+    assert_eq!(rgba(&rounded, 10, 10)[3], 255);
+    assert_eq!(rgba(&rounded, 0, 0)[3], 0);
+    let polygon = clipped_by("polygon(0 0, 100% 0, 0 100%)");
+    assert_eq!(rgba(&polygon, 3, 3)[3], 255);
+    assert_eq!(rgba(&polygon, 17, 17)[3], 0);
+    let ellipse = clipped_by("ellipse(10px 5px at 50% 50%)");
+    assert_eq!(rgba(&ellipse, 10, 10)[3], 255);
+    assert_eq!(rgba(&ellipse, 10, 2)[3], 0);
+    let path = clipped_by("path('M0 0 H10 V10 H0 Z')");
+    assert_eq!(rgba(&path, 5, 5)[3], 255);
+    assert_eq!(rgba(&path, 15, 15)[3], 0);
+    let invalid = clipped_by("nonsense(3)");
+    assert_eq!(rgba(&invalid, 1, 1)[3], 255);
+}

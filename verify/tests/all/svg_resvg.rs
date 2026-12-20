@@ -12,13 +12,14 @@ use imagia::Decode;
 const SUITE_DIR: &str = "tmp/resvg-src/crates/resvg/tests/tests";
 const ENV_DIR: &str = "IMAGIA_RESVG_TESTS";
 /// Markup of features the own renderer does not implement (yet); such files are not compared.
-/// `mask-mode`, `font-feature-settings` and `font-variant-numeric` are newer than the 0.51 crate; they were compared
+/// `clip-path` with a CSS shape (resvg ignores it), `mask-mode`, `font-feature-settings` and `font-variant-numeric` are newer than the 0.51 crate; they were compared
 /// against the reference images and a resvg built from the repository (see `docs/TODO.md`). resvg ignores `direction`
 /// and `unicode-bidi`.
 const UNSUPPORTED: &[&str] = &[
     "<foreignObject",
     "transform-box",
     "mask-mode",
+    "clip-path=\"circle(",
     "font-feature-settings",
     "font-variant-numeric",
     "unicode-bidi",

@@ -525,6 +525,8 @@ impl<'a> Builder<'a> {
             && !self.cycle_cuts().contains(&(node.id(), Slot::Clip))
         {
             group.clip = self.clip_path(id, scope)?;
+        } else if let Some(value) = props.get("clip-path").filter(|v| !v.starts_with("url(")) {
+            group.clip = Self::shape_clip(group, value, scope);
         }
         if self.in_clip {
             return Ok(());
@@ -540,6 +542,36 @@ impl<'a> Builder<'a> {
         group.blend = props.get("mix-blend-mode").map_or(BlendMode::Normal, style::blend_mode);
         group.isolate = props.get("isolation") == Some("isolate");
         Ok(())
+    }
+
+    /// `clip-path` with a CSS basic shape; a value that is not one leaves the element unclipped.
+    fn shape_clip(group: &Group, value: &str, scope: &Scope) -> Option<Rc<ClipPath>> {
+        use super::css_shape::ReferenceBox;
+        let bbox = match super::css_shape::reference_box(value) {
+            ReferenceBox::Fill => super::render::object_bbox(&group.children)
+                .and_then(|b| super::raster::Rect::from_xywh(b.x, b.y, b.width, b.height)),
+            ReferenceBox::Stroke => {
+                let half_stroke = group
+                    .children
+                    .iter()
+                    .filter_map(|n| match n {
+                        tree::Node::Path(p) => p.stroke.as_ref().map(|s| s.width / 2.0),
+                        tree::Node::Group(_) => None,
+                    })
+                    .fold(0.0, f32::max);
+                super::render::object_bbox(&group.children)
+                    .and_then(|b| super::raster::Rect::from_xywh(b.x, b.y, b.width, b.height))
+                    .and_then(|b| b.inflate(half_stroke))
+            }
+            ReferenceBox::View => {
+                super::raster::Rect::from_xywh(0.0, 0.0, scope.viewport.width as f32, scope.viewport.height as f32)
+            }
+        };
+        let Some(bbox) = bbox else {
+            return Some(Rc::new(super::viewbox::clip_of_path(None, super::raster::FillRule::Winding)));
+        };
+        let (path, rule) = super::css_shape::parse(value, bbox, scope.units())?;
+        Some(Rc::new(super::viewbox::clip_of_path(Some(path), rule)))
     }
 
     fn use_element(&mut self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) -> Result<()> {
