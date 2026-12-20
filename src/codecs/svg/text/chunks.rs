@@ -36,14 +36,19 @@ struct CharPosition {
     dy: Option<f32>,
 }
 
+use super::decoration::Extent;
+
 impl<'a> Builder<'a> {
     fn decoration_style(&mut self, frame: &Frame<'a>, in_clip: bool) -> Result<DecorationStyle> {
         let (fill, stroke) = self.span_paints(&frame.scope, frame.node, in_clip)?;
+        let units = frame.scope.units();
         Ok(DecorationStyle {
             fill,
             stroke,
             stroke_first: frame.scope.style.stroke_first(),
             line_style: super::decoration::LineStyle::of(&frame.props),
+            thickness: Extent::of(&frame.props, "text-decoration-thickness", &units),
+            offset: Extent::of(&frame.props, "text-underline-offset", &units),
         })
     }
 

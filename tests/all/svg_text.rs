@@ -65,6 +65,20 @@ fn text_decoration_style_changes_the_line_shape() {
 }
 
 #[test]
+fn decoration_thickness_and_underline_offset_change_the_line() {
+    let underline = |extra: &str| render(&format!(r#"style="text-decoration:underline;{extra}""#), "Ixo ab");
+    let plain = underline("");
+    assert!(bytes(&plain) == bytes(&underline("text-decoration-thickness:auto;text-underline-offset:auto")));
+    assert!(bytes(&plain) != bytes(&underline("text-decoration-thickness:4px")));
+    assert!(bytes(&plain) != bytes(&underline("text-underline-offset:5px")));
+    assert!(bytes(&underline("text-underline-offset:0.25em")) == bytes(&underline("text-underline-offset:25%")));
+    assert!(
+        bytes(&underline("text-decoration-thickness:3px"))
+            == bytes(&underline("text-decoration-thickness:3px;text-decoration-style:solid"))
+    );
+}
+
+#[test]
 fn text_layout_lists_character_cells() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text id="t" x="5" y="30" font-size="20" font-family="sans-serif">Ixo</text><rect id="r" width="1" height="1"/></svg>"#;
     let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();

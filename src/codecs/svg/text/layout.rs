@@ -6,7 +6,7 @@ use std::{collections::HashMap, sync::Arc};
 use unicode_script::{Script, UnicodeScript};
 
 use super::{
-    decoration::LineStyle,
+    decoration::{Extent, LineStyle},
     fonts::{FontCache, Metrics, Resolved},
     model::{Anchor, Baseline, Chunk, Flow, Layout, LengthAdjust, Line, Shift, SpanStyle, WritingMode},
     path_flow,
@@ -448,9 +448,13 @@ fn decoration(
     spans: &[DecorationSpan],
     span_ts: Transform,
 ) -> Option<Path> {
-    let line_style = style.decoration(line)?.line_style;
+    let dec = style.decoration(line)?;
+    let line_style = dec.line_style;
     let size = style.size;
     let offset = match (line, mode) {
+        (Line::Underline, WritingMode::LeftToRight) if dec.offset != Extent::Auto => {
+            dec.offset.resolve(0.0, size) + metrics.underline_thickness(size) / 2.0
+        }
         (Line::Underline, WritingMode::LeftToRight) => -metrics.underline_position(size),
         (Line::Underline, WritingMode::TopToBottom) => metrics.height(size) / 2.0,
         (Line::Overline, WritingMode::LeftToRight) => -metrics.ascent(size),
@@ -458,7 +462,13 @@ fn decoration(
         (Line::LineThrough, WritingMode::LeftToRight) => -metrics.line_through_position(size),
         (Line::LineThrough, WritingMode::TopToBottom) => 0.0,
     };
-    decoration_path(offset, metrics.underline_thickness(size), line_style, spans, span_ts)
+    decoration_path(
+        offset,
+        dec.thickness.resolve(metrics.underline_thickness(size), size),
+        line_style,
+        spans,
+        span_ts,
+    )
 }
 
 /// The union of the boxes (ascent to descent, advance wide) of the visible clusters of one span, before the span

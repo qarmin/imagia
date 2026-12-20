@@ -107,6 +107,8 @@ pub(super) struct DecorationStyle {
     pub stroke: Option<Stroke>,
     pub stroke_first: bool,
     pub line_style: super::decoration::LineStyle,
+    pub thickness: super::decoration::Extent,
+    pub offset: super::decoration::Extent,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
