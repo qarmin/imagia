@@ -110,6 +110,35 @@ impl SvgTree {
         Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(canvas.into_straight()))
     }
 
+    /// Draws the document like [`SvgTree::render_with`] into a tile of `width` x `height` and composites it (source over) onto an 8-bit RGBA `canvas` with the top left corner of the tile at (`x`, `y`); the part outside the canvas is dropped. Only the tile is allocated, so sprite sheets and tiled renders never need the whole picture of the document.
+    pub fn render_onto(&self, canvas: &mut Image, x: i32, y: i32, width: u32, height: u32, transform: [f32; 6]) -> Result<()> {
+        let (canvas_w, canvas_h) = (canvas.width(), canvas.height());
+        let channels = canvas.channels();
+        if canvas.color() != ColorType::Rgba || canvas.bits() != 8 {
+            return Err(Error::InvalidArgument("svg canvas must be 8-bit RGBA".into()));
+        }
+        let tile = self.render_with(width, height, transform)?;
+        let tile = tile.as_u8().ok_or_else(|| Error::InvalidArgument("svg tile is not 8-bit".into()))?;
+        let pixels = canvas.as_u8_mut().ok_or_else(|| Error::InvalidArgument("svg canvas must be 8-bit RGBA".into()))?;
+        let (x, y) = (i64::from(x), i64::from(y));
+        for row in 0..i64::from(height) {
+            let cy = y + row;
+            if cy < 0 || cy >= i64::from(canvas_h) {
+                continue;
+            }
+            for col in 0..i64::from(width) {
+                let cx = x + col;
+                if cx < 0 || cx >= i64::from(canvas_w) {
+                    continue;
+                }
+                let src = (row as usize * width as usize + col as usize) * channels;
+                let dst = (cy as usize * canvas_w as usize + cx as usize) * channels;
+                blend_over(&mut pixels[dst..dst + channels], &tile[src..src + channels]);
+            }
+        }
+        Ok(())
+    }
+
     /// Draws the document at its intrinsic size rounded up, like [`crate::Decode::run`].
     pub fn render(&self) -> Result<Image> {
         let (w, h) = self.size();
@@ -212,4 +241,22 @@ fn find<'t>(group: &'t tree::Group, parent: Transform, id: &str) -> Option<(&'t 
         }
     }
     None
+}
+
+fn blend_over(dst: &mut [u8], src: &[u8]) {
+    const MAX: u32 = 255;
+    let (sa, da) = (u32::from(src[3]), u32::from(dst[3]));
+    if sa == MAX || da == 0 {
+        dst.copy_from_slice(src);
+        return;
+    }
+    if sa == 0 {
+        return;
+    }
+    let out_a = sa * MAX + da * (MAX - sa);
+    for i in 0..3 {
+        let value = (u32::from(src[i]) * sa * MAX + u32::from(dst[i]) * da * (MAX - sa) + out_a / 2) / out_a;
+        dst[i] = value.min(MAX) as u8;
+    }
+    dst[3] = ((out_a + MAX / 2) / MAX) as u8;
 }

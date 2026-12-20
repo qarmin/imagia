@@ -213,3 +213,20 @@ fn shapes_list_geometry_in_user_space() {
     assert_eq!(shapes[0].stroke_width, 4.0);
     assert!(shapes[0].path_data().starts_with("M 40 10 L 50 10"));
 }
+
+#[test]
+fn render_onto_places_tiles_on_a_sheet() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    let mut sheet = imagia::Image::from_u8(30, 10, imagia::ColorType::Rgba, vec![0; 30 * 10 * 4]).unwrap();
+    let identity = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    tree.render_onto(&mut sheet, 0, 0, 10, 10, identity).unwrap();
+    tree.render_onto(&mut sheet, 15, 0, 10, 10, identity).unwrap();
+    tree.render_onto(&mut sheet, 25, -3, 10, 10, identity).unwrap();
+    assert_eq!(rgba(&sheet, 5, 5), [255, 0, 0, 255]);
+    assert_eq!(rgba(&sheet, 12, 5), [0, 0, 0, 0]);
+    assert_eq!(rgba(&sheet, 20, 5), [255, 0, 0, 255]);
+    assert_eq!(rgba(&sheet, 29, 2), [255, 0, 0, 255]);
+    assert_eq!(rgba(&sheet, 29, 8), [0, 0, 0, 0]);
+    let mut rgb = imagia::Image::from_u8(2, 2, imagia::ColorType::Rgb, vec![0; 12]).unwrap();
+    assert!(tree.render_onto(&mut rgb, 0, 0, 2, 2, identity).is_err());
+}
