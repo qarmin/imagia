@@ -153,7 +153,7 @@ pub(super) struct Renderer {
     tiles: HashMap<TileKey, (Rc<Pixmap>, u64)>,
     /// The context elements around the shape that is drawn, innermost last, in the space of the current target.
     pub(super) frames: Vec<Frame>,
-    recolor: Option<Recolor>,
+    pub(super) recolor: Option<Recolor>,
     focus: Option<Focus>,
 }
 

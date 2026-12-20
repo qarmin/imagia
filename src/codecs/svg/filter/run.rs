@@ -149,6 +149,7 @@ pub(in crate::codecs::svg) fn apply(
     ts: Transform,
     budget: &mut u64,
     render_image: &mut RenderImage,
+    recolor: Option<&dyn Fn([f32; 4]) -> [f32; 4]>,
 ) -> Result<()> {
     let (width, height) = (layer.width() as usize, layer.height() as usize);
     let region = clip(covered(tree_rect(filter.region), ts), width, height);
@@ -252,6 +253,7 @@ pub(in crate::codecs::svg) fn apply(
                 pool.give_back(image.data());
             } else if !area.is_empty() {
                 let ctx = exec::Ctx {
+                    recolor,
                     width,
                     height,
                     area,

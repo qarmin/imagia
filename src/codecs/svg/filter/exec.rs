@@ -15,7 +15,8 @@ use crate::{Result, codecs::svg::raster::Transform};
 const FULL: f32 = 255.0;
 
 /// `cell` is the unclipped subregion of the node in pixels, `first_cell` that of its first input.
-pub(super) struct Ctx {
+pub(super) struct Ctx<'a> {
+    pub recolor: Option<&'a dyn Fn([f32; 4]) -> [f32; 4]>,
     pub width: usize,
     pub height: usize,
     pub area: Area,
@@ -34,6 +35,7 @@ pub(super) fn primitive(
     pool: &mut Pool,
 ) -> Result<()> {
     let Ctx {
+        recolor,
         width,
         height,
         area,
@@ -46,6 +48,7 @@ pub(super) fn primitive(
     let sigma = |std_dev: [f32; 2]| [std_dev[0].max(0.0) * ts.sx.abs(), std_dev[1].max(0.0) * ts.sy.abs()];
     match (&node.primitive, inputs) {
         (Primitive::Flood { color }, _) => {
+            let color = &recolor.map_or(*color, |map| map(*color));
             let a = color[3].clamp(0.0, 1.0);
             let px = [color[0] * a, color[1] * a, color[2] * a, a].map(|v| (v.clamp(0.0, 1.0) * FULL + 0.5) as u8);
             simple::flood(dst, width, area, px);
@@ -77,6 +80,20 @@ pub(super) fn primitive(
             convolve::displacement(src, map, dst, (width, height), area, scale, *channels);
         }
         (Primitive::Lighting(l), [src]) => {
+            let mapped;
+            let l = match recolor {
+                Some(map) => {
+                    let [r, g, b, _] = map([l.color[0], l.color[1], l.color[2], 1.0]);
+                    mapped = super::Lighting {
+                        reflection: l.reflection,
+                        surface_scale: l.surface_scale,
+                        color: [r, g, b],
+                        light: l.light,
+                    };
+                    &mapped
+                }
+                None => l,
+            };
             lighting::light(src, dst, width, area, l, space, [ts.sx, ts.sy], [ts.tx, ts.ty]);
         }
         (Primitive::Morphology { dilate, radius }, [src]) => {
@@ -91,6 +108,7 @@ pub(super) fn primitive(
             }
         }
         (Primitive::DropShadow { dx, dy, std_dev, color }, [src]) => {
+            let color = &recolor.map_or(*color, |map| map(*color));
             let (dx, dy) = (pixels(*dx, ts.sx), pixels(*dy, ts.sy));
             let shifted_area = Area {
                 x0: (area.x0 as i64 - dx).clamp(0, width as i64) as usize,

@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use super::{
     raster::Color,
+    filter::Primitive,
     tree::{Group, Node, Paint},
 };
 
@@ -17,7 +18,7 @@ pub(super) fn from_rgba8([r, g, b, a]: [u8; 4]) -> Color {
     Color::from_rgba8(r, g, b, a)
 }
 
-/// Solid paints and gradient stops of fills and strokes (patterns included, clip paths, masks and filters not), distinct, in order of first use.
+/// Solid paints and gradient stops of fills and strokes and the colours of `feFlood`, `feDropShadow` and lighting filters (patterns included, clip paths and masks not), distinct, in order of first use.
 pub(super) fn colors(root: &Group) -> Vec<[u8; 4]> {
     let mut out = Vec::new();
     let mut patterns = Vec::new();
@@ -25,7 +26,23 @@ pub(super) fn colors(root: &Group) -> Vec<[u8; 4]> {
     out
 }
 
+fn push(out: &mut Vec<[u8; 4]>, color: Color) {
+    let rgba = to_rgba8(color);
+    if !out.contains(&rgba) {
+        out.push(rgba);
+    }
+}
+
 fn walk(group: &Group, out: &mut Vec<[u8; 4]>, patterns: &mut Vec<*const super::tree::Pattern>) {
+    for filter in &group.filters {
+        for node in &filter.nodes {
+            match &node.primitive {
+                Primitive::Flood { color } | Primitive::DropShadow { color, .. } => push(out, Color::from_rgba(*color)),
+                Primitive::Lighting(l) => push(out, Color::from_rgba([l.color[0], l.color[1], l.color[2], 1.0])),
+                _ => {}
+            }
+        }
+    }
     for node in &group.children {
         match node {
             Node::Group(g) => walk(g, out, patterns),
@@ -40,15 +57,9 @@ fn walk(group: &Group, out: &mut Vec<[u8; 4]>, patterns: &mut Vec<*const super::
 }
 
 fn paint_colors(paint: &Paint, out: &mut Vec<[u8; 4]>, patterns: &mut Vec<*const super::tree::Pattern>) {
-    let mut push = |color: Color| {
-        let rgba = to_rgba8(color);
-        if !out.contains(&rgba) {
-            out.push(rgba);
-        }
-    };
     match paint {
-        Paint::Color(c) => push(*c),
-        Paint::Gradient(g, _) => g.stops.iter().for_each(|(_, c)| push(*c)),
+        Paint::Color(c) => push(out, *c),
+        Paint::Gradient(g, _) => g.stops.iter().for_each(|(_, c)| push(out, *c)),
         Paint::Context(inner) => paint_colors(inner, out, patterns),
         Paint::Pattern(pattern) => {
             let id = Rc::as_ptr(pattern);

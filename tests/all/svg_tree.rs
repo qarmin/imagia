@@ -372,3 +372,17 @@ fn required_extensions_follow_the_options() {
     };
     assert_eq!(rgba(&with(svg, &known), 1, 1), [0, 255, 0, 255]);
 }
+
+#[test]
+fn filter_colours_are_listed_and_mapped() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f" x="0" y="0" width="1" height="1"><feFlood flood-color="#00f"/></filter><rect width="10" height="10" fill="#f00" filter="url(#f)"/></svg>"##;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let colors = tree.colors();
+    assert!(colors.contains(&[0, 0, 255, 255]) && colors.contains(&[255, 0, 0, 255]));
+    let identity = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let image = tree
+        .render_recoloured(10, 10, identity, |[r, g, b, a]| [b, g, r, a])
+        .unwrap();
+    assert_eq!(rgba(&image, 5, 5), [255, 0, 0, 255]);
+    assert_eq!(rgba(&tree.render_with(10, 10, identity).unwrap(), 5, 5), [0, 0, 255, 255]);
+}
