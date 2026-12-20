@@ -45,6 +45,14 @@ const PRESENTATION: &[&str] = &[
     "shape-rendering",
     "paint-order",
     "pointer-events",
+    "animation",
+    "animation-name",
+    "animation-duration",
+    "animation-delay",
+    "animation-iteration-count",
+    "animation-direction",
+    "animation-fill-mode",
+    "animation-timing-function",
     "vector-effect",
     "overflow",
     "transform",
@@ -86,6 +94,14 @@ const PRESENTATION: &[&str] = &[
 
 /// Properties of SVG 2 that exist only in CSS: as presentation attributes they are ignored.
 const CSS_ONLY: &[&str] = &[
+    "animation",
+    "animation-name",
+    "animation-duration",
+    "animation-delay",
+    "animation-iteration-count",
+    "animation-direction",
+    "animation-fill-mode",
+    "animation-timing-function",
     "mix-blend-mode",
     "isolation",
     "font-variant-numeric",
@@ -110,6 +126,11 @@ pub(super) fn is_style_property(name: &str) -> bool {
 pub(super) struct Props<'a>(HashMap<&'static str, Cow<'a, str>>);
 
 impl Props<'_> {
+    /// See [`super::css_animation::end_time`].
+    pub(super) fn animation_end(&self, sheet: &StyleSheet<'_>) -> Option<f64> {
+        super::css_animation::end_time(&self.0, sheet)
+    }
+
     pub(super) fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(|v| v.trim())
     }
@@ -282,7 +303,19 @@ fn resolve_references(node: Node<'_, '_>, sheet: &StyleSheet<'_>, map: &mut Hash
     });
 }
 
-pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>) -> Props<'a> {
+/// The value of a property in a map of properties being built.
+pub(super) fn current<'m>(map: &'m HashMap<&'static str, Cow<'_, str>>, name: &str) -> Option<&'m str> {
+    map.get(name).map(AsRef::as_ref)
+}
+
+/// Sets a presentation property; others are ignored.
+pub(super) fn set(map: &mut HashMap<&'static str, Cow<'_, str>>, name: &str, value: String) {
+    if let Some(key) = PRESENTATION.iter().find(|p| **p == name) {
+        map.insert(key, Cow::Owned(value));
+    }
+}
+
+pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Option<f64>) -> Props<'a> {
     let mut map = HashMap::new();
     for attribute in node
         .attributes()
@@ -296,5 +329,8 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>) -> Props<'
         }
     });
     resolve_references(node, sheet, &mut map);
+    if let Some(time) = time {
+        super::css_animation::apply(&mut map, sheet, time);
+    }
     Props(map)
 }

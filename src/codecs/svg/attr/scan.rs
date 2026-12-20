@@ -116,6 +116,20 @@ impl<'a> Scanner<'a> {
         Some(n)
     }
 
+    /// A number with an optional `px` (CSS transforms), then the list separator.
+    pub(crate) fn list_px(&mut self) -> Option<f64> {
+        if self.at_end() {
+            return None;
+        }
+        let n = self.number()?;
+        if self.starts_with("px") {
+            self.skip(2);
+        }
+        self.skip_spaces();
+        self.list_separator();
+        Some(n)
+    }
+
     pub(crate) fn number_or_percent(&mut self) -> Option<f64> {
         self.skip_spaces();
         let n = self.number()?;

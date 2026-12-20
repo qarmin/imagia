@@ -151,7 +151,7 @@ fn color_text(a: &str, b: &str, linear: bool, f: impl Fn(f64, f64) -> f64) -> Op
 }
 
 /// The value `t` of the way from `a` to `b` (0 to 1); numbers and colours are interpolated, anything else switches halfway.
-pub(super) fn lerp(a: &str, b: &str, t: f64, linear: bool) -> String {
+pub(in crate::codecs::svg) fn lerp(a: &str, b: &str, t: f64, linear: bool) -> String {
     let mix = |x: f64, y: f64| x + (y - x) * t;
     color_text(a, b, linear, mix)
         .or_else(|| combine(a, b, mix))
@@ -164,7 +164,7 @@ pub(super) fn add(base: &str, delta: &str) -> Option<String> {
 }
 
 /// A cubic Bezier easing `(x1, y1, x2, y2)` of the progress `x`.
-pub(super) fn spline([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
+pub(in crate::codecs::svg) fn spline([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
     let bezier = |a: f64, b: f64, t: f64| 3.0 * a * (1.0 - t).powi(2) * t + 3.0 * b * (1.0 - t) * t * t + t.powi(3);
     let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..40 {

@@ -400,7 +400,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// SVG: evaluates SMIL animations (`animate`, `set`, `animateTransform`, `animateMotion`) at this moment in seconds; without it the document is drawn as written, with its animations ignored. Non-finite values are ignored. Other formats ignore it.
+    /// SVG: evaluates SMIL animations (`animate`, `set`, `animateTransform`, `animateMotion`) and CSS `@keyframes` animations at this moment in seconds; without it the document is drawn as written, with its animations ignored. Non-finite values are ignored. Other formats ignore it.
     #[cfg(feature = "svg")]
     pub fn svg_time(mut self, seconds: f64) -> Self {
         if seconds.is_finite() {

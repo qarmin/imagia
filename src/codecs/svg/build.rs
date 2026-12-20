@@ -241,7 +241,7 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn props(&self, node: Node<'a, 'a>) -> Props<'a> {
-        props::collect(node, &self.sheet)
+        props::collect(node, &self.sheet, self.metrics.time)
     }
 
     /// The root style and the `width`/`height` the root states itself (a percentage needs the `viewBox`).

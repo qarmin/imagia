@@ -101,3 +101,35 @@ fn hostile_animations_stay_bounded() {
     let _ = Decode::new(svg.as_bytes()).svg_time(1.0).run();
     assert!(started.elapsed().as_secs() < 20);
 }
+
+const SPINNER: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><style>
+@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+@keyframes grow { 0% { opacity: 0 } 50% { opacity: 1 } 100% { opacity: 0.5 } }
+.bar { transform-origin: 10px 10px; animation: spin 4s linear infinite }
+.dot { animation: grow 2s linear 1s both }
+</style>
+<rect class="bar" x="10" y="9" width="10" height="2" fill="#f00"/>
+<rect class="dot" x="0" y="0" width="4" height="4" fill="#00f"/></svg>"##;
+
+#[test]
+fn css_animations_rotate_and_fade() {
+    assert_eq!(rgba(SPINNER, Some(0.0), 15, 10)[3], 255);
+    assert_eq!(rgba(SPINNER, Some(1.0), 10, 15)[3], 255);
+    assert_eq!(rgba(SPINNER, Some(1.0), 15, 10)[3], 0);
+    assert_eq!(rgba(SPINNER, Some(4.0), 15, 10)[3], 255);
+    assert_eq!(rgba(SPINNER, Some(0.5), 1, 1)[3], 0);
+    let half = rgba(SPINNER, Some(1.5), 1, 1)[3];
+    assert!((127..=129).contains(&half), "{half}");
+    assert_eq!(rgba(SPINNER, Some(2.0), 1, 1)[3], 255);
+    assert!(close(rgba(SPINNER, Some(10.0), 1, 1), [0, 0, 255, 128]));
+    assert_eq!(rgba(SPINNER, None, 15, 10)[3], 255);
+    assert_eq!(rgba(SPINNER, None, 1, 1)[3], 255);
+}
+
+#[test]
+fn css_animation_duration_is_reported() {
+    let tree = Decode::new(SPINNER.as_bytes()).svg_tree().unwrap();
+    assert_eq!(tree.animation_duration(), Some(f64::INFINITY));
+    let finite = SPINNER.replace(" infinite", " 2");
+    assert_eq!(Decode::new(finite.as_bytes()).svg_tree().unwrap().animation_duration(), Some(8.0));
+}

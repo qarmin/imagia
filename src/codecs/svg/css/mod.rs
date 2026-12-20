@@ -90,11 +90,22 @@ pub struct Rule<'a> {
 #[derive(Clone, Debug)]
 pub struct StyleSheet<'a> {
     pub rules: Vec<Rule<'a>>,
+    pub keyframes: Vec<Keyframes<'a>>,
+}
+
+/// An `@keyframes` rule: frames at offsets 0 to 1, in source order.
+#[derive(Clone, Debug)]
+pub struct Keyframes<'a> {
+    pub name: &'a str,
+    pub frames: Vec<(f64, Vec<Declaration<'a>>)>,
 }
 
 impl<'a> StyleSheet<'a> {
     pub fn new() -> Self {
-        StyleSheet { rules: Vec::new() }
+        StyleSheet {
+            rules: Vec::new(),
+            keyframes: Vec::new(),
+        }
     }
     pub fn parse_more(&mut self, text: &'a str) {
         let mut s = Stream::from(text);
@@ -108,7 +119,7 @@ impl<'a> StyleSheet<'a> {
                 break;
             }
 
-            let _ = consume_statement(&mut s, &mut self.rules);
+            let _ = consume_statement(&mut s, &mut self.rules, &mut self.keyframes);
         }
 
         s.at_end();
@@ -149,17 +160,24 @@ impl Default for StyleSheet<'_> {
     }
 }
 
-fn consume_statement<'a>(s: &mut Stream<'a>, rules: &mut Vec<Rule<'a>>) -> Result<(), Error> {
+fn consume_statement<'a>(
+    s: &mut Stream<'a>,
+    rules: &mut Vec<Rule<'a>>,
+    keyframes: &mut Vec<Keyframes<'a>>,
+) -> Result<(), Error> {
     if s.curr_byte() == Ok(b'@') {
         s.advance(1);
-        consume_at_rule(s)
+        consume_at_rule(s, keyframes)
     } else {
         consume_rule_set(s, rules)
     }
 }
 
-fn consume_at_rule(s: &mut Stream<'_>) -> Result<(), Error> {
-    s.consume_ident()?;
+fn consume_at_rule<'a>(s: &mut Stream<'a>, keyframes: &mut Vec<Keyframes<'a>>) -> Result<(), Error> {
+    let name = s.consume_ident()?;
+    if name.ends_with("keyframes") {
+        return consume_keyframes(s, keyframes);
+    }
 
     s.skip_bytes(|c| c != b';' && c != b'{');
 
@@ -169,6 +187,43 @@ fn consume_at_rule(s: &mut Stream<'_>) -> Result<(), Error> {
         _ => {}
     }
 
+    Ok(())
+}
+
+fn consume_keyframes<'a>(s: &mut Stream<'a>, out: &mut Vec<Keyframes<'a>>) -> Result<(), Error> {
+    s.skip_spaces_and_comments()?;
+    let start = s.pos();
+    s.skip_bytes(|c| c != b'{');
+    let name = s.slice_back(start).trim().trim_matches(['"', '\'']);
+    s.consume_byte(b'{')?;
+    let mut frames = Vec::new();
+    loop {
+        s.skip_spaces_and_comments()?;
+        if s.at_end() || s.curr_byte()? == b'}' {
+            break;
+        }
+        let selector_start = s.pos();
+        s.skip_bytes(|c| c != b'{' && c != b'}');
+        let selectors = s.slice_back(selector_start);
+        if s.curr_byte()? != b'{' {
+            break;
+        }
+        s.advance(1);
+        let declarations = consume_declarations(s);
+        s.try_consume_byte(b'}');
+        for selector in selectors.split(',') {
+            let offset = match selector.trim() {
+                "from" => Some(0.0),
+                "to" => Some(1.0),
+                percent => percent.strip_suffix('%').and_then(|p| p.trim().parse::<f64>().ok()).map(|p| p / 100.0),
+            };
+            if let Some(offset) = offset.filter(|o| (0.0..=1.0).contains(o)) {
+                frames.push((offset, declarations.clone()));
+            }
+        }
+    }
+    s.try_consume_byte(b'}');
+    out.push(Keyframes { name, frames });
     Ok(())
 }
 

@@ -6,6 +6,7 @@ mod api;
 mod attr;
 mod build;
 mod css;
+mod css_animation;
 mod css_media;
 mod css_shape;
 mod css_var;
@@ -105,7 +106,20 @@ fn build_tree(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) ->
 
 /// See [`crate::SvgTree::animation_duration`].
 fn animation_duration(bytes: &[u8]) -> Option<f64> {
-    with_document(bytes, |doc, _| Ok(smil::end_time(doc))).ok().flatten()
+    with_document(bytes, |doc, root| {
+        let sheet = props::parse_stylesheets(root);
+        let css = doc
+            .descendants()
+            .filter(roxmltree::Node::is_element)
+            .filter_map(|node| props::collect(node, &sheet, None).animation_end(&sheet))
+            .reduce(f64::max);
+        Ok(match (smil::end_time(doc), css) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        })
+    })
+    .ok()
+    .flatten()
 }
 
 /// A document used as an `image`: it cannot embed SVG images itself, so nesting is bounded.
