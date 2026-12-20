@@ -1,7 +1,8 @@
 //! SMIL animation (`animate`, `set`, `animateTransform`) evaluated at one moment.
 //!
-//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: `animateMotion`, event and `accessKey` begins, `calcMode="paced"` (taken as linear), `accumulate`, `restart` other than `always`, CSS animations and transitions.
+//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: `keyPoints` of `animateMotion`, event and `accessKey` begins, `calcMode="paced"` (taken as linear), `accumulate`, `restart` other than `always`, CSS animations and transitions.
 
+mod motion;
 mod timing;
 mod value;
 mod xml;
@@ -23,6 +24,7 @@ enum Kind {
     Animate,
     Set,
     Transform,
+    Motion,
 }
 
 struct Animation<'a> {
@@ -41,6 +43,7 @@ fn kind_of(node: Node) -> Option<Kind> {
         "animate" | "animateColor" => Some(Kind::Animate),
         "set" => Some(Kind::Set),
         "animateTransform" => Some(Kind::Transform),
+        "animateMotion" => Some(Kind::Motion),
         _ => None,
     }
 }
@@ -59,13 +62,17 @@ fn target_of<'a>(doc: &'a Document, node: Node<'a, 'a>) -> Option<Node<'a, 'a>> 
     }
 }
 
-fn collect<'a>(doc: &'a Document) -> Vec<Animation<'a>> {
+fn collect<'a>(doc: &'a Document<'a>) -> Vec<Animation<'a>> {
     let mut animations: Vec<Animation> = doc
         .descendants()
         .filter_map(|node| {
             let kind = kind_of(node)?;
-            let attribute = node.attribute("attributeName")?.trim();
-            let attribute = attribute.rsplit(':').next().unwrap_or(attribute);
+            let attribute = if kind == Kind::Motion {
+                TRANSFORM
+            } else {
+                let name = node.attribute("attributeName")?.trim();
+                name.rsplit(':').next().unwrap_or(name)
+            };
             Some(Animation {
                 node,
                 kind,
@@ -108,7 +115,7 @@ pub(super) fn animated_source(doc: &Document, time: f64) -> Option<String> {
             .get(&key)
             .cloned()
             .or_else(|| animation.target.attribute(animation.attribute).map(str::to_owned));
-        if let Some(value) = evaluate(animation, fraction, base.as_deref()) {
+        if let Some(value) = evaluate(doc, animation, fraction, base.as_deref()) {
             current.insert(key, value);
         }
     }
@@ -143,11 +150,15 @@ fn resolve_times(animations: &mut [Animation]) {
     }
 }
 
-fn evaluate(animation: &Animation, fraction: f64, base: Option<&str>) -> Option<String> {
+fn evaluate(doc: &Document, animation: &Animation, fraction: f64, base: Option<&str>) -> Option<String> {
     let node = animation.node;
+    if animation.kind == Kind::Motion {
+        let motion = motion::transform_at(node, doc, fraction)?;
+        return Some(base.map_or_else(|| motion.clone(), |b| format!("{b} {motion}")));
+    }
     let value = match animation.kind {
         Kind::Set => node.attribute("to")?.trim().to_owned(),
-        Kind::Animate | Kind::Transform => animated_value(node, fraction, base, animation.kind)?,
+        Kind::Animate | Kind::Transform | Kind::Motion => animated_value(node, fraction, base, animation.kind)?,
     };
     if animation.kind == Kind::Transform {
         let kind = node.attribute("type").map_or("translate", str::trim);

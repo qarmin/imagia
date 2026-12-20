@@ -78,3 +78,16 @@ fn animation_duration_is_reported() {
         Some(f64::INFINITY)
     );
 }
+
+#[test]
+fn animate_motion_follows_a_path() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10"><rect width="4" height="4" fill="#f00"><animateMotion path="M0 0 H20" dur="2s" fill="freeze"/></rect></svg>"##;
+    assert_eq!(rgba(svg, Some(0.0), 1, 1)[3], 255);
+    assert_eq!(rgba(svg, Some(1.0), 11, 1)[3], 255);
+    assert_eq!(rgba(svg, Some(1.0), 1, 1)[3], 0);
+    assert_eq!(rgba(svg, Some(5.0), 21, 1)[3], 255);
+    let turning = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="8" height="2" fill="#f00"><animateMotion path="M5 0 V10" rotate="auto" dur="1s" fill="freeze"/></rect></svg>"##;
+    assert_eq!(rgba(turning, Some(1.0), 4, 14)[3], 255);
+    assert_eq!(rgba(turning, Some(1.0), 4, 19)[3], 0);
+    assert_eq!(rgba(turning, Some(1.0), 8, 11)[3], 0);
+}

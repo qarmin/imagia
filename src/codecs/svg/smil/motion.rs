@@ -1,0 +1,92 @@
+//! `animateMotion`: a position (and an angle) along a path, as a `translate rotate` transform.
+
+use roxmltree::{Document, Node};
+
+use super::{super::{raster::{Budget, Point, flatten}, shapes}, XLINK_NS};
+
+const FLATNESS: f32 = 0.1;
+const SEGMENT_BUDGET: usize = 1 << 16;
+const HALF_TURN: f32 = 180.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Rotate {
+    Fixed(f32),
+    Auto,
+    AutoReverse,
+}
+
+fn polyline(points: &[Point], closed: bool) -> Vec<Point> {
+    let mut out = points.to_vec();
+    if closed && let Some(first) = points.first() {
+        out.push(*first);
+    }
+    out
+}
+
+fn path_points(node: Node, doc: &Document) -> Option<Vec<Point>> {
+    let mut left = SEGMENT_BUDGET;
+    let data = if let Some(path) = node.attribute("path") {
+        Some(path.to_owned())
+    } else if let Some(mpath) = node
+        .children()
+        .find(|c| c.is_element() && c.tag_name().name() == "mpath")
+    {
+        let href = mpath.attribute("href").or_else(|| mpath.attribute((XLINK_NS, "href")))?;
+        let id = href.trim().strip_prefix('#')?;
+        doc.descendants()
+            .find(|n| n.is_element() && n.attribute("id") == Some(id))?
+            .attribute("d")
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    if let Some(data) = data {
+        let path = shapes::path_data(&data, &mut left).ok()??;
+        let contours = flatten(&path, FLATNESS, None, &mut Budget::default()).ok()?;
+        let first = contours.first()?;
+        return Some(polyline(&first.points, first.closed));
+    }
+    let pair = |text: &str| -> Option<Point> {
+        let n = super::value::numbers(text);
+        (n.len() == 2).then(|| Point::new(n[0] as f32, n[1] as f32))
+    };
+    if let Some(values) = node.attribute("values") {
+        return values.split(';').map(pair).collect();
+    }
+    let to = pair(node.attribute("to").or_else(|| node.attribute("by"))?)?;
+    let from = node.attribute("from").and_then(pair).unwrap_or(Point::new(0.0, 0.0));
+    Some(vec![from, to])
+}
+
+/// The transform (`translate(x y) rotate(a)`) at `fraction` (0 to 1) of the length of the motion path.
+pub(super) fn transform_at(node: Node, doc: &Document, fraction: f64) -> Option<String> {
+    let points = path_points(node, doc)?;
+    let rotate = match node.attribute("rotate").map(str::trim) {
+        Some("auto") => Rotate::Auto,
+        Some("auto-reverse") => Rotate::AutoReverse,
+        Some(angle) => Rotate::Fixed(angle.parse().ok()?),
+        None => Rotate::Fixed(0.0),
+    };
+    let lengths: Vec<f32> = points.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).collect();
+    let total: f32 = lengths.iter().sum();
+    let mut remaining = fraction.clamp(0.0, 1.0) as f32 * total;
+    let (mut at, mut angle) = (*points.first()?, 0.0f32);
+    for (w, length) in points.windows(2).zip(&lengths) {
+        if *length <= 0.0 {
+            continue;
+        }
+        angle = (w[1].y - w[0].y).atan2(w[1].x - w[0].x).to_degrees();
+        let t = (remaining / length).min(1.0);
+        at = Point::new(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t);
+        if remaining <= *length {
+            break;
+        }
+        remaining -= length;
+    }
+    let turn = match rotate {
+        Rotate::Fixed(a) => a,
+        Rotate::Auto => angle,
+        Rotate::AutoReverse => angle + HALF_TURN,
+    };
+    Some(format!("translate({} {}) rotate({})", at.x, at.y, turn))
+}
