@@ -48,8 +48,8 @@ impl<'a> Builder<'a> {
         let chars = tree.char_count(0);
         self.text_chars_left = self.text_chars_left.checked_sub(chars).ok_or(Error::LimitExceeded {
             what: "svg text characters",
-            value: MAX_CHARS as u64,
-            limit: MAX_CHARS as u64,
+            value: self.max_text_chars as u64,
+            limit: self.max_text_chars as u64,
         })?;
         let layout = self.text_layout(node, scope, &tree)?;
         if layout.chunks.is_empty() {

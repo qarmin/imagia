@@ -127,6 +127,8 @@ pub(super) struct Builder<'a> {
     pub base_dir: Option<&'static std::path::Path>,
     pub metrics: Metrics,
     elements_left: usize,
+    pub max_elements: usize,
+    pub max_text_chars: usize,
     pub segments_left: usize,
     pub text_chars_left: usize,
     depth: usize,
@@ -208,6 +210,8 @@ impl<'a> Builder<'a> {
             base_dir: None,
             metrics: Metrics::default(),
             elements_left: MAX_ELEMENTS,
+            max_elements: MAX_ELEMENTS,
+            max_text_chars: super::text::MAX_CHARS,
             segments_left: shapes::MAX_SEGMENTS,
             text_chars_left: super::text::MAX_CHARS,
             depth: 0,
@@ -413,8 +417,8 @@ impl<'a> Builder<'a> {
         if self.depth >= MAX_DEPTH || self.elements_left == 0 {
             return Err(Error::LimitExceeded {
                 what: "svg elements",
-                value: MAX_ELEMENTS as u64,
-                limit: MAX_ELEMENTS as u64,
+                value: self.max_elements as u64,
+                limit: self.max_elements as u64,
             });
         }
         self.depth += 1;
@@ -422,6 +426,18 @@ impl<'a> Builder<'a> {
         let result = self.element_body(node, tag, parent, out, instance);
         self.depth -= 1;
         result
+    }
+
+    /// Applies the per-call limits of the options, which may only lower the built-in ones.
+    pub(super) fn apply_limits(&mut self, options: &super::options::SvgOptions) {
+        if let Some(max) = options.max_elements.filter(|m| *m < self.max_elements) {
+            self.max_elements = max;
+            self.elements_left = max;
+        }
+        if let Some(max) = options.max_text_chars.filter(|m| *m < self.max_text_chars) {
+            self.max_text_chars = max;
+            self.text_chars_left = max;
+        }
     }
 
     fn element_body(

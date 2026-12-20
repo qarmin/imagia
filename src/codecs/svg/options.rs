@@ -49,6 +49,10 @@ pub struct SvgOptions {
     pub default_font_family: Option<String>,
     /// Serves the files `image` and `feImage` refer to from memory, an archive or the network the application owns; the directory of [`crate::Decode::svg_base_dir`] is used for what it does not know.
     pub image_resolver: Option<SvgResolver>,
+    /// Most elements of the document (`use` instances count), for untrusted input; can only lower the built-in limit of about a million.
+    pub max_elements: Option<usize>,
+    /// Most characters of all `text` elements; can only lower the built-in limit of about a million.
+    pub max_text_chars: Option<usize>,
 }
 
 pub(super) const DEFAULT_LANGUAGE: &str = "en";
@@ -64,6 +68,8 @@ pub(super) static DEFAULT_OPTIONS: SvgOptions = SvgOptions {
     default_size: None,
     default_font_family: None,
     image_resolver: None,
+    max_elements: None,
+    max_text_chars: None,
 };
 
 static INTERNED: std::sync::Mutex<Vec<&'static SvgOptions>> = std::sync::Mutex::new(Vec::new());

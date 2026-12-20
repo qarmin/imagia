@@ -85,6 +85,7 @@ fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
         builder.font_set = options.svg_fonts.cloned();
         builder.base_dir = options.svg_base_dir;
         builder.metrics = options.svg_metrics;
+        builder.apply_limits(options.svg_metrics.options);
         if let Some(css) = &options.svg_metrics.options.stylesheet {
             builder.sheet.parse_more(css);
         }

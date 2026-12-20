@@ -262,3 +262,21 @@ fn hit_testing_honours_clip_and_pointer_events() {
     assert!(tree.element_at(35.0, 15.0).is_none());
     assert_eq!(tree.elements_at(5.0, 5.0).len(), 1);
 }
+
+#[test]
+fn element_and_text_limits_can_be_lowered() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="1" height="1"/><rect width="1" height="1"/><rect width="1" height="1"/></svg>"##;
+    assert!(Decode::new(svg.as_bytes()).svg_tree().is_ok());
+    let strict = SvgOptions {
+        max_elements: Some(2),
+        ..SvgOptions::default()
+    };
+    let err = Decode::new(svg.as_bytes()).svg_options(&strict).svg_tree().unwrap_err();
+    assert!(matches!(err, imagia::Error::LimitExceeded { limit: 2, .. }), "{err:?}");
+    let text = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>abcdef</text></svg>"##;
+    let strict = SvgOptions {
+        max_text_chars: Some(3),
+        ..SvgOptions::default()
+    };
+    assert!(Decode::new(text.as_bytes()).svg_options(&strict).svg_tree().is_err());
+}
