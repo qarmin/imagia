@@ -199,3 +199,17 @@ fn font_face_with_a_data_url_supplies_the_family() {
     let broken = render(document("data:font/ttf;charset=utf-8,%00%01", "Embedded"));
     assert!(bytes(&broken) != bytes(&embedded));
 }
+
+#[test]
+fn text_lines_group_cells_by_baseline() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><text id="t" x="5" y="20" font-size="16" font-family="sans-serif">Ix<tspan x="5" y="45">oa</tspan></text></svg>"#;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let lines = tree.text_lines("t").unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].y > lines[0].y + 10.0);
+    let cells = tree.text_layout("t").unwrap();
+    assert!(cells[..2].iter().all(
+        |c| c.bounds.y >= lines[0].y - 0.01 && c.bounds.y + c.bounds.height <= lines[0].y + lines[0].height + 0.01
+    ));
+    assert!(tree.text_lines("none").is_none());
+}

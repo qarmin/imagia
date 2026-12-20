@@ -45,7 +45,7 @@ impl SvgBox {
 /// The cell of one laid out character: the box from `(0, -ascent)` to `(advance, descent)` under `transform`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SvgGlyphBox {
-    /// The first character of the cluster (a cluster of several characters or a ligature gives one entry).
+    /// The character; a ligature or a base with combining marks gives one cell per character that share the advance equally (not in vertical text).
     pub ch: char,
     /// Position of the character in the text of the element (white space as the layout collapsed it is not renumbered), in source order; the list is in layout order, so a right to left run has descending indices.
     pub index: usize,
@@ -264,6 +264,28 @@ impl SvgTree {
         let mut out = Vec::new();
         collect_text(group, parent, &mut out);
         Some(out)
+    }
+
+    /// One box per line of the text of element `id`: the union of the bounds of the cells that share a baseline (same direction and distance from the origin), in layout order, for a selection or a caret per line. SVG text does not wrap, so lines come from absolute `x`/`y` on a `tspan` or `text`; on a curved path every cell is its own line.
+    pub fn text_lines(&self, id: &str) -> Option<Vec<SvgBox>> {
+        const TOLERANCE: f32 = 0.01;
+        let mut lines: Vec<([f32; 3], Rect)> = Vec::new();
+        for cell in self.text_layout(id)? {
+            let [a, b, _, _, e, f] = cell.transform;
+            let key = [a, b, a * f - b * e];
+            let Some(bounds) = Rect::from_xywh(cell.bounds.x, cell.bounds.y, cell.bounds.width, cell.bounds.height)
+            else {
+                continue;
+            };
+            match lines
+                .iter_mut()
+                .find(|(k, _)| k.iter().zip(key).all(|(x, y)| (x - y).abs() <= TOLERANCE))
+            {
+                Some((_, rect)) => *rect = rect.union(&bounds),
+                None => lines.push((key, bounds)),
+            }
+        }
+        Some(lines.into_iter().map(|(_, r)| SvgBox::from_rect(r)).collect())
     }
 
     /// The index (see [`SvgGlyphBox::index`]) of the character cell of the text of element `id` that contains the point (user space), for a caret or a selection start; see [`SvgTree::text_caret_at`] for points between cells. `None` when no cell contains it.
