@@ -133,3 +133,20 @@ fn css_animation_duration_is_reported() {
     let finite = SPINNER.replace(" infinite", " 2");
     assert_eq!(Decode::new(finite.as_bytes()).svg_tree().unwrap().animation_duration(), Some(8.0));
 }
+
+#[test]
+fn svg_frames_follow_the_animation() {
+    let frames = Decode::new(WIDTH.as_bytes()).svg_frames(2.0, 100.0).unwrap();
+    assert_eq!(frames.len(), 24);
+    assert!(frames.iter().all(|f| f.delay_ms == 500));
+    let alpha = |i: usize, x: usize| {
+        let imagia::Pixels::U8(data) = frames[i].image.pixels() else { panic!() };
+        data[(5 * frames[i].image.width() as usize + x) * 4 + 3]
+    };
+    assert_eq!(alpha(0, 10), 0);
+    assert_eq!(alpha(23, 15), 255);
+    let still = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
+    assert_eq!(Decode::new(still.as_bytes()).svg_frames(10.0, 5.0).unwrap().len(), 1);
+    assert!(Decode::new(WIDTH.as_bytes()).svg_frames(0.0, 5.0).is_err());
+    assert!(Decode::new(WIDTH.as_bytes()).svg_frames(1000.0, 100.0).is_err());
+}

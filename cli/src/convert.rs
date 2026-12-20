@@ -328,7 +328,15 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 }
 
 fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encode) -> Result<()> {
-    let frames = args.decoder(bytes)?.frames().map_err(CliError::DecodeFrames)?;
+    let decoder = args.decoder(bytes)?;
+    #[cfg(feature = "svg")]
+    let frames = match args.svg.svg_fps {
+        Some(fps) => decoder.svg_frames(fps, args.svg.svg_seconds),
+        None => decoder.frames(),
+    };
+    #[cfg(not(feature = "svg"))]
+    let frames = decoder.frames();
+    let frames = frames.map_err(CliError::DecodeFrames)?;
     let frames: Vec<Frame> = match args.frame {
         Some(index) => {
             let count = frames.len();

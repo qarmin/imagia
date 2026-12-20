@@ -9,8 +9,9 @@ use crate::error::{CliError, Result};
 
 const RGB_DIGITS: usize = 6;
 const RGBA_DIGITS: usize = 8;
+const DEFAULT_SVG_SECONDS: f64 = 10.0;
 
-#[derive(Args, Debug, Clone, Default)]
+#[derive(Args, Debug, Clone)]
 pub struct SvgArgs {
     /// SVG language for `systemLanguage` (repeatable, default en)
     #[arg(long, value_name = "LANG")]
@@ -36,6 +37,12 @@ pub struct SvgArgs {
     /// SVG: moment in seconds at which SMIL animations are drawn (default: not animated)
     #[arg(long, value_name = "SECONDS")]
     pub svg_time: Option<f64>,
+    /// SVG: frames per second when an animated SVG is written as several frames (--all-frames)
+    #[arg(long, value_name = "FPS")]
+    pub svg_fps: Option<f64>,
+    /// SVG: longest animation to render as frames, in seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_SVG_SECONDS)]
+    pub svg_seconds: f64,
     /// SVG: most elements of the document
     #[arg(long, value_name = "N")]
     pub svg_max_elements: Option<usize>,
@@ -92,5 +99,23 @@ impl SvgArgs {
             options.default_size = Some(parsed);
         }
         Ok(options)
+    }
+}
+
+impl Default for SvgArgs {
+    fn default() -> Self {
+        Self {
+            svg_lang: Vec::new(),
+            svg_aliased: false,
+            svg_pixelated: false,
+            svg_stylesheet: None,
+            svg_current_color: None,
+            svg_background: None,
+            svg_default_size: None,
+            svg_time: None,
+            svg_fps: None,
+            svg_seconds: DEFAULT_SVG_SECONDS,
+            svg_max_elements: None,
+        }
     }
 }
