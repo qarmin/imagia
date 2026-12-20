@@ -249,3 +249,26 @@ fn frame_iterator_renders_lazily_and_matches_the_list() {
     iter.next();
     assert_eq!(iter.len(), 1);
 }
+
+#[test]
+fn css_geometry_properties_replace_attributes_and_animate() {
+    let circle = |style: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><style>@keyframes grow {{ from {{ r: 2px }} to {{ r: 18px }} }} {style}</style><circle cx="20" cy="20" r="2" fill="#f00"/></svg>"##
+        )
+    };
+    let fixed = circle("circle { r: 10px }");
+    assert_eq!(rgba(&fixed, None, 20, 12), [255, 0, 0, 255]);
+    assert_eq!(rgba(&fixed, None, 20, 5)[3], 0);
+    let plain = circle("");
+    assert_eq!(rgba(&plain, None, 20, 12)[3], 0);
+    let animated = circle("circle { animation: grow 2s linear forwards }");
+    assert_eq!(rgba(&animated, Some(1.0), 20, 12), [255, 0, 0, 255]);
+    assert_eq!(rgba(&animated, Some(1.0), 20, 5)[3], 0);
+    assert_eq!(rgba(&animated, Some(2.0), 20, 4), [255, 0, 0, 255]);
+    let path = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><path d="M0 0 H2 V2 H0 Z" style="d: path('M0 0 H30 V30 H0 Z')" fill="#f00"/></svg>"##;
+    assert_eq!(rgba(path, None, 20, 20), [255, 0, 0, 255]);
+    let rect = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="2" height="2" style="width: 30px; height: calc(10px * 2); x: 5px" fill="#f00"/></svg>"##;
+    assert_eq!(rgba(rect, None, 30, 15), [255, 0, 0, 255]);
+    assert_eq!(rgba(rect, None, 2, 15)[3], 0);
+}

@@ -5,7 +5,7 @@
 pub(super) mod motion;
 mod timing;
 pub(super) mod value;
-mod xml;
+pub(super) mod xml;
 
 use std::collections::HashMap;
 

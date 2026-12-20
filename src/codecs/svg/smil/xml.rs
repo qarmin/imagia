@@ -9,12 +9,12 @@ const STYLE: &str = "style";
 
 /// What replaces the attributes of one element: plain attributes and CSS declarations appended to `style`.
 #[derive(Default)]
-pub(super) struct Changes {
+pub(in crate::codecs::svg) struct Changes {
     pub attributes: Vec<(String, String)>,
     pub style: Vec<(String, String)>,
 }
 
-pub(super) fn write(root: Node, changes: &HashMap<NodeId, Changes>) -> String {
+pub(in crate::codecs::svg) fn write(root: Node, changes: &HashMap<NodeId, Changes>) -> String {
     let mut out = String::new();
     element(root, changes, &mut out);
     out

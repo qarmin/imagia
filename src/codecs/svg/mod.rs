@@ -8,6 +8,7 @@ mod build;
 mod css;
 mod css_animation;
 mod css_calc;
+mod css_geometry;
 mod css_media;
 mod css_shape;
 mod css_var;
@@ -87,10 +88,17 @@ fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
     with_document(bytes, |doc, root| {
         let time = options.svg_metrics.time;
         if let Some(xml) = time.and_then(|t| smil::animated_source(doc, t)) {
-            return parse_text(xml.as_bytes(), |doc, root| build_tree(doc, root, options));
+            return parse_text(xml.as_bytes(), |doc, root| build_with_css_geometry(doc, root, options));
         }
-        build_tree(doc, root, options)
+        build_with_css_geometry(doc, root, options)
     })
+}
+
+fn build_with_css_geometry(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) -> Result<tree::Tree> {
+    match css_geometry::rewritten(doc, options) {
+        Some(xml) => parse_text(xml.as_bytes(), |doc, root| build_tree(doc, root, options)),
+        None => build_tree(doc, root, options),
+    }
 }
 
 fn build_tree(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) -> Result<tree::Tree> {
