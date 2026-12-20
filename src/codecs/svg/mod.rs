@@ -26,6 +26,7 @@ mod render;
 mod render_filter;
 pub(crate) mod resources;
 mod shapes;
+mod smil;
 mod shapes_api;
 mod style;
 mod text;
@@ -82,16 +83,29 @@ fn parse_text<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Res
 
 fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
     with_document(bytes, |doc, root| {
-        let mut builder = build::Builder::new(doc);
-        builder.font_set = options.svg_fonts.cloned();
-        builder.base_dir = options.svg_base_dir;
-        builder.metrics = options.svg_metrics;
-        builder.apply_limits(options.svg_metrics.options);
-        if let Some(css) = &options.svg_metrics.options.stylesheet {
-            builder.sheet.parse_more(css);
+        let time = options.svg_metrics.options.time;
+        if let Some(xml) = time.and_then(|t| smil::animated_source(doc, t)) {
+            return parse_text(xml.as_bytes(), |doc, root| build_tree(doc, root, options));
         }
-        builder.root(root)
+        build_tree(doc, root, options)
     })
+}
+
+fn build_tree(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) -> Result<tree::Tree> {
+    let mut builder = build::Builder::new(doc);
+    builder.font_set = options.svg_fonts.cloned();
+    builder.base_dir = options.svg_base_dir;
+    builder.metrics = options.svg_metrics;
+    builder.apply_limits(options.svg_metrics.options);
+    if let Some(css) = &options.svg_metrics.options.stylesheet {
+        builder.sheet.parse_more(css);
+    }
+    builder.root(root)
+}
+
+/// See [`crate::SvgTree::animation_duration`].
+fn animation_duration(bytes: &[u8]) -> Option<f64> {
+    with_document(bytes, |doc, _| Ok(smil::end_time(doc))).ok().flatten()
 }
 
 /// A document used as an `image`: it cannot embed SVG images itself, so nesting is bounded.

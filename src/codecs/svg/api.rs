@@ -73,6 +73,7 @@ pub struct SvgTree {
     tree: tree::Tree,
     limits: Limits,
     background: Option<[u8; 4]>,
+    animation_end: Option<f64>,
 }
 
 impl std::fmt::Debug for SvgTree {
@@ -87,7 +88,13 @@ impl SvgTree {
             tree: parse_tree(bytes, options)?,
             limits: options.limits,
             background: options.svg_metrics.options.background,
+            animation_end: super::animation_duration(bytes),
         })
+    }
+
+    /// The time in seconds after which SMIL animations no longer change the picture (see [`crate::SvgOptions::time`]): `None` for a document without animation, infinite when one repeats or has no end.
+    pub fn animation_duration(&self) -> Option<f64> {
+        self.animation_end
     }
 
     /// The intrinsic size in user units (pixels at the document dpi), not rounded.

@@ -1,0 +1,80 @@
+//! SMIL animation evaluated at a moment (`SvgOptions::time`).
+#![cfg(feature = "svg")]
+#![allow(clippy::unwrap_used)]
+
+use imagia::{Decode, Pixels, SvgOptions};
+
+fn rgba(svg: &str, time: Option<f64>, x: u32, y: u32) -> [u8; 4] {
+    let options = SvgOptions {
+        time,
+        ..SvgOptions::default()
+    };
+    let image = Decode::new(svg.as_bytes()).svg_options(&options).run().unwrap();
+    let Pixels::U8(data) = image.pixels() else {
+        panic!("not 8-bit")
+    };
+    let at = ((y * image.width() + x) * 4) as usize;
+    [data[at], data[at + 1], data[at + 2], data[at + 3]]
+}
+
+fn close(a: [u8; 4], b: [u8; 4]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2)
+}
+
+const WIDTH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="10"><rect id="r" width="2" height="10" fill="#f00"><animate attributeName="width" from="2" to="20" dur="10s" begin="2s" fill="freeze"/></rect></svg>"##;
+
+#[test]
+fn attributes_interpolate_over_the_duration() {
+    assert_eq!(rgba(WIDTH, None, 10, 5)[3], 0);
+    assert_eq!(rgba(WIDTH, Some(0.0), 10, 5)[3], 0);
+    assert_eq!(rgba(WIDTH, Some(2.0), 10, 5)[3], 0);
+    assert_eq!(rgba(WIDTH, Some(7.0), 10, 5)[3], 255);
+    assert_eq!(rgba(WIDTH, Some(7.0), 15, 5)[3], 0);
+    assert_eq!(rgba(WIDTH, Some(100.0), 19, 5)[3], 255);
+}
+
+#[test]
+fn set_and_style_properties_override_css() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><style>rect{fill:#00f}</style><rect width="4" height="4"><set attributeName="fill" to="#0f0" begin="1s" dur="2s"/></rect></svg>"##;
+    assert_eq!(rgba(svg, Some(0.5), 1, 1), [0, 0, 255, 255]);
+    assert_eq!(rgba(svg, Some(2.0), 1, 1), [0, 255, 0, 255]);
+    assert_eq!(rgba(svg, Some(3.5), 1, 1), [0, 0, 255, 255]);
+}
+
+#[test]
+fn colours_and_values_lists() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#000"><animate attributeName="fill" values="#ff0000;#0000ff;#00ff00" dur="4s" repeatCount="indefinite"/></rect></svg>"##;
+    assert!(close(rgba(svg, Some(0.0), 1, 1), [255, 0, 0, 255]));
+    assert!(close(rgba(svg, Some(1.0), 1, 1), [128, 0, 128, 255]));
+    assert!(close(rgba(svg, Some(2.0), 1, 1), [0, 0, 255, 255]));
+    assert!(close(rgba(svg, Some(5.0), 1, 1), [128, 0, 128, 255]));
+}
+
+#[test]
+fn animate_transform_rotates() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect x="10" width="10" height="4" fill="#f00"><animateTransform attributeName="transform" type="translate" from="0 0" to="0 10" dur="2s" fill="freeze"/></rect></svg>"##;
+    assert_eq!(rgba(svg, Some(0.0), 15, 2)[3], 255);
+    assert_eq!(rgba(svg, Some(2.0), 15, 2)[3], 0);
+    assert_eq!(rgba(svg, Some(2.0), 15, 12)[3], 255);
+}
+
+#[test]
+fn sync_begin_follows_another_animation() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#f00"><set id="a" attributeName="fill" to="#0f0" begin="1s" dur="1s"/><set attributeName="fill" to="#00f" begin="a.end" dur="1s"/></rect></svg>"##;
+    assert_eq!(rgba(svg, Some(1.5), 1, 1), [0, 255, 0, 255]);
+    assert_eq!(rgba(svg, Some(2.5), 1, 1), [0, 0, 255, 255]);
+    assert_eq!(rgba(svg, Some(3.5), 1, 1), [255, 0, 0, 255]);
+}
+
+#[test]
+fn animation_duration_is_reported() {
+    let tree = Decode::new(WIDTH.as_bytes()).svg_tree().unwrap();
+    assert_eq!(tree.animation_duration(), Some(12.0));
+    let still = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
+    assert_eq!(Decode::new(still.as_bytes()).svg_tree().unwrap().animation_duration(), None);
+    let endless = WIDTH.replace("fill=\"freeze\"", "repeatCount=\"indefinite\"");
+    assert_eq!(
+        Decode::new(endless.as_bytes()).svg_tree().unwrap().animation_duration(),
+        Some(f64::INFINITY)
+    );
+}

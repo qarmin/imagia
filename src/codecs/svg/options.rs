@@ -49,6 +49,8 @@ pub struct SvgOptions {
     pub default_font_family: Option<String>,
     /// Serves the files `image` and `feImage` refer to from memory, an archive or the network the application owns; the directory of [`crate::Decode::svg_base_dir`] is used for what it does not know.
     pub image_resolver: Option<SvgResolver>,
+    /// The moment in seconds at which SMIL animations (`animate`, `set`, `animateTransform`) are evaluated; `None` draws the document as it is written, without animation.
+    pub time: Option<f64>,
     /// Most elements of the document (`use` instances count), for untrusted input; can only lower the built-in limit of about a million.
     pub max_elements: Option<usize>,
     /// Most characters of all `text` elements; can only lower the built-in limit of about a million.
@@ -68,6 +70,7 @@ pub(super) static DEFAULT_OPTIONS: SvgOptions = SvgOptions {
     default_size: None,
     default_font_family: None,
     image_resolver: None,
+    time: None,
     max_elements: None,
     max_text_chars: None,
 };

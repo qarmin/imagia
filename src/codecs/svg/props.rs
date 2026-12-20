@@ -102,6 +102,11 @@ const FONT_KERNING_AUTO: &str = "auto";
 const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
 
+/// Whether CSS can set the property, so an animation of it has to go through the `style` attribute to beat style sheets.
+pub(super) fn is_style_property(name: &str) -> bool {
+    name != "transform" && PRESENTATION.contains(&name)
+}
+
 pub(super) struct Props<'a>(HashMap<&'static str, Cow<'a, str>>);
 
 impl Props<'_> {
