@@ -243,7 +243,26 @@ impl SvgTree {
         Some(describe(group, parent))
     }
 
-    /// Draws only the element with this `id` (and its descendants), at the place and with the transforms it has in the document, then `transform` as in [`SvgTree::render_with`]. Opacity, clip paths and masks of its ancestors are not applied.
+    /// Like [`SvgTree::render_element`] but the groups around the element keep their opacity, clip paths, masks, filters and blend modes (what a browser shows when the other children are hidden); `objectBoundingBox` units of those groups still refer to all their children.
+    pub fn render_element_in_context(&self, id: &str, width: u32, height: u32, transform: [f32; 6]) -> Result<Image> {
+        let mut chain = Vec::new();
+        if !find_chain(&self.tree.root, id, &mut chain) {
+            return Err(Error::InvalidArgument(format!("no svg element with id {id:?}")));
+        }
+        self.draw(width, height, transform, |ts, budget| {
+            render::render_group_focused(
+                &self.tree.root,
+                width,
+                height,
+                ts,
+                budget,
+                None,
+                Some(render::Focus::new(chain)),
+            )
+        })
+    }
+
+    /// Draws only the element with this `id` (and its descendants), at the place and with the transforms it has in the document, then `transform` as in [`SvgTree::render_with`]. Opacity, clip paths and masks of its ancestors are not applied (see [`SvgTree::render_element_in_context`]).
     pub fn render_element(&self, id: &str, width: u32, height: u32, transform: [f32; 6]) -> Result<Image> {
         let (group, parent) = find(&self.tree.root, Transform::identity(), id)
             .ok_or_else(|| Error::InvalidArgument(format!("no svg element with id {id:?}")))?;
@@ -328,4 +347,15 @@ fn collect_text(group: &tree::Group, parent: Transform, out: &mut Vec<SvgGlyphBo
     for child in child_groups(group) {
         collect_text(child, own, out);
     }
+}
+
+fn find_chain(group: &tree::Group, id: &str, chain: &mut Vec<*const tree::Group>) -> bool {
+    for child in child_groups(group) {
+        chain.push(std::ptr::from_ref(child));
+        if child.id.as_deref() == Some(id) || find_chain(child, id, chain) {
+            return true;
+        }
+        chain.pop();
+    }
+    false
 }

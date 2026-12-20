@@ -154,6 +154,20 @@ pub(super) struct Renderer {
     /// The context elements around the shape that is drawn, innermost last, in the space of the current target.
     pub(super) frames: Vec<Frame>,
     recolor: Option<Recolor>,
+    focus: Option<Focus>,
+}
+
+/// Draws only one element of the tree but with the effects of the groups around it.
+pub(super) struct Focus {
+    /// The groups from below the root down to the element.
+    pub chain: Vec<*const Group>,
+    inside: bool,
+}
+
+impl Focus {
+    pub(super) fn new(chain: Vec<*const Group>) -> Self {
+        Self { chain, inside: false }
+    }
 }
 
 /// Maps every solid colour and gradient stop before it is painted.
@@ -186,6 +200,18 @@ pub(super) fn render_group_recoloured(
     budget: u64,
     recolor: Option<Recolor>,
 ) -> Result<Pixmap> {
+    render_group_focused(group, width, height, ts, budget, recolor, None)
+}
+
+pub(super) fn render_group_focused(
+    group: &Group,
+    width: u32,
+    height: u32,
+    ts: Transform,
+    budget: u64,
+    recolor: Option<Recolor>,
+    focus: Option<Focus>,
+) -> Result<Pixmap> {
     let mut canvas = Pixmap::new(width, height).ok_or_else(|| Error::InvalidArgument("empty svg canvas".into()))?;
     let canvas_bytes = u64::from(width) * u64::from(height) * BYTES_PER_PIXEL;
     let mut renderer = Renderer {
@@ -194,6 +220,7 @@ pub(super) fn render_group_recoloured(
         tiles: HashMap::new(),
         frames: Vec::new(),
         recolor,
+        focus,
     };
     renderer.group(group, ts, &mut canvas)?;
     Ok(canvas)
@@ -246,7 +273,23 @@ impl Renderer {
 
     pub(super) fn node(&mut self, node: &Node, ts: Transform, target: &mut Pixmap) -> Result<()> {
         match node {
-            Node::Group(g) => self.group(g, ts, target),
+            Node::Group(g) => {
+                let Some(focus) = &mut self.focus else {
+                    return self.group(g, ts, target);
+                };
+                let this = std::ptr::from_ref(g);
+                if !focus.inside && !focus.chain.contains(&this) {
+                    return Ok(());
+                }
+                let entered = !focus.inside && focus.chain.last() == Some(&this);
+                focus.inside |= entered;
+                let result = self.group(g, ts, target);
+                if entered && let Some(focus) = &mut self.focus {
+                    focus.inside = false;
+                }
+                result
+            }
+            Node::Path(_) if self.focus.as_ref().is_some_and(|f| !f.inside) => Ok(()),
             Node::Path(p) => self.draw_path(p, ts, target),
         }
     }

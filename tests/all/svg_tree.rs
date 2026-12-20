@@ -312,3 +312,17 @@ fn css_shapes_clip() {
     let invalid = clipped_by("nonsense(3)");
     assert_eq!(rgba(&invalid, 1, 1)[3], 255);
 }
+
+#[test]
+fn element_in_context_keeps_ancestor_effects() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><g opacity="0.5"><rect id="a" width="10" height="10" fill="#f00"/><rect id="b" x="10" width="10" height="10" fill="#00f"/></g></svg>"##;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let identity = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let alone = tree.render_element("a", 20, 10, identity).unwrap();
+    assert_eq!(rgba(&alone, 5, 5), [255, 0, 0, 255]);
+    let in_context = tree.render_element_in_context("a", 20, 10, identity).unwrap();
+    let [r, g, b, a] = rgba(&in_context, 5, 5);
+    assert!(r == 255 && g == 0 && b == 0 && (127..=129).contains(&a), "{r} {g} {b} {a}");
+    assert_eq!(rgba(&in_context, 15, 5)[3], 0);
+    assert!(tree.render_element_in_context("nope", 5, 5, identity).is_err());
+}
