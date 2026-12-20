@@ -56,6 +56,9 @@ const PRESENTATION: &[&str] = &[
     "vector-effect",
     "overflow",
     "transform",
+    "translate",
+    "rotate",
+    "scale",
     "transform-origin",
     "transform-box",
     "background-color",
@@ -112,6 +115,9 @@ const CSS_ONLY: &[&str] = &[
     "font-feature-settings",
     "font-kerning",
     "mask-mode",
+    "translate",
+    "rotate",
+    "scale",
 ];
 /// The CSS shorthand that sets all marker properties; as an attribute it is ignored.
 const MARKER_SHORTHAND: &str = "marker";
@@ -335,5 +341,30 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Opti
     if let Some(time) = time {
         super::css_animation::apply(&mut map, sheet, time);
     }
+    compose_individual_transforms(&mut map);
     Props(map)
+}
+
+/// CSS `translate`, `rotate` and `scale` apply before `transform`, in that order; only the plain forms are handled.
+fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) {
+    let translate = map.remove("translate").and_then(|v| individual("translate", &v, 1..=2));
+    let rotate = map.remove("rotate").and_then(|v| individual("rotate", &v, 1..=1));
+    let scale = map.remove("scale").and_then(|v| individual("scale", &v, 1..=2));
+    let parts: Vec<String> = [translate, rotate, scale].into_iter().flatten().collect();
+    if parts.is_empty() {
+        return;
+    }
+    let mut composed = parts.join(" ");
+    if let Some(transform) = map.get("transform") {
+        composed.push(' ');
+        composed.push_str(transform);
+    }
+    map.insert("transform", Cow::Owned(composed));
+}
+
+fn individual(function: &str, value: &str, count: std::ops::RangeInclusive<usize>) -> Option<String> {
+    let value = value.trim();
+    let words = value.split_whitespace().count();
+    (count.contains(&words) && !value.contains(['(', ',', ';']))
+        .then(|| format!("{function}({})", value.split_whitespace().collect::<Vec<_>>().join(" ")))
 }

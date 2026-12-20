@@ -242,10 +242,10 @@ fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
         }
     };
     each(&mut specs, "animation-duration", &|s, v| {
-        s.duration = time_value(v).unwrap_or(s.duration)
+        s.duration = time_value(v).unwrap_or(s.duration);
     });
     each(&mut specs, "animation-delay", &|s, v| {
-        s.delay = time_value(v).unwrap_or(s.delay)
+        s.delay = time_value(v).unwrap_or(s.delay);
     });
     each(&mut specs, "animation-iteration-count", &|s, v| {
         s.iterations = if v == INFINITE {
@@ -255,13 +255,13 @@ fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
         };
     });
     each(&mut specs, "animation-direction", &|s, v| {
-        s.direction = Direction::parse(v).unwrap_or(s.direction)
+        s.direction = Direction::parse(v).unwrap_or(s.direction);
     });
     each(&mut specs, "animation-fill-mode", &|s, v| {
-        s.fill = Fill::parse(v).unwrap_or(s.fill)
+        s.fill = Fill::parse(v).unwrap_or(s.fill);
     });
     each(&mut specs, "animation-timing-function", &|s, v| {
-        s.easing = Easing::parse(v).unwrap_or(s.easing)
+        s.easing = Easing::parse(v).unwrap_or(s.easing);
     });
     specs.retain(|s| !s.name.is_empty() && s.name != "none");
     specs

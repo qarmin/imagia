@@ -1,6 +1,6 @@
 //! SMIL animation evaluated at a moment (`SvgOptions::time`).
 #![cfg(feature = "svg")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::literal_string_with_formatting_args)]
 
 use imagia::{Decode, Pixels};
 
@@ -158,4 +158,16 @@ fn svg_frames_follow_the_animation() {
     assert_eq!(Decode::new(still.as_bytes()).svg_frames(10.0, 5.0).unwrap().len(), 1);
     Decode::new(WIDTH.as_bytes()).svg_frames(0.0, 5.0).unwrap_err();
     Decode::new(WIDTH.as_bytes()).svg_frames(1000.0, 100.0).unwrap_err();
+}
+
+#[test]
+fn individual_transform_properties_apply_before_transform() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="2" height="2" fill="#f00" style="translate: 4px 2px; scale: 2; transform: translate(10px, 0)"/></svg>"##;
+    assert_eq!(rgba(svg, None, 5, 3)[3], 0);
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="2" height="2" fill="#f00" style="translate: 4px 2px; scale: 2"/></svg>"##;
+    assert_eq!(rgba(svg, None, 5, 3), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, None, 8, 3)[3], 0);
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="2" height="2" fill="#f00" style="rotate: 90deg; translate: 10px 0"/></svg>"##;
+    assert_eq!(rgba(svg, None, 9, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, None, 3, 1)[3], 0);
 }
