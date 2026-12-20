@@ -1,6 +1,6 @@
 //! Neighbourhood filters, padding, flattening and histograms for [`FloatImage`].
 
-use crate::{ColorType, Error, FloatImage, Result};
+use crate::{ColorType, Error, FloatImage, Result, prelude::*};
 
 const SOBEL_X: [f32; 9] = [-1.0, 0.0, 1.0, -2.0, 0.0, 2.0, -1.0, 0.0, 1.0];
 const SOBEL_Y: [f32; 9] = [-1.0, -2.0, -1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 1.0];

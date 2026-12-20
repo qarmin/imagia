@@ -1,6 +1,7 @@
 //! Writes a parsed document back as XML text with some attributes replaced.
 
-use std::{collections::HashMap, fmt::Write};
+use core::fmt::Write;
+use std::collections::HashMap;
 
 use roxmltree::{Node, NodeId, NodeType};
 

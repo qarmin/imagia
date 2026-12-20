@@ -1,18 +1,18 @@
 //! WebP: own container parser, VP8L codec (`vp8l.rs`, `vp8l_enc.rs`) and the vendored VP8 decoder (`webp_lossy`); stills and animation (composed frames).
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     DecodeOptions,
     webp_lossy::{ColorType as EncoderColor, UpsamplingMethod, Vp8Decoder, encoder::encode_frame_lossy},
 };
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "webp";
 
 type Chunks<'a> = Vec<([u8; 4], &'a [u8])>;
 
-fn corrupt(message: impl std::fmt::Display) -> Error {
+fn corrupt(message: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, message)
 }
 
@@ -402,15 +402,15 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result
 
 type Rect4 = (usize, usize, usize, usize);
 
-fn baseline_canvas(previous: &[u32], width: usize, disposed: Option<Rect4>) -> std::borrow::Cow<'_, [u32]> {
+fn baseline_canvas(previous: &[u32], width: usize, disposed: Option<Rect4>) -> alloc::borrow::Cow<'_, [u32]> {
     let Some((x0, y0, x1, y1)) = disposed else {
-        return std::borrow::Cow::Borrowed(previous);
+        return alloc::borrow::Cow::Borrowed(previous);
     };
     let mut cleared = previous.to_vec();
     for y in y0..y1 {
         cleared[y * width + x0..y * width + x1].fill(0);
     }
-    std::borrow::Cow::Owned(cleared)
+    alloc::borrow::Cow::Owned(cleared)
 }
 
 fn changed_rect(width: usize, height: usize, before: &[u32], canvas: &[u32]) -> Rect4 {
@@ -601,7 +601,7 @@ fn blend_pixel(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
 /// Frames of an animated WebP composed one per call; a non-animated file gives its still picture.
 pub(crate) struct Frames {
     bytes: Arc<[u8]>,
-    bodies: std::vec::IntoIter<(usize, usize)>,
+    bodies: alloc::vec::IntoIter<(usize, usize)>,
     options: DecodeOptions,
     width: usize,
     height: usize,

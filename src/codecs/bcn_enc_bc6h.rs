@@ -7,6 +7,7 @@ use super::bcn::{
     ANCHOR_2, BC6H_DELTA, BC6H_LAYOUTS, BC6H_WIDTH, Field, WEIGHTS_3, WEIGHTS_4, half_to_f32, subset_of, to_half,
     unquantize,
 };
+use crate::prelude::*;
 
 type Pixels = [[f32; 3]; 16];
 
@@ -91,7 +92,7 @@ struct Candidate {
 fn refine_endpoints(pixels: &Pixels, members: &[usize], mut ends: [[f32; 3]; 2], steps: usize) -> [[f32; 3]; 2] {
     let top = (steps - 1) as f32;
     for _ in 0..REFINE_ROUNDS {
-        let axis: [f32; 3] = std::array::from_fn(|c| ends[1][c] - ends[0][c]);
+        let axis: [f32; 3] = core::array::from_fn(|c| ends[1][c] - ends[0][c]);
         let length: f32 = axis.iter().map(|v| v * v).sum();
         if length <= f32::EPSILON {
             break;
@@ -180,10 +181,10 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize, signed: bool, ref
     }
 
     let weights: &[u32] = if two { &WEIGHTS_3 } else { &WEIGHTS_4 };
-    let palette: [[[f32; 3]; 16]; 2] = std::array::from_fn(|s| {
-        std::array::from_fn(|k| {
+    let palette: [[[f32; 3]; 16]; 2] = core::array::from_fn(|s| {
+        core::array::from_fn(|k| {
             let w = weights.get(k).copied().unwrap_or(64) as i32;
-            std::array::from_fn(|c| {
+            core::array::from_fn(|c| {
                 let a = unquantize(ends[s][0][c], width, signed);
                 let b = unquantize(ends[s][1][c], width, signed);
                 half_to_f32(to_half((a * (64 - w) + b * w + 32) >> 6, signed))
@@ -297,15 +298,15 @@ mod tests {
             *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (*seed >> 33) as f32 / (1u64 << 31) as f32
         };
-        let colours: [[f32; 3]; 4] = std::array::from_fn(|_| std::array::from_fn(|_| next() * 8.0));
-        std::array::from_fn(|i| {
+        let colours: [[f32; 3]; 4] = core::array::from_fn(|_| core::array::from_fn(|_| next() * 8.0));
+        core::array::from_fn(|i| {
             let (left, t) = (i % 4 < 2, next() * 0.2);
             let pair = if two_regions && !left {
                 [colours[2], colours[3]]
             } else {
                 [colours[0], colours[1]]
             };
-            std::array::from_fn(|c| pair[0][c] * (1.0 - t) + pair[1][c] * t)
+            core::array::from_fn(|c| pair[0][c] * (1.0 - t) + pair[1][c] * t)
         })
     }
 

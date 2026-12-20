@@ -1,6 +1,6 @@
 //! The colours a document paints with, and drawing it with other colours.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     filter::Primitive,

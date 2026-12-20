@@ -149,7 +149,7 @@ fn angle(text: &str) -> Option<f32> {
         ("deg", FULL_TURN),
         ("grad", GRADIANS_PER_TURN),
         ("turn", 1.0),
-        ("rad", std::f32::consts::TAU),
+        ("rad", core::f32::consts::TAU),
     ]
     .iter()
     .find_map(|(unit, per_turn)| text.strip_suffix(unit).map(|n| (n, *per_turn)))?;

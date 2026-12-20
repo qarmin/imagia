@@ -532,7 +532,7 @@ impl FrameHeader {
 
     fn validate(&self, image: &ImageHeader) -> Result<()> {
         let extra = &image.metadata.extra_channels;
-        for info in std::iter::once(&self.blending).chain(&self.ec_blending) {
+        for info in core::iter::once(&self.blending).chain(&self.ec_blending) {
             if info.mode.uses_alpha() && !extra.is_empty() {
                 let alpha = extra
                     .get(info.alpha_channel as usize)

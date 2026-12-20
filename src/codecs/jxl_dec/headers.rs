@@ -1,6 +1,6 @@
 //! Image header of a JPEG XL codestream: size header, image metadata, colour encoding and custom transform data.
 
-use std::ops::Range;
+use core::ops::Range;
 
 use super::bitreader::{BitReader, U32Dist, unpack_signed};
 use crate::{Error, Result};

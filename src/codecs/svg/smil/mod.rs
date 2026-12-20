@@ -7,13 +7,12 @@ mod timing;
 pub(super) mod value;
 pub(super) mod xml;
 
-use std::collections::HashMap;
-
 use roxmltree::{Document, Node, NodeId};
 use timing::Timing;
 use xml::Changes;
 
 use super::build::{XLINK_NS, in_svg_namespace};
+use crate::collections::HashMap;
 
 const TRANSFORM: &str = "transform";
 const SEPARATOR: char = ';';

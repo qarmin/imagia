@@ -1,7 +1,8 @@
 //! Placing the glyphs of the chunks: clusters, letter and word spacing, `textLength`, anchors, offsets, rotation,
 //! baselines and decoration lines. Follows what resvg does (which follows Chrome) where the specification is vague.
 
-use std::{collections::HashMap, sync::Arc};
+use alloc::sync::Arc;
+use std::collections::HashMap;
 
 use unicode_script::{Script, UnicodeScript};
 

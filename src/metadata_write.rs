@@ -1,7 +1,7 @@
 //! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF, and JPEG XL, where the ICC profile is written into the codestream header), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
-use crate::{Error, Format, Metadata, Result};
+use crate::{Error, Format, Metadata, Result, prelude::*};
 
 pub(crate) mod big_tiff;
 

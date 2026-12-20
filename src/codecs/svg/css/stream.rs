@@ -1,7 +1,7 @@
 // Copyright 2016 the SimpleCSS Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::str;
+use core::str;
 
 use super::{Error, TextPos};
 
@@ -292,7 +292,7 @@ impl<'a> Stream<'a> {
     #[inline(never)]
     pub fn gen_text_pos_from(&self, pos: usize) -> TextPos {
         let mut s = *self;
-        s.pos = std::cmp::min(pos, self.text.len());
+        s.pos = core::cmp::min(pos, self.text.len());
         s.gen_text_pos()
     }
 

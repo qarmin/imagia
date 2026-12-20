@@ -232,9 +232,9 @@ impl AnsHistogram {
         let mut overfull = Vec::new();
         for (i, b) in buckets.iter().enumerate() {
             match b.cutoff.cmp(&bucket_size) {
-                std::cmp::Ordering::Less => underfull.push(i),
-                std::cmp::Ordering::Greater => overfull.push(i),
-                std::cmp::Ordering::Equal => {}
+                core::cmp::Ordering::Less => underfull.push(i),
+                core::cmp::Ordering::Greater => overfull.push(i),
+                core::cmp::Ordering::Equal => {}
             }
         }
         while let (Some(o), Some(u)) = (overfull.pop(), underfull.pop()) {
@@ -243,9 +243,9 @@ impl AnsHistogram {
             buckets[u].alias_symbol = o as u16;
             buckets[u].alias_offset = buckets[o].cutoff;
             match buckets[o].cutoff.cmp(&bucket_size) {
-                std::cmp::Ordering::Less => underfull.push(o),
-                std::cmp::Ordering::Greater => overfull.push(o),
-                std::cmp::Ordering::Equal => {}
+                core::cmp::Ordering::Less => underfull.push(o),
+                core::cmp::Ordering::Greater => overfull.push(o),
+                core::cmp::Ordering::Equal => {}
             }
         }
         if !overfull.is_empty() || !underfull.is_empty() {

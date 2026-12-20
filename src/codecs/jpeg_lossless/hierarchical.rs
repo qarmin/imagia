@@ -4,6 +4,7 @@ use super::dec::{Component, Frame, corrupt, decode_components, replicate, unsupp
 use crate::{
     Result,
     codecs::jpeg_hierarchy::{self, Plane},
+    prelude::*,
 };
 
 /// The frame's components applied to `references`; the references stay untouched when it fails.

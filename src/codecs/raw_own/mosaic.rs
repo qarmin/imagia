@@ -101,7 +101,7 @@ pub enum SensorLayout {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Previews {
     pub jpegs: Vec<Vec<u8>>,
-    pub estimate: std::sync::OnceLock<Option<[[f64; 3]; 3]>>,
+    pub estimate: crate::sync::OnceLock<Option<[[f64; 3]; 3]>>,
 }
 
 impl PartialEq for Previews {

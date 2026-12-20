@@ -4,6 +4,7 @@
 use super::{
     Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT, huff::Table, resolve_offset,
 };
+use crate::prelude::*;
 
 const WINDOW_LOG: u32 = 17;
 const WINDOW: usize = 1 << WINDOW_LOG;
@@ -418,7 +419,7 @@ fn block_header(out: &mut Vec<u8>, last: bool, kind: u32, size: usize) {
 
 fn compressed_block(
     data: &[u8],
-    range: std::ops::Range<usize>,
+    range: core::ops::Range<usize>,
     matcher: &mut Matcher<'_>,
     previous: &State,
 ) -> Option<(Vec<u8>, State)> {

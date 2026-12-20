@@ -2,7 +2,7 @@
 //! unfiltered and converted right away, so the whole filtered image never exists in memory (page faults and cache misses
 //! of a second image-sized buffer cost more than the filters).
 
-use fdeflate::Decompressor;
+use crate::{fdeflate::Decompressor, prelude::*};
 
 /// The most recent bytes a deflate stream may refer back to.
 const WINDOW: usize = 32 * 1024;

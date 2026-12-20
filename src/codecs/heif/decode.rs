@@ -1,7 +1,7 @@
 //! Codec-independent decoding pipeline: item resolution, grids, alpha, colour conversion and transforms.
 
 #[cfg(not(feature = "rayon"))]
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(not(feature = "rayon"))]
 use std::sync::mpsc;
 
@@ -75,7 +75,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// Decodes the primary image. A panic inside a codec (a bug triggered by hostile input) becomes an error.
     pub fn decode_primary(&self) -> Result<RgbaImage> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             match (self.container.primary_item, &self.container.sequence) {
                 (None, Some(frame)) => self.decode_sequence_frame(frame),
                 _ => self.decode_rgba(self.container.primary()?, 0),
@@ -87,7 +87,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// The base image, the gain map image and the raw ISO 21496-1 metadata of the first `tmap` item (derived image
     /// whose `dimg` references are the base and the gain map); `None` for files without one.
     pub fn decode_gain_map(&self) -> Result<Option<(RgbaImage, RgbaImage, Vec<u8>)>> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let Some(tmap) = self.container.items.iter().find(|i| &i.item_type == b"tmap") else {
                 return Ok(None);
             };
@@ -112,7 +112,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// The thumbnails of the primary image (items with a `thmb` reference to it), in file order.
     pub fn decode_thumbnails(&self) -> Result<Vec<RgbaImage>> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let primary = self.container.primary()?;
             self.container
                 .referrers(primary.id, *b"thmb")
@@ -127,7 +127,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// The auxiliary images of the primary image other than its alpha plane (items with an `auxl` reference to it),
     /// with the URN of their `auxC` property (depth maps, gain maps, ...); empty URN when the property is missing.
     pub fn decode_auxiliary_images(&self) -> Result<Vec<(String, RgbaImage)>> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let primary = self.container.primary()?;
             let mut out = Vec::new();
             for id in self.container.referrers(primary.id, *b"auxl") {
@@ -153,7 +153,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are applied exactly as for the
     /// 8-bit picture (to its high and low bytes, which are pure permutations).
     pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let item = self.container.primary()?;
             self.decode_rgba16(item, 0)
         }))
@@ -313,7 +313,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                     width = c.width.0 / c.width.1;
                     height = c.height.0 / c.height.1;
                 }
-                Property::Irot(a) if a & 1 == 1 => std::mem::swap(&mut width, &mut height),
+                Property::Irot(a) if a & 1 == 1 => core::mem::swap(&mut width, &mut height),
                 _ => {}
             }
         }
@@ -522,7 +522,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     ) -> Result<()> {
         use rayon::prelude::*;
         for (batch, batch_ids) in ids.chunks(workers.max(1)).enumerate() {
-            let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let decoded = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
                 batch_ids.par_iter().map(|&id| one(id)).collect::<Vec<_>>()
             }))
             .map_err(|_| Error::Invalid("decoder panicked on this input"))?;
@@ -657,7 +657,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                         _ => None,
                     })
                     .filter(|r| !r.is_empty());
-                std::borrow::Cow::Owned(crate::codecs::heif::uncompressed::decompress(
+                alloc::borrow::Cow::Owned(crate::codecs::heif::uncompressed::decompress(
                     kind,
                     &raw,
                     units.as_deref(),
@@ -824,7 +824,7 @@ impl<B: CodecBackend> Iterator for SequenceFrames<'_, '_, B> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let sample = self.sequence.samples.get(self.index)?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.decode_next(sample)))
+        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| self.decode_next(sample)))
             .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
             .map(|rgba| (rgba, sample.duration));
         self.index = if result.is_err() { usize::MAX } else { self.index + 1 };

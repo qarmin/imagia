@@ -2,7 +2,8 @@
 //!
 //! Not supported: `animation-timeline`, `animation-composition`, transitions, and the interpolation of values that are not numbers, colours or lists of them (those switch halfway).
 
-use std::{borrow::Cow, collections::HashMap};
+use alloc::borrow::Cow;
+use std::collections::HashMap;
 
 use super::{
     css::{Declaration, Keyframes, StyleSheet},

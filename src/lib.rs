@@ -1,7 +1,7 @@
 //! Pure-Rust image handling: decoding and encoding (every lossless DICOM codec among them), DCT-scaled JPEG
 //! decoding, resizing, conversions and thumbnails. Every format and operation is behind its own feature.
 //!
-//! Every format, function and adapter is behind its own Cargo feature (`default = []`).
+//! Every format, function and adapter is behind its own Cargo feature (the only default feature is `std`).
 //!
 //! | feature | what |
 //! |---|---|
@@ -13,17 +13,60 @@
 //! | `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
 //! | `dicom-object` | `dicom_rs::display`: a frame of a parsed `dicom-object` dataset decoded, windowed or palette expanded for display (implies `dicom-rs`) |
 //! | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
+//! | `std` | on by default: files (`decode_file`, `read_file`, `Image::save`, `*_file` functions), scoped threads, the global decoder registry, runtime CPU detection through `std`; without it the crate is `no_std` + `alloc` and needs the `alloc` feature |
+//! | `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, the professional formats, `metadata`); a feature that needs `std` is refused at compile time |
 //! | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
 //! | `all` | every format and `raw`; functions and adapters (`resize`, `metadata`, `dicom-rs`) and `catch-panics` are separate |
 //!
 //! A tour of the API is in `examples/readme.rs`.
 #![cfg_attr(docsrs, feature(doc_cfg))]
+#![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
+// keeps the `no_std` subset of the crate buildable: paths that exist in `core` or `alloc` must not go through `std`
+#![warn(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    clippy::alloc_instead_of_core
+)]
+
+extern crate alloc;
+
+#[cfg(not(feature = "std"))]
+use prelude::*;
+// with `std` the standard library does what these crates do for a build without it
+#[cfg(all(feature = "std", feature = "alloc"))]
+use {hashbrown as _, libm as _, spin as _};
+
+#[cfg(not(any(feature = "std", feature = "alloc")))]
+compile_error!("imagia without the `std` feature needs the `alloc` feature (libm, hashbrown and spin)");
+
+#[cfg(all(
+    not(feature = "std"),
+    any(
+        feature = "rayon",
+        feature = "catch-panics",
+        feature = "svg",
+        feature = "avif",
+        feature = "avif-encode",
+        feature = "heif",
+        feature = "jxl",
+        feature = "resize",
+        feature = "raw",
+        feature = "dicom-rs",
+        feature = "dicom-object",
+        feature = "proc",
+    )
+))]
+compile_error!(
+    "the features `rayon`, `catch-panics`, `svg`, `avif`, `avif-encode`, `heif`, `jxl`, `resize`, `raw`, `dicom-rs`, `dicom-object` and `proc` need the `std` feature"
+);
 
 mod animation;
 mod auxiliary;
 #[allow(dead_code)]
 mod avx2;
 pub mod codecs;
+mod collections;
+mod cpu;
 mod custom;
 mod decode;
 pub mod dicom;
@@ -35,6 +78,8 @@ mod error;
 #[path = "../tests/all/external.rs"]
 mod external;
 mod float_image;
+#[cfg(not(feature = "std"))]
+mod fmath;
 mod format;
 mod frame_count;
 mod gain_map;
@@ -45,6 +90,7 @@ pub mod meta;
 mod metadata;
 pub(crate) mod metadata_write;
 pub mod ops;
+mod prelude;
 #[cfg(feature = "proc")]
 pub mod proc;
 #[cfg(feature = "png")]
@@ -71,8 +117,14 @@ mod report;
 mod save;
 #[cfg(feature = "avif")]
 mod simd;
+mod sync;
 mod threading;
 mod yuv;
+
+#[cfg(any(feature = "png", feature = "tiff", feature = "exr"))]
+#[path = "../vendor/fdeflate/mod.rs"]
+#[rustfmt::skip]
+mod fdeflate;
 
 #[cfg(feature = "avif")]
 #[path = "../vendor/rav1d/mod.rs"]
@@ -129,9 +181,11 @@ pub use codecs::{
     SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
 };
 pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
-pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
+pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, frame_count, info};
 #[cfg(feature = "svg")]
 pub use decode::{MAX_SVG_FRAMES, SvgFrames};
+#[cfg(feature = "std")]
+pub use decode::{decode_file, read_file};
 pub use encode::{
     BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
 };
@@ -151,15 +205,18 @@ pub use limits::Limits;
 pub use meta::TagInfo;
 pub use meta::{
     Dataset, Entry, Exif, Ifd, IntoTag, Iptc, Kind, MetadataKinds, Report, Segment, Tag, Value, Xmp, XmpValue,
-    edit_exif, edit_exif_file, edit_exif_in_place, edit_iptc, edit_iptc_file, edit_iptc_in_place, edit_xmp,
-    edit_xmp_file, edit_xmp_in_place, inspect, read_exif, read_iptc, read_xmp, strip_metadata, strip_metadata_file,
-    strip_metadata_in_place,
+    edit_exif, edit_exif_in_place, edit_iptc, edit_iptc_in_place, edit_xmp, edit_xmp_in_place, inspect, read_exif,
+    read_iptc, read_xmp, strip_metadata, strip_metadata_in_place,
 };
+#[cfg(feature = "std")]
+pub use meta::{edit_exif_file, edit_iptc_file, edit_xmp_file, strip_metadata_file};
 pub use metadata::{Cicp, Metadata, Resolution, ResolutionUnit, metadata};
 pub use metadata_write::embed_metadata;
 #[cfg(feature = "resize")]
 pub use ops::Filter;
-pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
+#[cfg(feature = "std")]
+pub use recipes::thumbnail_file;
+pub use recipes::{Thumbnail, thumbnail, thumbnail_image, transcode};
 pub use repair::Repaired;
 pub use report::{DecodeReport, Extent, FillMode, Verdict};
 pub use save::DEFAULT_QUALITY;

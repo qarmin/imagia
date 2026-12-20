@@ -4,6 +4,8 @@
 //! Multi-part files read their first flat part; deep scanline files are flattened by compositing the samples of each pixel
 //! front to back (`deep.rs`). Deep tiles and DWAA/DWAB are refused. The encoder writes FLOAT channels with ZIP compression.
 
+use crate::prelude::*;
+
 mod b44;
 mod deep;
 mod dwa;

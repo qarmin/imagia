@@ -3,7 +3,7 @@
 //! scaled to 12 bits.
 
 use super::enc::{CHROMA_QUANT, LUMA_QUANT, NATURAL_ORDER};
-use crate::{ColorType, Error, Image, Result, Subsampling, codecs::jpeg_huffman::optimal_table};
+use crate::{ColorType, Error, Image, Result, Subsampling, codecs::jpeg_huffman::optimal_table, prelude::*};
 
 const CODEC: &str = "jpeg";
 const CENTER: f32 = 2048.0;
@@ -153,7 +153,7 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
         v: ymv,
         stride: full_w,
         rows: full_h,
-        data: std::mem::take(&mut full[0]),
+        data: core::mem::take(&mut full[0]),
         table: 0,
     }];
     for c in 1..comp_count {
@@ -241,7 +241,7 @@ pub(super) fn write_stream(
             (2.0f32 / 8.0).sqrt()
         };
         for (x, v) in row.iter_mut().enumerate() {
-            *v = scale * ((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI / 16.0).cos();
+            *v = scale * ((2 * x + 1) as f32 * u as f32 * core::f32::consts::PI / 16.0).cos();
         }
     }
 

@@ -7,7 +7,7 @@ use super::{
     t1::{self, Orientation},
     tagtree::{HeaderBits, TagTree},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 pub(super) type Rect = (usize, usize, usize, usize);
 
@@ -316,7 +316,7 @@ fn packet_order(
     if global.poc.is_empty() {
         return volume_order(global.progression, 0..max_res, 0..comps.len(), layers, tile, comps);
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::collections::HashSet::new();
     let mut order = Vec::new();
     for v in &global.poc {
         let volume = volume_order(
@@ -335,8 +335,8 @@ fn packet_order(
 /// The packets of the resolutions `res`, components `comp` and the first `layers` layers in one progression order.
 pub(super) fn volume_order(
     progression: u8,
-    res: std::ops::Range<usize>,
-    comp: std::ops::Range<usize>,
+    res: core::ops::Range<usize>,
+    comp: core::ops::Range<usize>,
     layers: usize,
     tile: Rect,
     comps: &[ComponentGrid],

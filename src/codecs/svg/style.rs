@@ -1,6 +1,7 @@
 //! Inherited presentation properties (fill, stroke, colour, font size) of the element being built.
 
-use std::{str::FromStr, sync::Arc};
+use alloc::sync::Arc;
+use core::str::FromStr;
 
 use super::{
     attr::{Color, LengthUnit, Paint, PaintFallback, length_list, parse_color, parse_paint},

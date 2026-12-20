@@ -16,7 +16,7 @@ mod source;
 mod spec;
 mod transform;
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 pub(super) use font_face::from_sheet as font_faces;
 pub use fonts::{FontCache, GlyphBitmap, SvgFonts};
@@ -128,7 +128,7 @@ fn emit_span(
     let flush = |outline: &mut Path, out: &mut Vec<tree::Node>| {
         if !outline.is_empty() && (style.fill.is_some() || style.stroke.is_some()) {
             out.push(tree::Node::Path(PathNode {
-                path: std::mem::replace(outline, Path::empty()),
+                path: core::mem::replace(outline, Path::empty()),
                 fill: style.fill.clone(),
                 stroke: style.stroke.clone(),
                 anti_alias,

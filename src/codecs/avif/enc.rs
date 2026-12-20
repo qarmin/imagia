@@ -39,7 +39,7 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
 }
 
-fn encode_failed(what: &str, status: impl std::fmt::Debug) -> Error {
+fn encode_failed(what: &str, status: impl core::fmt::Debug) -> Error {
     Error::Unsupported {
         codec: CODEC,
         message: format!("AV1 encoder failed ({what}): {status:?}"),
@@ -120,7 +120,7 @@ fn coded_planes(image: &Image, bits: u8) -> (Vec<Vec<u16>>, Option<Vec<u16>>) {
 }
 
 fn fill_frame<P: Pixel>(frame: &mut Frame<P>, planes: &[Vec<u16>], width: usize) {
-    let bytes_per_sample = std::mem::size_of::<P>();
+    let bytes_per_sample = core::mem::size_of::<P>();
     for (target, source) in frame.planes.iter_mut().zip(planes) {
         let bytes: Vec<u8> = if bytes_per_sample == 1 {
             source.iter().map(|&v| v as u8).collect()

@@ -151,7 +151,7 @@ impl Parser<'_> {
             self.at += 1;
         }
         if self.at > start && self.bytes.get(self.at) == Some(&b'(') {
-            let name = std::str::from_utf8(self.bytes.get(start..self.at)?)
+            let name = core::str::from_utf8(self.bytes.get(start..self.at)?)
                 .ok()?
                 .to_ascii_lowercase();
             self.at += 1;
@@ -182,7 +182,7 @@ impl Parser<'_> {
                 self.at += 1;
             }
         }
-        let value: f64 = std::str::from_utf8(self.bytes.get(start..self.at)?)
+        let value: f64 = core::str::from_utf8(self.bytes.get(start..self.at)?)
             .ok()?
             .parse()
             .ok()?;
@@ -194,7 +194,7 @@ impl Parser<'_> {
         {
             self.at += 1;
         }
-        let unit = std::str::from_utf8(self.bytes.get(unit_start..self.at)?)
+        let unit = core::str::from_utf8(self.bytes.get(unit_start..self.at)?)
             .ok()?
             .to_ascii_lowercase();
         let mut q = Quantity::default();

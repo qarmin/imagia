@@ -70,7 +70,7 @@ fn with_document<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> 
 }
 
 fn parse_text<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Result<T>) -> Result<T> {
-    let text = std::str::from_utf8(bytes).map_err(|_| Error::corrupt(CODEC, "not UTF-8 text"))?;
+    let text = core::str::from_utf8(bytes).map_err(|_| Error::corrupt(CODEC, "not UTF-8 text"))?;
     let text = text.strip_prefix(UTF8_BOM).unwrap_or(text);
     let options = ParsingOptions {
         allow_dtd: true,

@@ -1,7 +1,7 @@
 //! What the encoder and decoder share: parameters, context statistics, prediction and the bit-stuffed bit streams.
 
 use super::corrupt;
-use crate::Result;
+use crate::{Result, prelude::*};
 
 pub(super) const J: [u32; 32] = [
     0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15,
@@ -359,7 +359,7 @@ impl BitWriter {
         self.acc = 0;
         self.n = 0;
         self.after_ff = false;
-        std::mem::take(&mut self.out)
+        core::mem::take(&mut self.out)
     }
 
     #[inline]

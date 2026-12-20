@@ -2,7 +2,7 @@
 //! cutting the file into frames that the frame decoders read as standalone streams, the J.1.1.2 upsampling filter and
 //! the reconstruction of reference components.
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt("jpeg", m)
@@ -201,7 +201,7 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
                 stream.extend_from_slice(segment);
                 current = Some(HierFrame {
                     marker: m,
-                    expand: std::mem::take(&mut expand),
+                    expand: core::mem::take(&mut expand),
                     stream,
                 });
             }

@@ -1,6 +1,8 @@
 //! JPEG-LS (ITU-T T.87), own code: lossless and near-lossless, 2 to 16 bits, 1 to 4 components, interleave none, line
 //! and sample (three components), preset parameters. The encoder writes line-interleaved scans like `CharLS`, or one scan per component on request.
 
+use crate::prelude::*;
+
 mod coder;
 mod decode;
 mod encode;
@@ -77,7 +79,7 @@ pub(crate) fn encode_point_transform(image: &Image, near: u8, shift: u8) -> Resu
     encode::encode(image, i32::from(near), encode::Ilv::Line, &extras)
 }
 
-fn corrupt(m: impl std::fmt::Display) -> Error {
+fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 

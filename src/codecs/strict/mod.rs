@@ -1,5 +1,7 @@
 //! `Decode::strict`: container checks run before the decoder, for the formats where the decoders tolerate damage that a tool looking for broken files wants reported.
 
+use crate::prelude::*;
+
 #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
 mod boxes;
 #[cfg(any(feature = "icns", feature = "ico"))]
@@ -236,11 +238,11 @@ fn psd(bytes: &[u8]) -> Result<()> {
         _ => return Ok(()),
     };
     match (bytes.len() as u64).cmp(&expected) {
-        std::cmp::Ordering::Less => {
+        core::cmp::Ordering::Less => {
             Err(bad("file is shorter than the image data").with_kind(crate::ErrorKind::Truncated))
         }
-        std::cmp::Ordering::Greater => Err(bad("data after the image data")),
-        std::cmp::Ordering::Equal => Ok(()),
+        core::cmp::Ordering::Greater => Err(bad("data after the image data")),
+        core::cmp::Ordering::Equal => Ok(()),
     }
 }
 
@@ -272,7 +274,7 @@ impl<'a> PnmTokens<'a> {
     }
 
     fn number(&mut self) -> Option<u64> {
-        std::str::from_utf8(self.token()?).ok()?.parse().ok()
+        core::str::from_utf8(self.token()?).ok()?.parse().ok()
     }
 }
 
@@ -298,13 +300,13 @@ fn pnm(bytes: &[u8]) -> Result<()> {
                 count += if magic == b"P1" { token.len() as u64 } else { 1 };
             }
             return match count.cmp(&(width * height * channels)) {
-                std::cmp::Ordering::Less => {
+                core::cmp::Ordering::Less => {
                     Err(bad("fewer samples than the header says").with_kind(crate::ErrorKind::BadHeader))
                 }
-                std::cmp::Ordering::Greater => {
+                core::cmp::Ordering::Greater => {
                     Err(bad("more samples than the header says").with_kind(crate::ErrorKind::BadHeader))
                 }
-                std::cmp::Ordering::Equal => Ok(()),
+                core::cmp::Ordering::Equal => Ok(()),
             };
         }
         b"P4" => {
@@ -348,9 +350,9 @@ fn pnm(bytes: &[u8]) -> Result<()> {
     };
     let data = bytes.len().saturating_sub(tokens.at + 1) as u64;
     match data.cmp(&expected) {
-        std::cmp::Ordering::Less => Err(bad("file is shorter than the raster").with_kind(crate::ErrorKind::Truncated)),
-        std::cmp::Ordering::Greater => Err(bad("data after the raster")),
-        std::cmp::Ordering::Equal => Ok(()),
+        core::cmp::Ordering::Less => Err(bad("file is shorter than the raster").with_kind(crate::ErrorKind::Truncated)),
+        core::cmp::Ordering::Greater => Err(bad("data after the raster")),
+        core::cmp::Ordering::Equal => Ok(()),
     }
 }
 

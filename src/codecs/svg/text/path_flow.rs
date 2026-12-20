@@ -1,6 +1,6 @@
 //! Text on a path: the geometry of a `textPath` and the position and angle of each cluster along it.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use kurbo::{ParamCurve, ParamCurveArclen, ParamCurveDeriv};
 use roxmltree::Node;

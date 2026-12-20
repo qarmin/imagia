@@ -3,7 +3,7 @@
 //! and other types are refused. Encodes one PNG icon of 16 to 1024 pixels square.
 
 use super::DecodeOptions;
-use crate::{ColorType, Decode, Error, Format, Image, Result};
+use crate::{ColorType, Decode, Error, Format, Image, Result, prelude::*};
 
 const CODEC: &str = "icns";
 

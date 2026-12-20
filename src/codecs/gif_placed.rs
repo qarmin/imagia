@@ -1,12 +1,10 @@
 //! GIF frames written as given by the caller: own rectangle, local palette, disposal 1 or 2, transparency index.
 
-use std::collections::HashMap;
-
 use super::{
     gif::{lzw_encode, write_ext_blocks},
     quantize::{NearestSearch, median_cut},
 };
-use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result};
+use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result, collections::HashMap, prelude::*};
 
 const CODEC: &str = "gif";
 const ALPHA_THRESHOLD: u8 = 128;

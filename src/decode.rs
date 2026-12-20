@@ -1,4 +1,4 @@
-use crate::{Error, ErrorKind, Format, Image, Limits, Result, codecs};
+use crate::{Error, Format, Image, Limits, Result, codecs, prelude::*};
 
 /// Shrinking applied while decoding: the image becomes `numerator / 8` of its size, `ceil(side * numerator / 8)` per
 /// side as libjpeg's scaled decoding. JPEG does it in the DCT domain (only the needed coefficients are transformed, much
@@ -124,13 +124,14 @@ pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
 }
 
 /// Reads a file of at most `max_bytes` bytes; the size is checked before anything is read and errors name the path.
+#[cfg(feature = "std")]
 pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Vec<u8>> {
     use std::io::Read;
     let path = path.as_ref();
     let file_error = |e: std::io::Error| Error::File {
         path: path.display().to_string(),
         message: e.to_string(),
-        kind: ErrorKind::Io,
+        kind: crate::ErrorKind::Io,
     };
     let file = std::fs::File::open(path).map_err(file_error)?;
     let size = file.metadata().map_err(file_error)?.len();
@@ -148,6 +149,7 @@ pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Ve
 
 /// The format of `bytes`, or when the content does not say (camera RAW files other than DNG have no usable magic
 /// bytes) the one the extension of `path` stands for.
+#[cfg(feature = "std")]
 fn detect_for_path(bytes: &[u8], path: &std::path::Path) -> Option<Format> {
     Format::detect(bytes).or_else(|| Format::from_extension(path.extension()?.to_str()?))
 }
@@ -155,6 +157,7 @@ fn detect_for_path(bytes: &[u8], path: &std::path::Path) -> Option<Format> {
 /// Decodes a file with the default options; the format comes from the content, camera RAW files also from the
 /// extension. Files above `Limits::default().max_bytes` are refused and errors name the path. For options use
 /// [`read_file`] and [`Decode`] (with [`Decode::format`]).
+#[cfg(feature = "std")]
 pub fn decode_file(path: impl AsRef<std::path::Path>) -> Result<Image> {
     let path = path.as_ref();
     let bytes = read_file(path, Limits::default().max_bytes)?;
@@ -291,7 +294,7 @@ impl<'a> Decode<'a> {
     /// Adds a decoder for this call only; it is asked before the ones of [`crate::register_decoder`] and before the
     /// built-in formats, and applies to [`Decode::run`], [`Decode::run_with_metadata`] and [`Decode::frames`] (one
     /// frame) unless [`Decode::format`] is set.
-    pub fn decoder(mut self, decoder: std::sync::Arc<dyn crate::CustomDecoder>) -> Self {
+    pub fn decoder(mut self, decoder: alloc::sync::Arc<dyn crate::CustomDecoder>) -> Self {
         self.custom.push(decoder);
         self
     }

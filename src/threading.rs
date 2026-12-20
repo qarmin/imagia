@@ -3,12 +3,12 @@
 //! std threads; with the cargo feature `rayon` they run on rayon's pool instead (any `n` above 1 only switches the
 //! parallelism on, the pool size decides how many workers there are, 0 means the size of the current pool).
 
-#[cfg(not(feature = "rayon"))]
-use std::sync::Mutex;
-#[cfg(not(feature = "rayon"))]
-use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(all(feature = "std", not(feature = "rayon")))]
+use core::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result};
+#[cfg(all(feature = "std", not(feature = "rayon")))]
+use crate::sync::Mutex;
+use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result, prelude::*};
 
 /// Jobs smaller than this are not worth the cost of spawning threads.
 #[allow(dead_code, reason = "which codecs use it depends on the enabled features")]
@@ -19,8 +19,10 @@ pub(crate) fn resolve(requested: usize) -> usize {
     match requested {
         #[cfg(feature = "rayon")]
         0 => rayon::current_num_threads(),
-        #[cfg(not(feature = "rayon"))]
+        #[cfg(all(feature = "std", not(feature = "rayon")))]
         0 => std::thread::available_parallelism().map_or(1, usize::from),
+        #[cfg(not(feature = "std"))]
+        0 => 1,
         n => n,
     }
 }
@@ -46,11 +48,17 @@ pub(crate) fn map_parallel<T: Sync, R: Send>(items: &[T], threads: usize, f: imp
         use rayon::prelude::*;
         items.par_iter().map(&f).collect()
     }
-    #[cfg(not(feature = "rayon"))]
-    map_scoped(items, workers, f)
+    #[cfg(all(feature = "std", not(feature = "rayon")))]
+    {
+        map_scoped(items, workers, f)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        items.iter().map(f).collect()
+    }
 }
 
-#[cfg(not(feature = "rayon"))]
+#[cfg(all(feature = "std", not(feature = "rayon")))]
 fn map_scoped<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let (next_ref, f_ref) = (&next, &f);
@@ -103,11 +111,19 @@ pub(crate) fn for_each_chunk_mut<T: Send>(
             .enumerate()
             .for_each(|(n, chunk)| f(n, chunk));
     }
-    #[cfg(not(feature = "rayon"))]
-    chunks_scoped(data, chunk_len, workers, f);
+    #[cfg(all(feature = "std", not(feature = "rayon")))]
+    {
+        chunks_scoped(data, chunk_len, workers, f);
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        for (n, chunk) in data.chunks_mut(chunk_len).enumerate() {
+            f(n, chunk);
+        }
+    }
 }
 
-#[cfg(not(feature = "rayon"))]
+#[cfg(all(feature = "std", not(feature = "rayon")))]
 fn chunks_scoped<T: Send>(data: &mut [T], chunk_len: usize, workers: usize, f: impl Fn(usize, &mut [T]) + Sync) {
     let queue = Mutex::new(data.chunks_mut(chunk_len).enumerate());
     let (queue_ref, f_ref) = (&queue, &f);
@@ -116,10 +132,7 @@ fn chunks_scoped<T: Send>(data: &mut [T], chunk_len: usize, workers: usize, f: i
             .map(|_| {
                 scope.spawn(move || {
                     loop {
-                        let job = match queue_ref.lock() {
-                            Ok(mut q) => q.next(),
-                            Err(poisoned) => poisoned.into_inner().next(),
-                        };
+                        let job = queue_ref.lock().next();
                         let Some((n, chunk)) = job else { break };
                         f_ref(n, chunk);
                     }
@@ -225,7 +238,7 @@ impl Batch {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use core::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
 
@@ -303,7 +316,7 @@ mod tests {
         let enter = || {
             let now = running.fetch_add(1, Ordering::SeqCst) + 1;
             peak.fetch_max(now, Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(core::time::Duration::from_millis(5));
             running.fetch_sub(1, Ordering::SeqCst);
         };
         let items = [0usize; 6];

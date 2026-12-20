@@ -5,8 +5,8 @@
 //! HT (ITU-T T.814) block encoder, cleanup pass only, scalar, for 32-bit samples. The codeword segment is written
 //! as `OpenJPH` writes it: `MagSgn` bytes, then MEL bytes, then the VLC bytes in reverse order, with the length of the
 //! MEL and VLC parts in the last two nibbles (the interface locator word).
-
 use super::ht_enc_tables::{UVLC_ENC, VLC_ENC0, VLC_ENC1};
+use crate::prelude::*;
 
 const MEL_EXP: [i32; 13] = [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5];
 

@@ -1,10 +1,7 @@
 //! What a fill is painted with: a colour, a gradient or a repeated picture.
 
-use std::{
-    cell::{Cell, OnceCell},
-    rc::Rc,
-    sync::Arc,
-};
+use alloc::{rc::Rc, sync::Arc};
+use core::cell::{Cell, OnceCell};
 
 use super::{
     geom::{Point, Transform},
@@ -382,7 +379,7 @@ fn gradient_ts(kind: &Kind, inverse: &Transform, x: i32, y: i32, out: &mut [f32]
         } => {
             for (i, t) in out.iter_mut().enumerate() {
                 let d = origin + step * i as f32 - *center;
-                let turns = (-d.y).atan2(d.x) / std::f32::consts::TAU;
+                let turns = (-d.y).atan2(d.x) / core::f32::consts::TAU;
                 *t = sweep_t(turns - turns.floor(), *start, *inv_span);
             }
         }
@@ -553,7 +550,7 @@ fn lookup(stops: &[GradientStop], t: f32) -> [f32; 4] {
         let span = b.offset - a.offset;
         let k = if span > 0.0 { (t - a.offset) / span } else { 1.0 };
         let (ca, cb) = (straight(&a.color), straight(&b.color));
-        std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * k)
+        core::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * k)
     };
     [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]
 }
@@ -637,7 +634,7 @@ fn sample_tile(
                     wx * wy,
                 ];
                 let scale = opacity * BYTE_TO_UNIT / BILINEAR_WEIGHT_SUM;
-                std::array::from_fn(|k| {
+                core::array::from_fn(|k| {
                     let sum = weights[0] * u32::from(a[k])
                         + weights[1] * u32::from(b[k])
                         + weights[2] * u32::from(c[k])
@@ -687,7 +684,7 @@ impl TileView<'_> {
             (wrap_index(ix, self.width), wrap_index(iy, self.height))
         };
         let at = (iy as usize * self.width as usize + ix as usize) * 4;
-        std::array::from_fn(|c| self.data[at + c])
+        core::array::from_fn(|c| self.data[at + c])
     }
 
     #[inline(always)]
@@ -696,7 +693,7 @@ impl TileView<'_> {
             let at = (y as usize * self.width as usize + x as usize) * 4;
             let below = at + self.width as usize * 4;
             let pair = |at: usize| -> [[u8; 4]; 2] {
-                std::array::from_fn(|i| std::array::from_fn(|c| self.data[at + i * 4 + c]))
+                core::array::from_fn(|i| core::array::from_fn(|c| self.data[at + i * 4 + c]))
             };
             let [a, b] = pair(at);
             let [c, d] = pair(below);
@@ -747,14 +744,14 @@ fn bicubic(view: &TileView, p: Point, opacity: f32) -> [f32; 4] {
     let weights = |f: f32| [cubic_far(1.0 - f), cubic_near(1.0 - f), cubic_near(f), cubic_far(f)];
     let (wx, wy) = (weights(fx), weights(fy));
     let (x0, y0) = (floor_i32(p.x - 1.5), floor_i32(p.y - 1.5));
-    let columns: [usize; 4] = std::array::from_fn(|i| view.column(x0 + i as i32));
+    let columns: [usize; 4] = core::array::from_fn(|i| view.column(x0 + i as i32));
     let mut sum = [0.0f32; 4];
     for (j, wj) in wy.iter().enumerate() {
         let row = view.row(y0 + j as i32);
         let mut line = [0.0f32; 4];
         for (i, wi) in wx.iter().enumerate() {
             let at = (row + columns[i]) * 4;
-            let texel: [u8; 4] = std::array::from_fn(|k| view.data[at + k]);
+            let texel: [u8; 4] = core::array::from_fn(|k| view.data[at + k]);
             for k in 0..4 {
                 line[k] += wi * f32::from(texel[k]);
             }

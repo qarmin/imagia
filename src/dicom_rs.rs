@@ -40,14 +40,14 @@ impl Adapter {
     }
 }
 
-fn decode_err(message: impl std::fmt::Display) -> DecodeError {
+fn decode_err(message: impl core::fmt::Display) -> DecodeError {
     DecodeError::Custom {
         message: message.to_string(),
         source: None,
     }
 }
 
-fn encode_err(message: impl std::fmt::Display) -> EncodeError {
+fn encode_err(message: impl core::fmt::Display) -> EncodeError {
     EncodeError::Custom {
         message: message.to_string(),
         source: None,

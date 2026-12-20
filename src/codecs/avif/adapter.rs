@@ -195,7 +195,7 @@ impl Iterator for Frames {
 impl Drop for Frames {
     fn drop(&mut self) {
         let (_, closed) = std::sync::mpsc::sync_channel(0);
-        drop(std::mem::replace(&mut self.receiver, closed));
+        drop(core::mem::replace(&mut self.receiver, closed));
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }

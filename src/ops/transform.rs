@@ -1,4 +1,4 @@
-use crate::{Error, Image, Pixels, Result};
+use crate::{Error, Image, Pixels, Result, prelude::*};
 
 /// EXIF orientation values 1-8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

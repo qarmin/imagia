@@ -1,6 +1,6 @@
 //! The geometry of a document as flat shapes in user space (text as glyph outlines).
 
-use std::fmt::Write as _;
+use core::fmt::Write as _;
 
 use super::{
     raster::{FillRule, Segment, Transform},

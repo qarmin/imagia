@@ -3,7 +3,7 @@
 //! 32-bit RGBA (V4 header), 8-bit gray and 1-bit gray.
 
 use super::DecodeOptions;
-use crate::{ColorType, Decode, Error, Format, Image, Result};
+use crate::{ColorType, Decode, Error, Format, Image, Result, prelude::*};
 
 const CODEC: &str = "bmp";
 const FILE_HEADER: usize = 14;
@@ -367,7 +367,7 @@ fn pixel_rows(
     h: usize,
     top_down: bool,
     partial: bool,
-) -> Result<std::borrow::Cow<'_, [u8]>> {
+) -> Result<alloc::borrow::Cow<'_, [u8]>> {
     let need = stride * h;
     if let Some(rows) = data.get(..need) {
         return Ok(rows.into());

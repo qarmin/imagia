@@ -1,12 +1,14 @@
 //! Rate distortion choice of the prediction modes of a macroblock.
 
+use crate::prelude::*;
+
 use super::{MacroblockInfo, Vp8Encoder};
 use crate::codecs::webp_lossy::arithmetic_encoder::tree_decisions;
 use crate::codecs::webp_lossy::common::*;
 use crate::codecs::webp_lossy::prediction::*;
 use crate::codecs::webp_lossy::transform;
-use std::io::Write;
-use std::sync::OnceLock;
+use crate::codecs::webp_lossy::support::Write;
+use crate::sync::OnceLock;
 
 const LAMBDA_SCALE: f64 = 0.1;
 const LUMA_MODES: [LumaMode; 4] = [LumaMode::DC, LumaMode::V, LumaMode::H, LumaMode::TM];
@@ -38,9 +40,9 @@ fn tree_bits(tree: &[i8], probs: &[u8], value: i8) -> f64 {
 fn subblock_mode_bits() -> &'static [[[f64; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()] {
     static TABLE: OnceLock<[[[f64; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()]; SUBBLOCK_MODES.len()]> = OnceLock::new();
     TABLE.get_or_init(|| {
-        std::array::from_fn(|top| {
-            std::array::from_fn(|left| {
-                std::array::from_fn(|mode| {
+        core::array::from_fn(|top| {
+            core::array::from_fn(|left| {
+                core::array::from_fn(|mode| {
                     tree_bits(&KEYFRAME_BPRED_MODE_TREE, &KEYFRAME_BPRED_MODE_PROBS[top][left], mode as i8)
                 })
             })

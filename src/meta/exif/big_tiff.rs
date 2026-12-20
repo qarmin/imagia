@@ -1,15 +1,15 @@
 //! `BigTIFF` files as EXIF blocks: the tags of the primary, Exif, GPS and interoperability directories are copied into a
 //! classic block, and the difference after an edit is turned into changes of the file's directories.
 
-use std::collections::HashMap;
-
 use super::{Endian, Exif, Ifd, KeptEntry, Value, pointer_tag_id, tags, type_size};
 use crate::{
     Result,
+    collections::HashMap,
     metadata::big_tiff::{
         TAG_EXIF_IFD, TAG_GPS_IFD, TAG_INTEROP_IFD, entries_at, first_directory, pointer, value_bytes,
     },
     metadata_write::big_tiff::Change,
+    prelude::*,
 };
 
 const BIG_TIFF_LITTLE: &[u8] = b"II*\0\x08\0\0\0\0\0\0\0\0\0";

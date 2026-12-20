@@ -1,9 +1,7 @@
 //! Turning the text of a chunk into glyphs: bidirectional reordering, shaping (`HarfRust`) and font fallback.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use alloc::sync::Arc;
+use std::collections::{HashMap, HashSet};
 
 use fontdb::ID;
 use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, Tag};
@@ -277,7 +275,7 @@ fn overwrite(glyphs: &mut Vec<Glyph>, at_byte: &mut HashMap<usize, usize>, shape
 }
 
 /// Ranges of consecutive glyphs of one cluster.
-pub(super) fn cluster_ranges(glyphs: &[Glyph]) -> Vec<(std::ops::Range<usize>, usize)> {
+pub(super) fn cluster_ranges(glyphs: &[Glyph]) -> Vec<(core::ops::Range<usize>, usize)> {
     let mut ranges = Vec::new();
     let mut at = 0;
     while at < glyphs.len() {

@@ -1,7 +1,7 @@
 // Copyright 2019 the SimpleCSS Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::fmt;
+use core::fmt;
 
 use super::tokenizer::{SelectorToken, SelectorTokenizer};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -189,7 +189,7 @@ impl HasRelation {
             Self::Child => children(element).any(|c| any(&c)),
             Self::AdjacentSibling => element.next_sibling_element().is_some_and(|e| any(&e)),
             Self::GeneralSibling => {
-                std::iter::successors(element.next_sibling_element(), Element::next_sibling_element).any(|e| any(&e))
+                core::iter::successors(element.next_sibling_element(), Element::next_sibling_element).any(|e| any(&e))
             }
             Self::Descendant => children(element).any(|c| any(&c) || Self::Descendant.matches(list, &c)),
         }
@@ -197,7 +197,7 @@ impl HasRelation {
 }
 
 fn children<E: Element>(element: &E) -> impl Iterator<Item = E> {
-    std::iter::successors(element.first_child_element(), Element::next_sibling_element)
+    core::iter::successors(element.first_child_element(), Element::next_sibling_element)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

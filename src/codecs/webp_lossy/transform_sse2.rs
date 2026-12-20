@@ -2,7 +2,7 @@
 //! enough that no intermediate leaves `i16`: then it equals the 64-bit scalar transform exactly. SSE2 is part of the
 //! `x86_64` baseline, so no detection.
 
-use std::arch::x86_64::{
+use core::arch::x86_64::{
     __m128i, _mm_add_epi16, _mm_cmpeq_epi32, _mm_cmpgt_epi16, _mm_cvtsi32_si128, _mm_cvtsi128_si32, _mm_loadu_si128,
     _mm_max_epi16, _mm_min_epi16, _mm_movemask_epi8, _mm_mulhi_epi16, _mm_or_si128, _mm_packs_epi32, _mm_packus_epi16,
     _mm_set1_epi16, _mm_setzero_si128, _mm_srai_epi16, _mm_srai_epi32, _mm_srli_si128, _mm_storeu_si128, _mm_sub_epi16,
@@ -82,7 +82,7 @@ fn add_transformed_sse2(pixels: &mut [u8], block: &[i32; 16], y0: usize, x0: usi
 #[inline]
 #[target_feature(enable = "sse2")]
 fn load(block: &[i32; 16]) -> [__m128i; 4] {
-    std::array::from_fn(|r| {
+    core::array::from_fn(|r| {
         let row = &block[4 * r..4 * r + 4];
         // SAFETY: an unaligned load of the 4 values of `row`.
         unsafe { _mm_loadu_si128(row.as_ptr().cast()) }
@@ -140,7 +140,7 @@ fn transpose([r0, r1, r2, r3]: [__m128i; 4]) -> [__m128i; 4] {
     let (u0, u1) = (_mm_unpacklo_epi16(r0, r1), _mm_unpacklo_epi16(r2, r3));
     let (v0, v1) = (
         _mm_unpacklo_epi32(u0, u1),
-        std::arch::x86_64::_mm_unpackhi_epi32(u0, u1),
+        core::arch::x86_64::_mm_unpackhi_epi32(u0, u1),
     );
     [v0, _mm_unpackhi_epi64(v0, v0), v1, _mm_unpackhi_epi64(v1, v1)]
 }
@@ -165,12 +165,12 @@ mod tests {
         };
         for round in 0..20_000 {
             let limit = [2047, 300, 40][round % 3];
-            let block: [i32; 16] = std::array::from_fn(|_| next(limit));
+            let block: [i32; 16] = core::array::from_fn(|_| next(limit));
             let mut fast = block;
             assert!(idct4x4(&mut fast));
             assert_eq!(fast, scalar(block), "{block:?}");
         }
-        let extreme: [i32; 16] = std::array::from_fn(|i| if i % 3 == 0 { -2047 } else { 2047 });
+        let extreme: [i32; 16] = core::array::from_fn(|i| if i % 3 == 0 { -2047 } else { 2047 });
         let mut fast = extreme;
         assert!(idct4x4(&mut fast));
         assert_eq!(fast, scalar(extreme));
@@ -194,7 +194,7 @@ mod tests {
         let stride = 9;
         for round in 0..20_000 {
             let limit = [2047, 300, 40][round % 3];
-            let block: [i32; 16] = std::array::from_fn(|_| next(2 * limit + 1) as i32 - limit as i32);
+            let block: [i32; 16] = core::array::from_fn(|_| next(2 * limit + 1) as i32 - limit as i32);
             let pixels: Vec<u8> = (0..stride * 6).map(|_| next(256) as u8).collect();
             let mut fast = pixels.clone();
             assert!(add_transformed(&mut fast, &block, 1, 2, stride));

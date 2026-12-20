@@ -23,7 +23,7 @@ mod testutil;
 
 mod hvcc;
 
-use std::fmt;
+use core::fmt;
 
 pub use hvcc::HevcConfig;
 
@@ -53,7 +53,7 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl core::error::Error for Error {}
 
 impl From<Error> for crate::codecs::heif::error::Error {
     fn from(e: Error) -> Self {

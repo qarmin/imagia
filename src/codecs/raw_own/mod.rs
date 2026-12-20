@@ -46,11 +46,11 @@ use crate::{Error, Image, Limits, Result};
 
 const CODEC: &str = "raw";
 
-fn corrupt(message: impl std::fmt::Display) -> Error {
+fn corrupt(message: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, message)
 }
 
-fn unsupported(message: impl std::fmt::Display) -> Error {
+fn unsupported(message: impl core::fmt::Display) -> Error {
     Error::unsupported(CODEC, message)
 }
 

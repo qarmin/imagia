@@ -4,8 +4,7 @@
 //! DICOM RLE Lossless (PS3.5 Annex G). The encoder is a port of DCMTK 3.6.9 `DcmRLEEncoder` (dcrleenc.h, used
 //! the way dcrlecce.cc does: one segment per byte plane, most significant first, runs restarted at every
 //! row, segments padded to even length) and writes `dcmcrle`'s bytes exactly (checked by imagia-bench).
-
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "rle";
 

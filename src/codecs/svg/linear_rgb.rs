@@ -1,9 +1,8 @@
 //! `color-interpolation="linearRGB"`: gradient stops are subdivided so that interpolating in sRGB between them
 //! approximates interpolation in linear light (the approach of resvg), and masks are converted to linear light.
 
-use std::sync::LazyLock;
-
 use super::raster::Color;
+use crate::sync::LazyLock;
 
 const MAX_DEPTH: u8 = 8;
 const TOLERANCE: f32 = 0.5 / 255.0;
@@ -37,7 +36,7 @@ fn to_srgb(c: Rgba) -> Rgba {
 }
 
 fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
 struct Span {
@@ -80,7 +79,7 @@ pub(super) fn gradient_stops(stops: &[(f32, Color)]) -> Vec<(f32, Color)> {
 }
 
 static SRGB_TO_LINEAR: LazyLock<[u8; 256]> =
-    LazyLock::new(|| std::array::from_fn(|i| (to_linear([i as f32 / 255.0, 0.0, 0.0, 1.0])[0] * 255.0).round() as u8));
+    LazyLock::new(|| core::array::from_fn(|i| (to_linear([i as f32 / 255.0, 0.0, 0.0, 1.0])[0] * 255.0).round() as u8));
 
 /// Converts premultiplied RGBA8 from sRGB to linear light in place.
 pub(super) fn mask_to_linear(data: &mut [u8]) {

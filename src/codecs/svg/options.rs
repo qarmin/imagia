@@ -1,10 +1,10 @@
 /// A function that returns the bytes of the file an `image` or `feImage` `href` names, `None` for unknown ones. Asked after `data:` URLs and before the base directory.
 #[derive(Clone)]
-pub struct SvgResolver(std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>);
+pub struct SvgResolver(alloc::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>);
 
 impl SvgResolver {
     pub fn new(resolve: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static) -> Self {
-        Self(std::sync::Arc::new(resolve))
+        Self(alloc::sync::Arc::new(resolve))
     }
 
     pub(super) fn resolve(&self, href: &str) -> Option<Vec<u8>> {
@@ -12,15 +12,15 @@ impl SvgResolver {
     }
 }
 
-impl std::fmt::Debug for SvgResolver {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SvgResolver {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("SvgResolver")
     }
 }
 
 impl PartialEq for SvgResolver {
     fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &other.0)
+        alloc::sync::Arc::ptr_eq(&self.0, &other.0)
     }
 }
 

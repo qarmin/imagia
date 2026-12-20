@@ -1,3 +1,5 @@
+use crate::prelude::*;
+
 macro_rules! formats {
     ($($(#[$meta:meta])* $variant:ident,)*) => {
         /// Every format imagia knows, whether or not its feature is enabled.

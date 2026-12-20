@@ -1,5 +1,5 @@
 use super::ifd::Ifd;
-use crate::{Format, Info};
+use crate::{Format, Info, prelude::*};
 
 const TAG_WIDTH: u16 = 256;
 const TAG_HEIGHT: u16 = 257;

@@ -49,7 +49,7 @@ fn arc_steps(style: &Style, angle: f32) -> usize {
     let step = if style.half_width > style.tolerance {
         2.0 * (1.0 - style.tolerance / style.half_width).acos()
     } else {
-        std::f32::consts::FRAC_PI_2
+        core::f32::consts::FRAC_PI_2
     };
     let n = (angle.abs() / step.max(1.0e-3)).ceil();
     if n.is_finite() {
@@ -141,7 +141,7 @@ fn cap(out: &mut Vec<Point>, pivot: Point, dir: Point, style: &Style) {
         }
         LineCap::Round => {
             out.push(pivot + n);
-            arc(out, pivot, n, -std::f32::consts::PI, style);
+            arc(out, pivot, n, -core::f32::consts::PI, style);
             out.push(pivot - n);
         }
     }
@@ -225,7 +225,7 @@ fn dot(at: Point, style: &Style) -> Vec<Point> {
         ],
         LineCap::Round => {
             let mut out = vec![at + Point::new(hw, 0.0)];
-            arc(&mut out, at, Point::new(hw, 0.0), std::f32::consts::TAU, style);
+            arc(&mut out, at, Point::new(hw, 0.0), core::f32::consts::TAU, style);
             out
         }
     }

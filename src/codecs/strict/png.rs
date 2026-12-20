@@ -1,5 +1,5 @@
 use super::broken;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 /// Every chunk (ancillary ones too) has a valid CRC, the file ends with IEND and nothing follows it.
 pub(super) fn check(bytes: &[u8]) -> Result<()> {

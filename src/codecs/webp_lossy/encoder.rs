@@ -1,4 +1,6 @@
-use std::io::Write;
+use crate::prelude::*;
+
+use super::support::Write;
 
 use super::arithmetic_encoder::ArithmeticEncoder;
 use super::common::*;
@@ -213,7 +215,7 @@ impl<W: Write> Vp8Encoder<W> {
     }
 
     fn write_partitions(&mut self) -> Result<(), EncodingError> {
-        let partitions = std::mem::take(&mut self.partitions);
+        let partitions = core::mem::take(&mut self.partitions);
         let partitions_bytes: Vec<Vec<u8>> = partitions.into_iter().map(|x| x.flush_and_get_buffer()).collect();
         // write the sizes of the partitions if there's more than 1
         if partitions_bytes.len() > 1 {
@@ -678,7 +680,7 @@ impl<W: Write> Vp8Encoder<W> {
         self.encode_compressed_frame_header();
         self.encode_macroblocks();
 
-        let compressed_header_encoder = std::mem::take(&mut self.encoder);
+        let compressed_header_encoder = core::mem::take(&mut self.encoder);
         let compressed_header_bytes = compressed_header_encoder.flush_and_get_buffer();
 
         self.write_uncompressed_frame_header(compressed_header_bytes.len() as u32)?;

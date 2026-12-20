@@ -3,7 +3,7 @@
 //! item, and existing `Exif` or XMP items are pointed at the new data. An ICC profile or CICP code points become `colr` properties (`prof`, `nclx`) that
 //! replace the matching association of the primary item. Chunk offsets of a `moov` box shift with the data behind `meta`; `mini` files are refused.
 
-use std::ops::Range;
+use core::ops::Range;
 
 use crate::{Cicp, Error, Metadata, Result};
 
@@ -377,7 +377,7 @@ fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cic
     for k in &kids {
         match &k.kind {
             b"ipco" => push_box(&mut out, *b"ipco", &new_ipco)?,
-            b"ipma" if std::ptr::eq(k.body, ipma.body) => push_box(&mut out, *b"ipma", &new_ipma)?,
+            b"ipma" if core::ptr::eq(k.body, ipma.body) => push_box(&mut out, *b"ipma", &new_ipma)?,
             _ => out.extend_from_slice(&body[k.start..k.end]),
         }
     }

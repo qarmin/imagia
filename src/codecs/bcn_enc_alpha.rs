@@ -3,6 +3,7 @@
 //! and 3-bit index sets (either may drive the colour), mode 5 has 7-bit and 8-bit endpoints with 2-bit indices.
 
 use super::bcn::{WEIGHTS_2, WEIGHTS_3};
+use crate::prelude::*;
 
 #[derive(Clone, Copy)]
 struct Mode {
@@ -52,7 +53,7 @@ fn assign(points: &[[f32; 3]; 16], n: usize, ends: [[u8; 3]; 2], bits: u32, inde
     let palette: Vec<[u32; 3]> = w
         .iter()
         .map(|&w| {
-            std::array::from_fn(|c| (expand(ends[0][c], bits) * (64 - w) + expand(ends[1][c], bits) * w + 32) >> 6)
+            core::array::from_fn(|c| (expand(ends[0][c], bits) * (64 - w) + expand(ends[1][c], bits) * w + 32) >> 6)
         })
         .collect();
     let mut index = [0usize; 16];
@@ -74,7 +75,7 @@ fn assign(points: &[[f32; 3]; 16], n: usize, ends: [[u8; 3]; 2], bits: u32, inde
 }
 
 fn principal_ends(points: &[[f32; 3]; 16], n: usize) -> [[f32; 3]; 2] {
-    let mean: [f32; 3] = std::array::from_fn(|c| points.iter().map(|p| p[c]).sum::<f32>() / 16.0);
+    let mean: [f32; 3] = core::array::from_fn(|c| points.iter().map(|p| p[c]).sum::<f32>() / 16.0);
     let mut cov = [[0.0f32; 3]; 3];
     for p in points {
         for i in 0..n {
@@ -85,7 +86,7 @@ fn principal_ends(points: &[[f32; 3]; 16], n: usize) -> [[f32; 3]; 2] {
     }
     let mut axis = [1.0f32; 3];
     for _ in 0..8 {
-        let next: [f32; 3] = std::array::from_fn(|i| (0..n).map(|j| cov[i][j] * axis[j]).sum());
+        let next: [f32; 3] = core::array::from_fn(|i| (0..n).map(|j| cov[i][j] * axis[j]).sum());
         let length = next.iter().map(|v| v * v).sum::<f32>().sqrt();
         if length < 1e-6 {
             break;
@@ -96,8 +97,8 @@ fn principal_ends(points: &[[f32; 3]; 16], n: usize) -> [[f32; 3]; 2] {
     let lo = points.iter().map(project).fold(f32::MAX, f32::min);
     let hi = points.iter().map(project).fold(f32::MIN, f32::max);
     [
-        std::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
-        std::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
+        core::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
+        core::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
     ]
 }
 
@@ -147,8 +148,8 @@ fn fit(points: &[[f32; 3]; 16], n: usize, bits: u32, index_bits: u32) -> Fit {
                 break;
             }
             real = [
-                std::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
-                std::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
+                core::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
+                core::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
             ];
         }
     }
@@ -233,7 +234,7 @@ fn pack(mode: Mode, rotation: u32, select: bool, color: &mut Fit, alpha: &mut Fi
 pub(super) fn block(rgba: &[[u8; 4]; 16]) -> Option<(u64, [u8; 16])> {
     let mut best: Option<(u64, [u8; 16])> = None;
     for rotation in 0..4u32 {
-        let coded: [[u8; 4]; 16] = std::array::from_fn(|i| {
+        let coded: [[u8; 4]; 16] = core::array::from_fn(|i| {
             let mut p = rgba[i];
             if rotation != 0 {
                 p.swap(3, rotation as usize - 1);
@@ -241,8 +242,8 @@ pub(super) fn block(rgba: &[[u8; 4]; 16]) -> Option<(u64, [u8; 16])> {
             p
         });
         let colour: [[f32; 3]; 16] =
-            std::array::from_fn(|i| [f32::from(coded[i][0]), f32::from(coded[i][1]), f32::from(coded[i][2])]);
-        let alpha: [[f32; 3]; 16] = std::array::from_fn(|i| [f32::from(coded[i][3]), 0.0, 0.0]);
+            core::array::from_fn(|i| [f32::from(coded[i][0]), f32::from(coded[i][1]), f32::from(coded[i][2])]);
+        let alpha: [[f32; 3]; 16] = core::array::from_fn(|i| [f32::from(coded[i][3]), 0.0, 0.0]);
         for (mode, selects) in [(MODE4, &[false, true][..]), (MODE5, &[false][..])] {
             for &select in selects {
                 let (color_set, alpha_set) = if select { (1, 0) } else { (0, 1) };
@@ -271,9 +272,9 @@ mod tests {
 
     #[test]
     fn independent_alpha_blocks_decode_to_the_reported_error() {
-        let mut used = std::collections::BTreeSet::new();
+        let mut used = alloc::collections::BTreeSet::new();
         for seed in 0..40u32 {
-            let rgba: [[u8; 4]; 16] = std::array::from_fn(|i| {
+            let rgba: [[u8; 4]; 16] = core::array::from_fn(|i| {
                 let t = (i as u32 * 17 + seed * 5) % 16;
                 let u = (i as u32 * 7 + seed) % 16;
                 let base = [(seed * 37 % 200) as u8, 90, 160];
@@ -293,7 +294,7 @@ mod tests {
 
     #[test]
     fn rotation_moves_a_varying_channel_into_alpha() {
-        let rgba: [[u8; 4]; 16] = std::array::from_fn(|i| [10, 200, (i % 4 * 80) as u8, 128]);
+        let rgba: [[u8; 4]; 16] = core::array::from_fn(|i| [10, 200, (i % 4 * 80) as u8, 128]);
         let (reported, bytes) = block(&rgba).unwrap();
         assert_eq!(error(&bc7_block(&bytes), &rgba), reported);
         assert!(reported < 16 * 4, "mode {}: {reported}", bytes[0].trailing_zeros());

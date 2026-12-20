@@ -2,6 +2,8 @@
 //! Palette, low bit depths and `tRNS` are expanded (1/2/4-bit gray is scaled to 8 bits); 16-bit stays 16-bit. Images of
 //! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
 
+use crate::prelude::*;
+
 mod deflate;
 mod huffman;
 mod optimal;
@@ -22,7 +24,7 @@ use crate::{ColorType, Error, Image, Pixels, Result, ops::BoxRows};
 const CODEC: &str = "png";
 const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
-fn corrupt(m: impl std::fmt::Display) -> Error {
+fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
@@ -56,7 +58,7 @@ const CRC_TABLES: [[u32; 256]; 8] = {
 /// CRC-32 by carry-less multiplication (folding 64 bytes per step, the method of Intel's PCLMULQDQ white paper).
 #[cfg(target_arch = "x86_64")]
 mod clmul {
-    use std::arch::x86_64::{
+    use core::arch::x86_64::{
         __m128i, _mm_and_si128, _mm_clmulepi64_si128, _mm_cvtsi32_si128, _mm_extract_epi32, _mm_loadu_si128,
         _mm_set_epi32, _mm_set_epi64x, _mm_srli_si128, _mm_xor_si128,
     };
@@ -70,7 +72,7 @@ mod clmul {
     const U_PRIME: i64 = 0x1_f701_1641;
 
     pub(super) fn available() -> bool {
-        is_x86_feature_detected!("pclmulqdq") && is_x86_feature_detected!("sse4.1")
+        crate::cpu::cpu_has!("pclmulqdq") && crate::cpu::cpu_has!("sse4.1")
     }
 
     /// Advances the checksum `crc` (finalised form) over the leading `data.len() / 16 * 16` bytes of `data`, which must
@@ -807,12 +809,12 @@ fn unfilter_passes_parallel(raw: &mut [u8], plan: &[Pass], bits: usize, threads:
     let mut cells = Vec::with_capacity(plan.len());
     for pass in plan {
         let stride = stride_of(pass.width);
-        let (head, tail) = std::mem::take(&mut rest).split_at_mut(pass.height * (1 + stride));
+        let (head, tail) = core::mem::take(&mut rest).split_at_mut(pass.height * (1 + stride));
         rest = tail;
-        cells.push((std::sync::Mutex::new(head), stride, pass.height));
+        cells.push((crate::sync::Mutex::new(head), stride, pass.height));
     }
     let ok = crate::threading::map_parallel(&cells, threads, |(cell, stride, height)| {
-        let mut guard = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = cell.lock();
         unfilter_pass(&mut guard, bpp, *stride, *height)
     });
     if ok.iter().all(|&ok| ok) {
@@ -962,7 +964,7 @@ fn stream_rows(
         each(&cur, &mut |dst8, dst16| {
             store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch);
         });
-        std::mem::swap(&mut cur, &mut prev);
+        core::mem::swap(&mut cur, &mut prev);
     }
     rows.finish().then_some(())
 }
@@ -1140,7 +1142,7 @@ pub(crate) struct Frames {
     info: Info,
     idat: Vec<u8>,
     options: DecodeOptions,
-    pending: std::vec::IntoIter<AnimFrame>,
+    pending: alloc::vec::IntoIter<AnimFrame>,
     canvas: Vec<u8>,
     still: Option<crate::Frame>,
     produced: usize,
@@ -1167,7 +1169,7 @@ impl Frames {
         } else {
             options.limits.check(w as u32, h as u32, 4, 1)?;
             let count = parsed.animation_frames.unwrap_or(0) as usize;
-            pending = std::mem::take(&mut parsed.frames);
+            pending = core::mem::take(&mut parsed.frames);
             pending.truncate(count);
             if pending.is_empty() {
                 return Err(corrupt("no animation frames"));
@@ -1835,9 +1837,9 @@ pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
     out
 }
 
-fn pixel_bytes(image: &Image) -> (u8, std::borrow::Cow<'_, [u8]>) {
+fn pixel_bytes(image: &Image) -> (u8, alloc::borrow::Cow<'_, [u8]>) {
     match image.pixels() {
-        Pixels::U8(v) => (8, std::borrow::Cow::Borrowed(v)),
+        Pixels::U8(v) => (8, alloc::borrow::Cow::Borrowed(v)),
         Pixels::U16(v) => (16, v.iter().flat_map(|s| s.to_be_bytes()).collect()),
     }
 }

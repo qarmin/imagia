@@ -1,7 +1,5 @@
 //! Per pass HF configuration: coefficient orders (natural or permuted) and the entropy decoder of the HF coefficients.
 
-use std::sync::OnceLock;
-
 use super::lf::HfBlockContext;
 use crate::{
     Error, Result,
@@ -9,6 +7,7 @@ use crate::{
         bitreader::{BitReader, U32Dist},
         entropy::{Decoder, read_permutation},
     },
+    sync::OnceLock,
 };
 
 const CODEC: &str = "jxl";

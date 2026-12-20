@@ -1,9 +1,7 @@
 //! Elements referenced by id: gradients, clip paths and masks.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use alloc::sync::Arc;
+use std::collections::{HashMap, HashSet};
 
 use roxmltree::{Node, NodeId};
 
@@ -265,7 +263,7 @@ impl<'a> Builder<'a> {
         });
         let inner = self.ancestors_scope(content, scope);
         let mut children = Group::new(Transform::identity());
-        let saved = std::mem::replace(&mut self.in_clip, false);
+        let saved = core::mem::replace(&mut self.in_clip, false);
         let result = self.children(content, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
@@ -357,7 +355,7 @@ impl<'a> Builder<'a> {
         let props = self.props(node);
         let inner = self.ancestors_scope(node, scope);
         let mut children = Group::new(Transform::identity());
-        let saved = std::mem::replace(&mut self.in_clip, true);
+        let saved = core::mem::replace(&mut self.in_clip, true);
         let result = self.children(node, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
@@ -432,7 +430,7 @@ impl<'a> Builder<'a> {
         let props = self.props(node);
         let inner = self.ancestors_scope(node, scope);
         let mut children = Group::new(Transform::identity());
-        let saved = std::mem::replace(&mut self.in_clip, false);
+        let saved = core::mem::replace(&mut self.in_clip, false);
         let result = self.children(node, &inner, &mut children.children);
         self.in_clip = saved;
         result?;

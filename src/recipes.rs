@@ -1,6 +1,7 @@
 use crate::{
     ColorType, Decode, Encode, Error, Format, Image, Result, Scale, decode_scaled, info,
     ops::{auto_window, window},
+    prelude::*,
 };
 
 /// JPEG thumbnail whose sides are both at least `min_side` (unless the image is smaller), from any format
@@ -66,6 +67,7 @@ pub fn thumbnail_image(bytes: &[u8], max_width: u32, max_height: u32) -> Result<
 }
 
 /// [`thumbnail_image`] for a file; camera RAW files are recognised by their extension and give their embedded picture.
+#[cfg(feature = "std")]
 pub fn thumbnail_file(path: impl AsRef<std::path::Path>, max_width: u32, max_height: u32) -> Result<Thumbnail> {
     let path = path.as_ref();
     let bytes = crate::read_file(path, crate::Limits::default().max_bytes)?;

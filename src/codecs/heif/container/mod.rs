@@ -5,7 +5,8 @@ mod mini;
 mod properties;
 mod sequence;
 
-use std::{borrow::Cow, collections::HashMap};
+use alloc::borrow::Cow;
+use std::collections::HashMap;
 
 pub use properties::{Clap, Colr, Property, UncC, UncComponent};
 pub use sequence::{AlphaTrack, Sequence, SequenceSample};

@@ -47,7 +47,7 @@ impl BitSink {
     }
 
     /// Appends the bits of `data` in `range`, counted from the least significant bit of the first byte.
-    pub(crate) fn copy_bits(&mut self, data: &[u8], range: std::ops::Range<usize>) {
+    pub(crate) fn copy_bits(&mut self, data: &[u8], range: core::ops::Range<usize>) {
         for at in range {
             self.put(1, u64::from(data[at >> 3] >> (at & 7) & 1));
         }

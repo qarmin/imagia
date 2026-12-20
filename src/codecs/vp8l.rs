@@ -1,7 +1,7 @@
 //! WebP lossless (VP8L, RFC 9649): prefix codes with meta prefix images, the colour cache, LZ77 backward references
 //! and the four transforms. Returns RGBA; `webp.rs` uses it for simple lossless files and VP8X files with a VP8L chunk.
 
-use crate::{Error, Limits, Result};
+use crate::{Error, Limits, Result, prelude::*};
 
 const CODEC: &str = "webp";
 
@@ -582,14 +582,14 @@ fn select(l: u32, t: u32, tl: u32) -> u32 {
 
 fn clamped_gradient(l: u32, t: u32, tl: u32) -> u32 {
     let (l, t, tl) = (l.to_le_bytes(), t.to_le_bytes(), tl.to_le_bytes());
-    u32::from_le_bytes(std::array::from_fn(|i| {
+    u32::from_le_bytes(core::array::from_fn(|i| {
         (i32::from(l[i]) + i32::from(t[i]) - i32::from(tl[i])).clamp(0, 255) as u8
     }))
 }
 
 fn clamped_add_subtract_half(avg: u32, tl: u32) -> u32 {
     let (a, b) = (avg.to_le_bytes(), tl.to_le_bytes());
-    u32::from_le_bytes(std::array::from_fn(|i| {
+    u32::from_le_bytes(core::array::from_fn(|i| {
         let a = i32::from(a[i]);
         (a + (a - i32::from(b[i])) / 2).clamp(0, 255) as u8
     }))
@@ -733,7 +733,7 @@ fn decode_body(bits: &mut Bits, width: usize, height: usize, partial: bool, limi
     let mut seen = [false; 4];
     while bits.read(1) == 1 {
         let kind = bits.read(2);
-        if std::mem::replace(&mut seen[kind as usize], true) {
+        if core::mem::replace(&mut seen[kind as usize], true) {
             return Err(corrupt("transform used twice"));
         }
         let transform = match kind {

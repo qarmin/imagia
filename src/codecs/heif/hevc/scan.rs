@@ -24,7 +24,7 @@ pub fn scan_order(log2_size: u8, scan: ScanType) -> &'static [(u8, u8)] {
 /// `[log2_size][scan type]` → positions.
 type ScanTables = [[Vec<(u8, u8)>; 3]; 4];
 
-static SCAN_ORDERS: std::sync::LazyLock<ScanTables> = std::sync::LazyLock::new(|| {
+static SCAN_ORDERS: crate::sync::LazyLock<ScanTables> = crate::sync::LazyLock::new(|| {
     core::array::from_fn(|l| {
         let size = 1u8 << l;
         [diagonal(size), horizontal(size), vertical(size)]

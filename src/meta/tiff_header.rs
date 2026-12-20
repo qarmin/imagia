@@ -1,5 +1,7 @@
 //! The smallest piece of TIFF parsing the container layer needs: the orientation tag of an EXIF block.
 
+use crate::prelude::*;
+
 const ORIENTATION: u16 = 0x0112;
 
 fn u16_at(b: &[u8], at: usize, little: bool) -> Option<u16> {

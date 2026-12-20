@@ -1,6 +1,7 @@
 //! Modular streams: header, tree, channel decoding, and the split of a frame's modular image into the global stream and group streams.
 
-use std::collections::{BTreeMap, HashMap};
+use alloc::collections::BTreeMap;
+use std::collections::HashMap;
 
 use super::{
     ma::MaConfig,

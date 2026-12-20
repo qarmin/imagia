@@ -1,6 +1,6 @@
 //! Animated images: every frame composed onto the full canvas, with its display time.
 
-use crate::{Format, Image, Result, codecs::DecodeOptions};
+use crate::{Format, Image, Result, codecs::DecodeOptions, prelude::*};
 
 /// One frame of an animation, already composed onto the full canvas (so all frames have the size of the image); the
 /// pages of a multi-page TIFF are frames of their own sizes with a delay of 0.
@@ -94,7 +94,7 @@ pub struct FrameIter {
 }
 
 enum FrameSource {
-    Eager(std::vec::IntoIter<Frame>),
+    Eager(alloc::vec::IntoIter<Frame>),
     #[cfg(feature = "gif")]
     Gif(Box<crate::codecs::GifFrames>),
     #[cfg(feature = "png")]

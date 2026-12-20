@@ -1,6 +1,6 @@
 //! Work buffers kept per thread.
 
-use std::cell::RefCell;
+use core::cell::RefCell;
 
 const MAX_KEPT_BYTES: usize = 1 << 26;
 const MAX_KEPT_BUFFERS: usize = 12;

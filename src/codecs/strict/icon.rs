@@ -3,14 +3,19 @@
 use super::broken;
 use crate::{ErrorKind, Result};
 
+#[cfg(feature = "icns")]
 const ICNS_HEADER: usize = 8;
+#[cfg(feature = "ico")]
 const ICO_DIRECTORY: usize = 6;
+#[cfg(feature = "ico")]
 const ICO_ENTRY: usize = 16;
 
+#[cfg(feature = "icns")]
 fn be32(bytes: &[u8], at: usize) -> usize {
     u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
 }
 
+#[cfg(feature = "ico")]
 fn le32(bytes: &[u8], at: usize) -> usize {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
 }

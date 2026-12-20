@@ -1,5 +1,7 @@
 //! MQ arithmetic coder of JPEG 2000 (T.800 annex C): decoder and encoder.
 
+use crate::prelude::*;
+
 /// Qe, next state after an MPS, next state after an LPS, MPS switch.
 const STATES: [(u32, u8, u8, bool); 47] = [
     (0x5601, 1, 1, true),

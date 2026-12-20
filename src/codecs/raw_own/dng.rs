@@ -526,7 +526,7 @@ pub(super) fn preview_jpegs<'a>(tiff: &Tiff<'a>) -> Vec<&'a [u8]> {
             (marker != 0xC3).then_some((w * h, bytes))
         })
         .collect();
-    found.sort_by_key(|&(area, _)| std::cmp::Reverse(area));
+    found.sort_by_key(|&(area, _)| core::cmp::Reverse(area));
     found.dedup_by_key(|(_, bytes)| bytes.as_ptr());
     found.into_iter().map(|(_, bytes)| bytes).collect()
 }

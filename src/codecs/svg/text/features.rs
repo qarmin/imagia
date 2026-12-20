@@ -1,6 +1,6 @@
 //! OpenType features from `font-variant-numeric`, `-ligatures`, `-east-asian`, `-position` and `font-feature-settings` (CSS only, never presentation attributes).
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 pub(super) type FontFeature = ([u8; 4], u32);
 
@@ -140,10 +140,10 @@ fn parse_east_asian(value: &str) -> Option<Vec<FontFeature>> {
     let (mut variant, mut width) = (false, false);
     for word in value.split_whitespace() {
         let tag = if let Some((_, tag)) = EAST_ASIAN_VARIANTS.iter().find(|(name, _)| *name == word) {
-            (!std::mem::replace(&mut variant, true)).then_some(())?;
+            (!core::mem::replace(&mut variant, true)).then_some(())?;
             tag
         } else if let Some((_, tag)) = EAST_ASIAN_WIDTHS.iter().find(|(name, _)| *name == word) {
-            (!std::mem::replace(&mut width, true)).then_some(())?;
+            (!core::mem::replace(&mut width, true)).then_some(())?;
             tag
         } else if word == "ruby" {
             b"ruby"

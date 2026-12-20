@@ -152,7 +152,7 @@ pub(super) fn masked_black(
     if counts.contains(&0) {
         return None;
     }
-    Some(std::array::from_fn(|i| sums[i] / counts[i] as f64))
+    Some(core::array::from_fn(|i| sums[i] / counts[i] as f64))
 }
 
 /// True when the two greens of a 2x2 cell (origin at the top-left of `active`) sit on its main diagonal: the green

@@ -1,6 +1,6 @@
 //! Lengths: conversion of CSS units to user units (pixels at 96 dpi).
 
-use std::str::FromStr;
+use core::str::FromStr;
 
 use roxmltree::Node;
 

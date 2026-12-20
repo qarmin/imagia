@@ -6,7 +6,7 @@
 
 use lut::Lut;
 
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 mod b2a;
 mod convert;

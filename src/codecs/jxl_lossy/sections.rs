@@ -103,7 +103,7 @@ pub(super) fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usi
     let (bw, bh) = blocks;
     let (x0, y0) = ((index % per_row) * LF_GROUP_BLOCKS, (index / per_row) * LF_GROUP_BLOCKS);
     let (w, h) = (LF_GROUP_BLOCKS.min(bw - x0), LF_GROUP_BLOCKS.min(bh - y0));
-    let mut planes: [Vec<i32>; 3] = std::array::from_fn(|_| Vec::with_capacity(w * h));
+    let mut planes: [Vec<i32>; 3] = core::array::from_fn(|_| Vec::with_capacity(w * h));
     for y in 0..h {
         for x in 0..w {
             for c in 0..3 {

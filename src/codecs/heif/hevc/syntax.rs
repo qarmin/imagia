@@ -1099,7 +1099,7 @@ impl Parser<'_, '_> {
     fn block(&mut self, b: BlockInfo, cbf: bool, sink: &mut impl Sink) -> Result<(), Error> {
         let n = 1usize << (2 * b.log2_size);
         let transform_skip = cbf && self.residual_coding(b.log2_size, b.c_idx, b.intra_mode)?;
-        let coeffs = std::mem::take(&mut self.coeffs);
+        let coeffs = core::mem::take(&mut self.coeffs);
         let (cols, rows) = (self.coeff_bounds.1, self.coeff_bounds.2);
         sink.transform_block(&TransformBlock {
             c_idx: b.c_idx,

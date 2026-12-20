@@ -1,6 +1,6 @@
 //! Floating point images: samples are linear values with 1.0 as nominal white, not clamped (HDR content exceeds 1.0).
 
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FloatImage {

@@ -1,9 +1,10 @@
 //! Listing, stripping and editing the EXIF, XMP and IPTC image resources of PSD and PSB files; every other byte is copied as it is.
 
-use std::{borrow::Cow, ops::Range};
+use alloc::borrow::Cow;
+use core::ops::Range;
 
 use super::{CODEC, Kind, MetadataKinds, Segment};
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const IPTC_RESOURCE_ID: u16 = 0x0404;
 const ICC_RESOURCE_ID: u16 = 0x040F;

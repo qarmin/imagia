@@ -1,6 +1,6 @@
 //! PIZ: a bitmap-reduced alphabet, a 2D Haar wavelet per channel and a canonical Huffman code with run-length symbols.
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt("exr", m)
@@ -376,16 +376,16 @@ fn wavelet_encode(data: &mut [u16], base: usize, nx: usize, ox: usize, ny: usize
 fn code_lengths(counts: &[u64]) -> Vec<u8> {
     let mut nodes: Vec<(u64, Option<usize>)> = Vec::new();
     let mut parent: Vec<usize> = Vec::new();
-    let mut heap = std::collections::BinaryHeap::new();
+    let mut heap = alloc::collections::BinaryHeap::new();
     for (symbol, &count) in counts.iter().enumerate() {
         if count > 0 {
-            heap.push(std::cmp::Reverse((count, nodes.len(), symbol)));
+            heap.push(core::cmp::Reverse((count, nodes.len(), symbol)));
             nodes.push((count, Some(symbol)));
             parent.push(usize::MAX);
         }
     }
     while heap.len() > 1 {
-        let (Some(std::cmp::Reverse((c1, n1, _))), Some(std::cmp::Reverse((c2, n2, _)))) = (heap.pop(), heap.pop())
+        let (Some(core::cmp::Reverse((c1, n1, _))), Some(core::cmp::Reverse((c2, n2, _)))) = (heap.pop(), heap.pop())
         else {
             break;
         };
@@ -394,7 +394,7 @@ fn code_lengths(counts: &[u64]) -> Vec<u8> {
         parent.push(usize::MAX);
         parent[n1] = id;
         parent[n2] = id;
-        heap.push(std::cmp::Reverse((c1 + c2, id, usize::MAX)));
+        heap.push(core::cmp::Reverse((c1 + c2, id, usize::MAX)));
     }
     let mut lengths = vec![0u8; counts.len()];
     for (id, &(_, symbol)) in nodes.iter().enumerate() {

@@ -1,6 +1,6 @@
 //! Finds the codestream in a bare JPEG XL file or an ISO BMFF container (`jxlc` or `jxlp` boxes).
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
 
 use crate::{Error, Result};
 

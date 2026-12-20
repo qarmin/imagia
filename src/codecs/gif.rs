@@ -2,13 +2,13 @@
 //! transparency); the result is RGBA when the frame is transparent or does not cover the screen, gray when
 //! the palette is gray, RGB otherwise. Encodes one frame of at most 256 colours (exactly, no quantisation).
 
-use std::{collections::HashMap, sync::Arc};
+use alloc::sync::Arc;
 
 use super::{
     DecodeOptions, neuquant,
     quantize::{NearestSearch, median_cut},
 };
-use crate::{ColorType, Error, Image, Pixels, Quantizer, Result};
+use crate::{ColorType, Error, Image, Pixels, Quantizer, Result, collections::HashMap, prelude::*};
 
 const CODEC: &str = "gif";
 
@@ -154,9 +154,9 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
             continue;
         };
         let start = match code.cmp(&next) {
-            std::cmp::Ordering::Less => code,
-            std::cmp::Ordering::Equal => prev,
-            std::cmp::Ordering::Greater => return Err(corrupt("LZW code out of range")),
+            core::cmp::Ordering::Less => code,
+            core::cmp::Ordering::Equal => prev,
+            core::cmp::Ordering::Greater => return Err(corrupt("LZW code out of range")),
         };
         let first = first_of(start, &prefix);
         if next < 4096 {
@@ -869,7 +869,8 @@ pub(crate) fn encode_frames_with(
                         indices.push(transparent.unwrap_or(0));
                         continue;
                     }
-                    let want: [u8; 3] = std::array::from_fn(|c| (i32::from(p[c]) + row[k][c] / 16).clamp(0, 255) as u8);
+                    let want: [u8; 3] =
+                        core::array::from_fn(|c| (i32::from(p[c]) + row[k][c] / 16).clamp(0, 255) as u8);
                     let index = search.find(want);
                     let got = colours[usize::from(index)];
                     for c in 0..3 {
@@ -881,7 +882,7 @@ pub(crate) fn encode_frames_with(
                     }
                     indices.push(index);
                 }
-                std::mem::swap(&mut row, &mut next);
+                core::mem::swap(&mut row, &mut next);
                 next.fill([0; 3]);
             }
         } else {

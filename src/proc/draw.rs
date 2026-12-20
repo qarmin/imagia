@@ -134,7 +134,7 @@ impl Canvas {
         let mut previous: Option<(i32, i32)> = None;
         let steps = (4 * (rx.max(ry)).max(1)) as usize;
         for i in 0..=steps {
-            let t = i as f64 / steps as f64 * std::f64::consts::TAU;
+            let t = i as f64 / steps as f64 * core::f64::consts::TAU;
             let p = (
                 centre.0 + (f64::from(rx) * t.cos()).round() as i32,
                 centre.1 + (f64::from(ry) * t.sin()).round() as i32,

@@ -1,6 +1,6 @@
 //! `COLR` colour glyphs (version 0 layers and version 1 paint graphs) as groups of clipped fills in font units, y up.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use skrifa::{
     GlyphId,

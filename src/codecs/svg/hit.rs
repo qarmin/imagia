@@ -41,7 +41,7 @@ fn collect<'t>(
             Node::Group(g) => collect(g, own, point, owner, out),
             Node::Path(p) => {
                 if let Some(found) = owner.filter(|_| hits(p, own, point))
-                    && !out.iter().any(|(g, _)| std::ptr::eq(*g, found.0))
+                    && !out.iter().any(|(g, _)| core::ptr::eq(*g, found.0))
                 {
                     out.push(found);
                 }

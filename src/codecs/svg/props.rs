@@ -1,6 +1,7 @@
 //! Presentation properties of an element: attributes, `<style>` rules and the `style` attribute merged.
 
-use std::{borrow::Cow, collections::HashMap};
+use alloc::borrow::Cow;
+use std::collections::HashMap;
 
 use roxmltree::Node;
 
@@ -412,7 +413,7 @@ fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) 
     map.insert("transform", Cow::Owned(composed));
 }
 
-fn individual(function: &str, value: &str, count: std::ops::RangeInclusive<usize>) -> Option<String> {
+fn individual(function: &str, value: &str, count: core::ops::RangeInclusive<usize>) -> Option<String> {
     let value = value.trim();
     let words = value.split_whitespace().count();
     (count.contains(&words) && !value.contains(['(', ',', ';']))

@@ -2,6 +2,8 @@
 //! touching the pixel data. Every container is scanned into a list of byte ranges; the output is the input with the
 //! unwanted ranges cut out, so everything not understood is copied byte for byte.
 
+use crate::prelude::*;
+
 mod edit;
 mod exif;
 #[cfg(feature = "gif")]
@@ -29,12 +31,17 @@ mod util;
 mod webp;
 mod xmp;
 
-use std::{borrow::Cow, ops::Range, path::Path};
+use alloc::borrow::Cow;
+use core::ops::Range;
+#[cfg(feature = "std")]
+use std::path::Path;
 
 pub use edit::{
-    edit_exif, edit_exif_file, edit_exif_in_place, edit_iptc, edit_iptc_file, edit_iptc_in_place, edit_xmp,
-    edit_xmp_file, edit_xmp_in_place, read_exif, read_iptc, read_xmp,
+    edit_exif, edit_exif_in_place, edit_iptc, edit_iptc_in_place, edit_xmp, edit_xmp_in_place, read_exif, read_iptc,
+    read_xmp,
 };
+#[cfg(feature = "std")]
+pub use edit::{edit_exif_file, edit_iptc_file, edit_xmp_file};
 use edit::{finish, frame_exif};
 #[cfg(feature = "metadata")]
 pub use exif::TagInfo;
@@ -202,6 +209,7 @@ pub fn strip_metadata_in_place(bytes: &mut Vec<u8>, kinds: MetadataKinds) -> Res
 }
 
 /// Strips the file at `path` (replaced atomically through a temporary file next to it); returns whether it changed.
+#[cfg(feature = "std")]
 pub fn strip_metadata_file(path: impl AsRef<Path>, kinds: MetadataKinds) -> Result<bool> {
     let path = path.as_ref();
     let bytes = crate::read_file(path, u64::MAX)?;
@@ -214,6 +222,7 @@ pub fn strip_metadata_file(path: impl AsRef<Path>, kinds: MetadataKinds) -> Resu
     }
 }
 
+#[cfg(feature = "std")]
 pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let file_error = |e: std::io::Error| Error::File {
         path: path.display().to_string(),

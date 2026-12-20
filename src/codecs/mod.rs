@@ -5,6 +5,8 @@
 //! `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0. Everything else in
 //! this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
+use crate::prelude::*;
+
 #[cfg(feature = "avif")]
 pub mod avif;
 #[cfg(feature = "dds")]
@@ -1212,9 +1214,9 @@ pub(crate) fn zlib_error_kind(status: miniz_oxide::inflate::TINFLStatus) -> crat
 pub(crate) fn inflate_zlib_with_limit(
     data: &[u8],
     expected: usize,
-) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
+) -> core::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
     let mut out = vec![0u8; expected];
-    let mut decoder = fdeflate::Decompressor::new();
+    let mut decoder = crate::fdeflate::Decompressor::new();
     let (mut consumed, mut produced) = (0, 0);
     while !decoder.is_done() && produced < expected {
         match decoder.read(&data[consumed..], &mut out, produced, true) {
@@ -1237,7 +1239,7 @@ pub(crate) fn inflate_zlib_with_limit(
 fn inflate_zlib_exact(
     data: &[u8],
     expected: usize,
-) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
+) -> core::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
     use miniz_oxide::inflate::{
         DecompressError, TINFLStatus,
         core::{DecompressorOxide, decompress, inflate_flags},

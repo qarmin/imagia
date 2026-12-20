@@ -3,10 +3,11 @@
 //! profiles, and a grid of colours interpolated between its nodes for profiles with lookup tables (RGB and CMYK).
 //! A PDF renderer converts every image and fill through one, so building costs once per profile.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use alloc::sync::Arc;
 
 use super::{CMYK_CHANNELS, RenderingIntent, XYZ_D50_TO_SRGB, convert::Adjust, parse_with, srgb_encode};
-use crate::{ColorType, Image, Result};
+use crate::sync::Mutex;
+use crate::{ColorType, Image, Result, prelude::*};
 
 const LEVELS: usize = 256;
 /// Fraction bits of the fixed point linear light and matrix (linear light 1.0 is `1 << LINEAR_BITS`).
@@ -54,8 +55,8 @@ pub struct SrgbTransform {
     channels: usize,
 }
 
-impl std::fmt::Debug for SrgbTransform {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SrgbTransform {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(formatter, "SrgbTransform({} channels)", self.channels)
     }
 }
@@ -70,7 +71,6 @@ impl SrgbTransform {
     pub(crate) fn shared(icc: &[u8], intent: RenderingIntent) -> Result<Arc<Self>> {
         let found = SHARED
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .find(|(profile, kept, _)| **profile == *icc && *kept == intent)
             .map(|(_, _, transform)| Arc::clone(transform));
@@ -78,7 +78,7 @@ impl SrgbTransform {
             return Ok(transform);
         }
         let transform = Arc::new(Self::with_intent(icc, intent)?);
-        let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shared = SHARED.lock();
         if shared.len() == SHARED_KEPT {
             shared.remove(0);
         }
@@ -117,8 +117,8 @@ impl SrgbTransform {
                     *slot = fixed(curve.eval(level as f64 / (LEVELS - 1) as f64).clamp(0.0, 1.0));
                 }
             }
-            let to_srgb = std::array::from_fn(|r| {
-                std::array::from_fn(|c| {
+            let to_srgb = core::array::from_fn(|r| {
+                core::array::from_fn(|c| {
                     fixed(
                         (0..RGB_CHANNELS)
                             .map(|k| XYZ_D50_TO_SRGB[r][k] * profile.matrix[k][c])
@@ -148,7 +148,7 @@ impl SrgbTransform {
                 .into_iter()
                 .map(|xyz| {
                     let xyz = adjust.apply(xyz);
-                    std::array::from_fn(|i| {
+                    core::array::from_fn(|i| {
                         let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
                         node_value(srgb_encode(linear))
                     })
@@ -190,7 +190,7 @@ impl SrgbTransform {
                 for b in 0..side {
                     let lab = [level(l) * 100.0 / 255.0, level(a) - 128.0, level(b) - 128.0];
                     let xyz = lab_to_xyz_d50(lab);
-                    nodes.push(std::array::from_fn(|i| {
+                    nodes.push(core::array::from_fn(|i| {
                         let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
                         node_value(srgb_encode(linear))
                     }));
@@ -270,7 +270,7 @@ fn grid(nodes: Vec<[i32; RGB_CHANNELS]>, side: usize, inputs: usize) -> Kind {
         .map(|axis| {
             let stride = side.pow((inputs - 1 - axis) as u32);
             strides[axis] = stride as u32;
-            std::array::from_fn(|level| {
+            core::array::from_fn(|level| {
                 let position = level as f64 * (side - 1) as f64 / (LEVELS - 1) as f64;
                 let low = (position as usize).min(side - 2);
                 (
@@ -296,7 +296,7 @@ fn lab_to_xyz_d50([l, a, b]: [f64; 3]) -> [f64; 3] {
     };
     let fy = (l + 16.0) / 116.0;
     let f = [fy + a / 500.0, fy, fy - b / 200.0];
-    std::array::from_fn(|i| WHITE[i] * inverse(f[i]))
+    core::array::from_fn(|i| WHITE[i] * inverse(f[i]))
 }
 
 /// Interpolates every pixel; a run of equal pixels (flat areas, fills) reuses the colour of the first.
@@ -356,5 +356,5 @@ fn simplex<const N: usize>(
         previous = next;
     }
     let half = 1 << (CELL_BITS - 1);
-    std::array::from_fn(|c| start[c] + ((sum[c] + half) >> CELL_BITS))
+    core::array::from_fn(|c| start[c] + ((sum[c] + half) >> CELL_BITS))
 }

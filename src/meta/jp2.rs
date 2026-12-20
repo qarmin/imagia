@@ -5,7 +5,7 @@ use super::{
     Kind, Segment,
     util::{be32, corrupt},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const CODEC: &str = "jpeg 2000 metadata";
 const UUID_LEN: usize = 16;
@@ -32,7 +32,7 @@ struct Boxes<'a> {
 struct Item {
     tag: [u8; 4],
     start: usize,
-    data: std::ops::Range<usize>,
+    data: core::ops::Range<usize>,
 }
 
 impl Iterator for Boxes<'_> {

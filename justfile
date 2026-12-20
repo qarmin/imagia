@@ -240,6 +240,11 @@ fuzz-seeds:
     bash scripts/seed_by_format.sh
 
 ## checks
+# the no_std build: every capable format alone and together without `std` (host and aarch64-unknown-none), the std-only features must be refused
+[group('test')]
+check-no-std:
+    bash scripts/check_no_std.sh
+
 # the library must never pull C/C++ code: no *-sys, cc, cmake, nasm or bindgen in its tree
 [group('test')]
 check-no-c:

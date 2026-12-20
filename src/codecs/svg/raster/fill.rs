@@ -2,7 +2,7 @@
 //! it crosses, a running sum along the row gives the winding coverage. Memory is bounded by a band of the output
 //! region, work by the number of edges times bands, and coordinates far outside the region are clamped.
 
-use std::cell::RefCell;
+use core::cell::RefCell;
 
 use super::geom::{IRect, Point};
 
@@ -168,7 +168,7 @@ pub fn fill_polygons<'a>(
         for polygon in polygons.clone() {
             let Some(&first) = polygon.first() else { continue };
             let mut previous = clamp(first) - shift;
-            for p in polygon.iter().skip(1).copied().chain(std::iter::once(first)) {
+            for p in polygon.iter().skip(1).copied().chain(core::iter::once(first)) {
                 let p = clamp(p) - shift;
                 band.add_line(previous, p);
                 previous = p;
@@ -227,7 +227,7 @@ thread_local! {
 /// The cells are all zero when a band is finished, so the kept buffer needs no clearing; fresh large
 /// allocations are mapped and zeroed by the kernel on every call.
 fn take_cells(len: usize) -> Vec<f32> {
-    let mut cells = KEPT_CELLS.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
+    let mut cells = KEPT_CELLS.with(|kept| core::mem::take(&mut *kept.borrow_mut()));
     cells.resize(len, 0.0);
     cells
 }

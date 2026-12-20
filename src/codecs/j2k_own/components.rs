@@ -5,7 +5,7 @@ use super::{
     decoder::{self, Decoded, ENUMCS_CMYK, ENUMCS_SYCC, ENUMCS_YCCK, Request},
     jp2::Jp2,
 };
-use crate::{Limits, Result, codecs::DecodeOptions};
+use crate::{Limits, Result, codecs::DecodeOptions, prelude::*};
 
 const ENUMCS_SRGB: u32 = 16;
 const ENUMCS_GREYSCALE: u32 = 17;

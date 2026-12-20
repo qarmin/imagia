@@ -1,7 +1,7 @@
 //! JP2 file format boxes (T.800 annex I) that change the channels: palette (`pclr`, `cmap`) and channel definitions (`cdef`).
 
 use super::codestream::corrupt;
-use crate::Result;
+use crate::{Result, prelude::*};
 
 #[derive(Clone, Debug)]
 pub(super) struct Palette {

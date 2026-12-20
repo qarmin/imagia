@@ -1,4 +1,6 @@
-use crate::{Decode, Encode, Error, FillMode, Format, Result, Subsampling, TiffCompression, Verdict, report::Extent};
+use crate::{
+    Decode, Encode, Error, FillMode, Format, Result, Subsampling, TiffCompression, Verdict, prelude::*, report::Extent,
+};
 
 const REPAIR_JPEG_QUALITY: u8 = 95;
 

@@ -14,7 +14,7 @@ impl Canvas {
             (from, to)
         };
         if p0.0 > p1.0 {
-            std::mem::swap(&mut p0, &mut p1);
+            core::mem::swap(&mut p0, &mut p1);
         }
         let gradient = (p1.1 - p0.1) / (p1.0 - p0.0).max(f32::EPSILON);
         let first = p0.0.round() as i32;

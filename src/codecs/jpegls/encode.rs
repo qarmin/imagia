@@ -3,7 +3,7 @@ use super::{
     coder::{BitWriter, J, Params, Preset, Stats},
     corrupt,
 };
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Result, prelude::*};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ilv {
@@ -350,7 +350,7 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: &Extras) -> Res
                 } else {
                     enc.line::<false>(0, &plane[y * w..(y + 1) * w], &prev, &mut cur);
                 }
-                std::mem::swap(&mut prev, &mut cur);
+                core::mem::swap(&mut prev, &mut cur);
             }
             if enc.w.out.len() > u32::MAX as usize {
                 return Err(corrupt("output too large"));
@@ -400,7 +400,7 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: &Extras) -> Res
             } else {
                 enc.triplet_line::<false>(src, &prev, &mut cur);
             }
-            std::mem::swap(&mut prev, &mut cur);
+            core::mem::swap(&mut prev, &mut cur);
             continue;
         }
         for c in 0..nc {
@@ -411,7 +411,7 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: &Extras) -> Res
             } else {
                 enc.line::<false>(c, src, &prev[c], &mut cur[c]);
             }
-            std::mem::swap(&mut prev[c], &mut cur[c]);
+            core::mem::swap(&mut prev[c], &mut cur[c]);
         }
     }
     if enc.w.out.len() > u32::MAX as usize {

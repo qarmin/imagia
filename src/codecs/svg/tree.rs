@@ -1,6 +1,6 @@
 //! The simplified render tree: groups and paths with every style resolved (the counterpart of usvg's tree).
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     attr::{AspectRatio, ViewBox},

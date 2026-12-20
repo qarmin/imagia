@@ -1,5 +1,8 @@
 //! BC1-BC7 block decoders (DirectX texture compression), used by the DDS reader.
 
+#[cfg(not(feature = "std"))]
+use crate::fmath::FloatMath;
+
 fn expand565(v: u16) -> [u8; 3] {
     let (r, g, b) = ((v >> 11) & 31, (v >> 5) & 63, v & 31);
     [
@@ -16,7 +19,7 @@ pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], boo
     );
     let (a, b) = (expand565(c0), expand565(c1));
     let mix = |wa: u32, wb: u32, div: u32| -> [u8; 3] {
-        std::array::from_fn(|i| ((wa * u32::from(a[i]) + wb * u32::from(b[i])) / div) as u8)
+        core::array::from_fn(|i| ((wa * u32::from(a[i]) + wb * u32::from(b[i])) / div) as u8)
     };
     let four = c0 > c1 || force_opaque;
     let palette = [
@@ -50,13 +53,13 @@ pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], boo
 pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
     let palette: [u8; 8] = if a0 > a1 {
-        std::array::from_fn(|i| match i {
+        core::array::from_fn(|i| match i {
             0 => a0 as u8,
             1 => a1 as u8,
             k => (((8 - k as u32) * a0 + (k as u32 - 1) * a1) / 7) as u8,
         })
     } else {
-        std::array::from_fn(|i| match i {
+        core::array::from_fn(|i| match i {
             0 => a0 as u8,
             1 => a1 as u8,
             6 => 0,
@@ -65,7 +68,7 @@ pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
         })
     };
     let bits = block[2..8].iter().rev().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
-    std::array::from_fn(|i| palette[((bits >> (3 * i)) & 7) as usize])
+    core::array::from_fn(|i| palette[((bits >> (3 * i)) & 7) as usize])
 }
 
 /// Signed BC4 (SNORM) block with the -1..1 range mapped to 0..255 (-127 is 0, 127 is 255).
@@ -75,13 +78,13 @@ pub(crate) fn bc4_block_signed(block: &[u8]) -> [u8; 16] {
         f32::from(block[1] as i8).max(-127.0),
     );
     let palette: [f32; 8] = if a0 > a1 {
-        std::array::from_fn(|i| match i {
+        core::array::from_fn(|i| match i {
             0 => a0,
             1 => a1,
             k => ((8 - k) as f32 * a0 + (k - 1) as f32 * a1) / 7.0,
         })
     } else {
-        std::array::from_fn(|i| match i {
+        core::array::from_fn(|i| match i {
             0 => a0,
             1 => a1,
             6 => -127.0,
@@ -90,7 +93,7 @@ pub(crate) fn bc4_block_signed(block: &[u8]) -> [u8; 16] {
         })
     };
     let bits = block[2..8].iter().rev().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
-    std::array::from_fn(|i| {
+    core::array::from_fn(|i| {
         let v = palette[((bits >> (3 * i)) & 7) as usize];
         ((v + 127.0) * 255.0 / 254.0).round() as u8
     })
@@ -352,7 +355,7 @@ pub(super) fn bc7_block(block: &[u8]) -> [[u8; 4]; 16] {
         }
     }
 
-    let anchors: [usize; 3] = std::array::from_fn(|s| anchor(m.subsets, partition, s));
+    let anchors: [usize; 3] = core::array::from_fn(|s| anchor(m.subsets, partition, s));
     let mut first_indices = [0u32; 16];
     let mut second_indices = [0u32; 16];
     for (target, width) in [(&mut first_indices, m.index_bits), (&mut second_indices, m.index2_bits)] {
@@ -366,7 +369,7 @@ pub(super) fn bc7_block(block: &[u8]) -> [[u8; 4]; 16] {
         }
     }
 
-    std::array::from_fn(|pixel| {
+    core::array::from_fn(|pixel| {
         let subset = subset_of(m.subsets, partition, pixel);
         let (a, b) = (ep[subset * 2], ep[subset * 2 + 1]);
         let (color_index, color_bits, alpha_index, alpha_bits) = if m.index2_bits == 0 {
@@ -616,16 +619,16 @@ pub(super) fn bc6h_block(block: &[u8], signed: bool) -> [[u16; 3]; 16] {
     } else {
         (3, usize::from(ANCHOR_2[partition]))
     };
-    let indices: [u32; 16] = std::array::from_fn(|pixel| {
+    let indices: [u32; 16] = core::array::from_fn(|pixel| {
         let subset = if one_subset { 0 } else { subset_of(2, partition, pixel) };
         let anchor = pixel == 0 || (subset == 1 && pixel == anchor_second);
         bits.read(index_bits - usize::from(anchor))
     });
-    std::array::from_fn(|pixel| {
+    core::array::from_fn(|pixel| {
         let subset = if one_subset { 0 } else { subset_of(2, partition, pixel) };
         let (a, b) = (endpoints[subset * 2], endpoints[subset * 2 + 1]);
         let w = weight(indices[pixel], index_bits) as i32;
-        std::array::from_fn(|c| to_half((a[c] * (64 - w) + b[c] * w + 32) >> 6, signed))
+        core::array::from_fn(|c| to_half((a[c] * (64 - w) + b[c] * w + 32) >> 6, signed))
     })
 }
 

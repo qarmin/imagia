@@ -1,8 +1,8 @@
 //! SMIL timing of one animation element: begin and end lists, simple and active durations, freeze.
 
-use std::collections::HashMap;
-
 use roxmltree::Node;
+
+use crate::collections::HashMap;
 
 const INDEFINITE: &str = "indefinite";
 

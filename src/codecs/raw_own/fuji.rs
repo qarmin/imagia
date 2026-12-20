@@ -226,9 +226,9 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     };
     let max = f64::from((1_u32 << s.bits) - 1);
     let (black_repeat, black) = match s.black.len() {
-        36 => ([6, 6], std::mem::take(&mut s.black)),
-        4 => ([2, 2], std::mem::take(&mut s.black)),
-        1 => ([1, 1], std::mem::take(&mut s.black)),
+        36 => ([6, 6], core::mem::take(&mut s.black)),
+        4 => ([2, 2], core::mem::take(&mut s.black)),
+        1 => ([1, 1], core::mem::take(&mut s.black)),
         _ => ([1, 1], vec![0.0]),
     };
     let [top, left, bottom, right] = active_area;

@@ -1,3 +1,5 @@
+use crate::prelude::*;
+
 #[expect(clippy::error_impl_error, reason = "conventional crate-level error name")]
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,6 +26,7 @@ pub enum Error {
         message: String,
         kind: ErrorKind,
     },
+    #[cfg(feature = "std")]
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
     #[error("{codec}: internal error (panic caught): {message}")]
@@ -50,7 +53,7 @@ pub enum ErrorKind {
     Internal,
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = core::result::Result<T, Error>;
 
 impl Error {
     /// Classifies the error; a codec that does not name the kind of damage gives [`ErrorKind::Corrupt`].
@@ -61,13 +64,14 @@ impl Error {
             Self::FeatureDisabled { .. } | Self::Unsupported { .. } => ErrorKind::Unsupported,
             Self::LimitExceeded { .. } => ErrorKind::LimitExceeded,
             Self::InvalidArgument(_) => ErrorKind::InvalidArgument,
+            #[cfg(feature = "std")]
             Self::Io(_) => ErrorKind::Io,
             Self::Panic { .. } => ErrorKind::Internal,
             Self::File { kind, .. } | Self::Corrupt { kind, .. } => *kind,
         }
     }
 
-    pub(crate) fn corrupt(codec: &'static str, message: impl std::fmt::Display) -> Self {
+    pub(crate) fn corrupt(codec: &'static str, message: impl core::fmt::Display) -> Self {
         Self::Corrupt {
             codec,
             message: message.to_string(),
@@ -84,7 +88,7 @@ impl Error {
         self
     }
 
-    pub(crate) fn unsupported(codec: &'static str, message: impl std::fmt::Display) -> Self {
+    pub(crate) fn unsupported(codec: &'static str, message: impl core::fmt::Display) -> Self {
         Self::Unsupported {
             codec,
             message: message.to_string(),
@@ -101,7 +105,7 @@ pub(crate) fn guard<T>(_codec: &'static str, f: impl FnOnce() -> Result<T>) -> R
 /// Runs codec code so that a panic in it comes back as an error.
 #[cfg(feature = "catch-panics")]
 pub(crate) fn guard<T>(codec: &'static str, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|payload| {
+    std::panic::catch_unwind(core::panic::AssertUnwindSafe(f)).unwrap_or_else(|payload| {
         let message = payload
             .downcast_ref::<&str>()
             .map(|s| (*s).to_owned())

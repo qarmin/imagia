@@ -1,7 +1,5 @@
 //! Geometry as CSS properties (`r`, `cx`, `width`, `d` and the like, SVG 2): the value a style sheet, a `style` attribute or a CSS animation gives wins over the attribute, so the document is written back with the attribute replaced before it is built.
 
-use std::collections::HashMap;
-
 use roxmltree::{Document, NodeId};
 
 use super::{
@@ -11,6 +9,7 @@ use super::{
     props,
     smil::xml::{self, Changes},
 };
+use crate::collections::HashMap;
 
 const PATH_FUNCTION: &str = "path(";
 const NONE: &str = "none";

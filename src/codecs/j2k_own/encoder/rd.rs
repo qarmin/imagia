@@ -1,8 +1,7 @@
 //! Rate-distortion layers: every block keeps the passes whose distortion drop per byte is above the threshold of the layer (EBCOT post-compression rate allocation, T.800 annex J.14).
 
-use std::sync::OnceLock;
-
 use super::{EncodedBlock, dwt, t1};
+use crate::{prelude::*, sync::OnceLock};
 
 const MEASURED_LEVELS: usize = 6;
 const MEASURE_LENGTH: usize = 2048;
@@ -39,7 +38,7 @@ fn inverse_levels(signal: &mut [f32], levels: usize, reversible: bool) {
 }
 
 fn measure_gains(reversible: bool) -> LevelGains {
-    std::array::from_fn(|index| {
+    core::array::from_fn(|index| {
         let level = index + 1;
         let norm = |position: usize| {
             let mut signal = vec![0f32; MEASURE_LENGTH];

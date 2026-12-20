@@ -62,7 +62,7 @@ pub(super) fn applicable(css: &str) -> Vec<&str> {
     parts
 }
 
-fn slice<R: std::slice::SliceIndex<str, Output = str>>(text: &str, range: R) -> &str {
+fn slice<R: core::slice::SliceIndex<str, Output = str>>(text: &str, range: R) -> &str {
     text.get(range).unwrap_or_default()
 }
 

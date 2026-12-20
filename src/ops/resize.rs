@@ -1,7 +1,5 @@
-use std::{
-    ops::Range,
-    sync::{Mutex, PoisonError},
-};
+use core::ops::Range;
+use std::sync::{Mutex, PoisonError};
 
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,

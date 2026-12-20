@@ -3,7 +3,7 @@
 //! into RGB when asked.
 
 use super::{DecodeOptions, wide};
-use crate::{Error, Limits, Pixels, Result};
+use crate::{Error, Limits, Pixels, Result, prelude::*};
 
 const CODEC: &str = "jpeg";
 const ADOBE_RGB: u8 = 0;

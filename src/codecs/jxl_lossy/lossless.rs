@@ -1,14 +1,15 @@
 //! Lossless modular JPEG XL encoder: `YCoCg` colour transform, the weighted predictor with leaves chosen by channel and recent error, rANS coded groups.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{
     GROUP_PIXELS, LF_GROUP_PIXELS,
     bits::BitSink,
     modular::{self, Channel, Transform, Tree},
     sections::{by_error_tree, image_header_with, modular_frame_header},
 };
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    collections::{HashMap, HashSet},
+};
 
 const MAX_PALETTE: usize = 256;
 const MIN_PALETTE_PIXELS: usize = 64;
@@ -138,7 +139,7 @@ fn write_plan(plan: &Plan, w: usize, h: usize, bits: u8, gray: bool, has_alpha: 
     global_head(&mut global);
     match &meta_channel {
         Some(meta) => {
-            modular::write_adaptive_stream_with(&mut global, std::slice::from_ref(meta), tree, plan.transform);
+            modular::write_adaptive_stream_with(&mut global, core::slice::from_ref(meta), tree, plan.transform);
         }
         None => modular::write_empty_stream_with(&mut global, tree, plan.transform),
     }

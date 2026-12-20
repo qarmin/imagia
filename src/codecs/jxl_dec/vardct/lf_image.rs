@@ -72,7 +72,7 @@ impl LfImage {
     pub(crate) fn new(width: usize, height: usize, jpeg_upsampling: [u32; 3]) -> Result<Self> {
         let shifts = channel_shifts(jpeg_upsampling)?;
         let (bw, bh) = (width.div_ceil(8), height.div_ceil(8));
-        let planes = std::array::from_fn(|c| {
+        let planes = core::array::from_fn(|c| {
             let (w, h) = channel_size(jpeg_upsampling, shifts[c], bw, bh);
             LfPlane {
                 width: w,
@@ -165,7 +165,7 @@ impl LfImage {
             [dequant.m_x_lf, dequant.m_y_lf, dequant.m_b_lf].map(|m| (512.0 * f64::from(m) / scale_inv as f64) as f32);
 
         // Source copies keep the unsmoothed values so the filter reads original samples only.
-        let src: [Vec<f32>; 3] = std::array::from_fn(|c| self.planes[c].data.clone());
+        let src: [Vec<f32>; 3] = core::array::from_fn(|c| self.planes[c].data.clone());
         for y in 1..height - 1 {
             for x in 1..width - 1 {
                 let at = |dx: usize, dy: usize| (y + dy - 1) * width + x + dx - 1;

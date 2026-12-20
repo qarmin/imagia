@@ -25,7 +25,7 @@ pub(super) enum Shape {
 }
 
 fn point(b: &mut PathBuilder, x: f64, y: f64, first: &mut bool) {
-    if std::mem::take(first) {
+    if core::mem::take(first) {
         b.move_to(x as f32, y as f32);
     } else {
         b.line_to(x as f32, y as f32);

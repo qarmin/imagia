@@ -3,6 +3,8 @@
 //! appended, directories that grow are copied to the end, and what was replaced is overwritten with zeros.
 #![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
 
+use crate::prelude::*;
+
 #[cfg(feature = "metadata")]
 mod big_tiff;
 #[cfg(feature = "metadata")]
@@ -247,7 +249,7 @@ impl Exif {
             };
             sizes.push((*ifd, 2 + 12 * (entries.len() + pointers) + 4));
         }
-        let mut offsets = std::collections::HashMap::new();
+        let mut offsets = crate::collections::HashMap::new();
         let mut at = 8;
         for &(ifd, size) in &sizes {
             if ifd == Ifd::Primary || has(ifd) {
@@ -444,7 +446,7 @@ impl Exif {
         self.read_table(ifd, offset, entry.at + 8).ok()
     }
 
-    fn span(&self, entry: &RawEntry) -> Option<std::ops::Range<usize>> {
+    fn span(&self, entry: &RawEntry) -> Option<core::ops::Range<usize>> {
         let size = type_size(entry.type_id)
             .unwrap_or(1)
             .checked_mul(entry.count as usize)?;
@@ -559,7 +561,7 @@ impl Exif {
             .filter(|v| (1..=8).contains(v))
     }
 
-    fn thumbnail_range(&self) -> Option<std::ops::Range<usize>> {
+    fn thumbnail_range(&self) -> Option<core::ops::Range<usize>> {
         let tables = self.tables().ok()?;
         let table = tables.iter().find(|t| t.ifd == Ifd::Thumbnail)?;
         let find = |id| {

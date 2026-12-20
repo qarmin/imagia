@@ -3,6 +3,8 @@
 //! Filter chains of LZMA2 with an optional delta filter are accepted (no branch converters); header CRC32s are
 //! checked, the integrity check of each block is skipped.
 
+use crate::prelude::*;
+
 const MAGIC: [u8; 6] = [0xFD, b'7', b'z', b'X', b'Z', 0];
 const FOOTER_MAGIC: [u8; 2] = *b"YZ";
 const FILTER_LZMA2: u64 = 0x21;

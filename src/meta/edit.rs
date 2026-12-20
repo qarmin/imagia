@@ -1,11 +1,15 @@
 //! Reading and editing single metadata blocks (EXIF, XMP, IPTC) of finished files.
 
-use std::{borrow::Cow, path::Path};
+use alloc::borrow::Cow;
+#[cfg(feature = "std")]
+use std::path::Path;
 
-use super::{CODEC, Edit, Exif, Iptc, Kind, Segment, Xmp, apply_edits, container_format, inspect, iptc, write_atomic};
+#[cfg(feature = "std")]
+use super::write_atomic;
+use super::{CODEC, Edit, Exif, Iptc, Kind, Segment, Xmp, apply_edits, container_format, inspect, iptc};
 #[cfg(feature = "metadata")]
 use super::{Ifd, Tag, Value};
-use crate::{Error, Format, Result};
+use crate::{Error, Format, Result, prelude::*};
 
 /// The EXIF block of the file, `None` when it has none.
 pub fn read_exif(bytes: &[u8]) -> Result<Option<Exif>> {
@@ -211,6 +215,7 @@ pub fn edit_iptc_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Iptc) ->
 }
 
 /// Like [`edit_iptc`] on a file, replaced atomically; returns whether it changed.
+#[cfg(feature = "std")]
 pub fn edit_iptc_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<bool> {
     on_file(path.as_ref(), |bytes| edit_iptc_in_place(bytes, change))
 }
@@ -235,6 +240,7 @@ fn in_place(bytes: &mut Vec<u8>, edit: impl FnOnce(&[u8]) -> Result<Cow<'_, [u8]
     }
 }
 
+#[cfg(feature = "std")]
 fn on_file(path: &Path, edit: impl FnOnce(&mut Vec<u8>) -> Result<bool>) -> Result<bool> {
     let mut bytes = crate::read_file(path, u64::MAX)?;
     let changed = edit(&mut bytes)?;
@@ -493,6 +499,7 @@ pub fn edit_exif_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Exif) ->
 }
 
 /// Like [`edit_exif`] on a file, replaced atomically; returns whether it changed.
+#[cfg(feature = "std")]
 pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
     on_file(path.as_ref(), |bytes| edit_exif_in_place(bytes, change))
 }
@@ -538,6 +545,7 @@ pub fn edit_xmp_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Xmp) -> R
 }
 
 /// Like [`edit_xmp`] on a file, replaced atomically; returns whether it changed.
+#[cfg(feature = "std")]
 pub fn edit_xmp_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<bool> {
     on_file(path.as_ref(), |bytes| edit_xmp_in_place(bytes, change))
 }

@@ -4,6 +4,7 @@
 //! 2-bit indices, mode 7 5-bit RGBA endpoints with a p-bit each and 2-bit indices.
 
 use super::bcn::{WEIGHTS_2, WEIGHTS_3, anchor, subset_of};
+use crate::prelude::*;
 
 #[derive(Clone, Copy)]
 struct Mode {
@@ -112,7 +113,7 @@ fn palette(ends: Ends, mode: Mode) -> Vec<[u32; 4]> {
     mode.weights()
         .iter()
         .map(|&w| {
-            std::array::from_fn(|c| {
+            core::array::from_fn(|c| {
                 (decoded(ends.low[c], ends.p[0], mode) * (64 - w) + decoded(ends.high[c], ends.p[1], mode) * w + 32)
                     >> 6
             })
@@ -160,8 +161,8 @@ fn quantise_channel(target: f32, p: u8, mode: Mode) -> u8 {
 
 fn quantise(low: [f32; 4], high: [f32; 4], p: [u8; 2], mode: Mode) -> Ends {
     Ends {
-        low: std::array::from_fn(|c| quantise_channel(low[c], p[0], mode)),
-        high: std::array::from_fn(|c| quantise_channel(high[c], p[1], mode)),
+        low: core::array::from_fn(|c| quantise_channel(low[c], p[0], mode)),
+        high: core::array::from_fn(|c| quantise_channel(high[c], p[1], mode)),
         p,
     }
 }
@@ -176,7 +177,7 @@ fn mean_and_axis(pixels: &[Rgb]) -> ([f32; 4], [f32; 4], f32) {
     }
     let mut covariance = [[0.0f32; 4]; 4];
     for p in pixels {
-        let d: [f32; 4] = std::array::from_fn(|c| f32::from(p[c]) - mean[c]);
+        let d: [f32; 4] = core::array::from_fn(|c| f32::from(p[c]) - mean[c]);
         for i in 0..4 {
             for j in 0..4 {
                 covariance[i][j] += d[i] * d[j];
@@ -185,7 +186,7 @@ fn mean_and_axis(pixels: &[Rgb]) -> ([f32; 4], [f32; 4], f32) {
     }
     let mut axis = [1.0f32; 4];
     for _ in 0..8 {
-        let next: [f32; 4] = std::array::from_fn(|i| (0..4).map(|j| covariance[i][j] * axis[j]).sum());
+        let next: [f32; 4] = core::array::from_fn(|i| (0..4).map(|j| covariance[i][j] * axis[j]).sum());
         let length = next.iter().map(|v| v * v).sum::<f32>().sqrt();
         if length < 1e-6 {
             break;
@@ -208,8 +209,8 @@ fn principal_ends(pixels: &[Rgb]) -> [[f32; 4]; 2] {
         hi = hi.max(t);
     }
     [
-        std::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
-        std::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
+        core::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
+        core::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
     ]
 }
 
@@ -255,8 +256,8 @@ fn fit_subset(pixels: &[Rgb], mode: Mode) -> (u64, Ends, Vec<usize>) {
             break;
         }
         ends = [
-            std::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
-            std::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
+            core::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
+            core::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
         ];
     }
     let (mut error, mut ends) = best.unwrap_or((u64::MAX, Ends::default()));
@@ -359,7 +360,7 @@ fn pack(candidate: Candidate) -> [u8; 16] {
     for s in 0..mode.subsets {
         if index[anchor(mode.subsets, partition, s)] > top / 2 {
             let e = &mut ends[s];
-            std::mem::swap(&mut e.low, &mut e.high);
+            core::mem::swap(&mut e.low, &mut e.high);
             e.p.swap(0, 1);
             for (i, k) in index.iter_mut().enumerate() {
                 if subset_of(mode.subsets, partition, i) == s {
@@ -445,9 +446,9 @@ mod tests {
     #[test]
     fn three_subset_blocks_pick_mode_0_or_2() {
         let colours = [[240u8, 16, 32], [24, 232, 48], [32, 40, 224]];
-        let mut used = std::collections::BTreeSet::new();
+        let mut used = alloc::collections::BTreeSet::new();
         for partition in [0usize, 3, 7, 12, 20, 41] {
-            let rgba: [[u8; 4]; 16] = std::array::from_fn(|i| {
+            let rgba: [[u8; 4]; 16] = core::array::from_fn(|i| {
                 let c = colours[subset_of(3, partition, i)];
                 let shade = |v: u8| if i % 2 == 0 { v } else { v / 2 + 20 };
                 [shade(c[0]), shade(c[1]), shade(c[2]), 255]
@@ -470,9 +471,9 @@ mod tests {
 
     #[test]
     fn translucent_two_region_blocks_use_mode_7() {
-        let mut used = std::collections::BTreeSet::new();
+        let mut used = alloc::collections::BTreeSet::new();
         for partition in [1usize, 9, 30, 50] {
-            let rgba: [[u8; 4]; 16] = std::array::from_fn(|i| {
+            let rgba: [[u8; 4]; 16] = core::array::from_fn(|i| {
                 let shade = (i as u8 % 4) * 6;
                 if subset_of(2, partition, i) == 0 {
                     [200 + shade / 2, 40, 30 + shade, 100 + shade]

@@ -5,7 +5,7 @@ use super::{
     CODEC, Curve, be32, fixed,
     lut::{Pcs, identity, interpolate, read_clut, read_curves, short, table_curve},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const PCS_INPUTS: usize = 3;
 pub(super) const MAX_OUTPUTS: usize = 4;
@@ -186,7 +186,7 @@ impl B2a {
     /// `xyz` is D50 XYZ; the result holds the device value 0..1 of the first `outputs()` channels.
     pub(super) fn device_of_xyz(&self, xyz: [f64; 3]) -> [f64; MAX_OUTPUTS] {
         let pcs = self.encode_pcs(xyz);
-        let mut v: [f64; 3] = std::array::from_fn(|i| self.b_curves[i].eval(pcs[i]));
+        let mut v: [f64; 3] = core::array::from_fn(|i| self.b_curves[i].eval(pcs[i]));
         if let Some(m) = &self.matrix {
             v = [0, 1, 2]
                 .map(|r| (m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2] + m[9 + r]).clamp(0.0, 1.0));

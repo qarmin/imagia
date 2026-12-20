@@ -142,7 +142,7 @@ fn dash_one(c: &Contour, dash: &Dash, budget: &mut Budget, out: &mut Vec<Contour
     }
     if c.closed && starts_on && cursor.on() && dashes.len() > 1 {
         let last = dashes.pop().unwrap_or_default();
-        let first = std::mem::take(&mut dashes[0]);
+        let first = core::mem::take(&mut dashes[0]);
         let mut merged = last;
         merged.points.extend_from_slice(&first.points[1..]);
         merged.corner.extend_from_slice(&first.corner[1..]);

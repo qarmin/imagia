@@ -1,6 +1,6 @@
 //! The data of the laid out text: spans with their styles, chunks and the per-character offsets.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -218,8 +218,8 @@ impl Chunk {
             span.end += len;
         }
         let span = u32::try_from(self.spans.len() - 1).unwrap_or(u32::MAX);
-        self.span_of_byte.extend(std::iter::repeat_n(span, len));
-        self.char_of_byte.extend(std::iter::repeat_n(self.chars, len));
+        self.span_of_byte.extend(core::iter::repeat_n(span, len));
+        self.char_of_byte.extend(core::iter::repeat_n(self.chars, len));
         self.chars += 1;
         self.text.push(c);
     }

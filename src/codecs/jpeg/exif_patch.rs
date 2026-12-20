@@ -1,6 +1,8 @@
 //! In-place edits of the `Exif\0\0` APP1 body that a lossless transformation needs: orientation tag, picture size and
 //! the IFD1 JPEG thumbnail.
 
+use crate::prelude::*;
+
 const TAG_THUMBNAIL_OFFSET: u16 = 0x0201;
 const TAG_THUMBNAIL_LENGTH: u16 = 0x0202;
 const EXIF_HEADER: &[u8] = b"Exif\0\0";

@@ -20,7 +20,7 @@ pub fn hough_lines(image: &Image, angles: usize, min_votes: u32) -> Result<Vec<H
     let diagonal = ((w * w + h * h) as f64).sqrt().ceil() as usize;
     let rows = 2 * diagonal + 1;
     let trig: Vec<(f64, f64)> = (0..angles)
-        .map(|a| (a as f64 * std::f64::consts::PI / angles as f64).sin_cos())
+        .map(|a| (a as f64 * core::f64::consts::PI / angles as f64).sin_cos())
         .collect();
     let mut acc = vec![0_u32; rows * angles];
     for y in 0..h {
@@ -46,12 +46,12 @@ pub fn hough_lines(image: &Image, angles: usize, min_votes: u32) -> Result<Vec<H
             if local_max {
                 lines.push(HoughLine {
                     rho: r as f32 - diagonal as f32,
-                    theta: (a as f64 * std::f64::consts::PI / angles as f64) as f32,
+                    theta: (a as f64 * core::f64::consts::PI / angles as f64) as f32,
                     votes: v,
                 });
             }
         }
     }
-    lines.sort_by_key(|l| std::cmp::Reverse(l.votes));
+    lines.sort_by_key(|l| core::cmp::Reverse(l.votes));
     Ok(lines)
 }

@@ -124,7 +124,7 @@ pub fn fast_corners_parallel(image: &Image, threshold: u8, non_max: bool, thread
             let mut row = vec![0_i32; w];
             for x in 3..w - 3 {
                 let p = plane[y * w + x];
-                let ring: [i32; 16] = std::array::from_fn(|i| {
+                let ring: [i32; 16] = core::array::from_fn(|i| {
                     let (dx, dy) = CIRCLE[i];
                     plane[(y as isize + dy) as usize * w + (x as isize + dx) as usize] - p
                 });

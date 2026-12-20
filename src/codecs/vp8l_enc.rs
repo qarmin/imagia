@@ -1,7 +1,7 @@
 //! WebP lossless (VP8L) encoder: palette with pixel bundling, or subtract-green plus a per-tile predictor transform and an optional cross-colour transform (kept when smaller),
 //! LZ77 with a hash chain, an optional colour cache, an entropy image (8 tile clusters by residual size, kept when smaller) and length-limited prefix codes. Produces the VP8L chunk payload.
 
-use std::collections::HashMap;
+use crate::{collections::HashMap, prelude::*};
 
 const MAX_CODE_LENGTH: u8 = 15;
 pub(super) const MAX_LENGTH: usize = 4096;
@@ -784,7 +784,7 @@ fn write_image(
 /// Literal-only data: the bit buffer stays in registers and every pair of symbols is stored unconditionally, so no branch depends on the data.
 fn emit_literals(w: &mut BitWriter, pixels: &[u32], c: &GroupCodes, h: &Histograms) {
     let table = |p: &Prefix| -> [u32; 256] {
-        std::array::from_fn(|i| p.codes.get(i).map_or(0, |&code| code | u32::from(p.lengths[i]) << 16))
+        core::array::from_fn(|i| p.codes.get(i).map_or(0, |&code| code | u32::from(p.lengths[i]) << 16))
     };
     let (tg, tr, tb, ta) = (table(&c.green), table(&c.red), table(&c.blue), table(&c.alpha));
     let total_bits: u64 = [
@@ -974,7 +974,7 @@ fn residual_cost(r: u32) -> u32 {
 
 #[inline(always)]
 fn predict_all(l: u32, t: u32, tr: u32, tl: u32) -> [u32; 14] {
-    std::array::from_fn(|mode| predict(mode as u32, l, t, tr, tl))
+    core::array::from_fn(|mode| predict(mode as u32, l, t, tr, tl))
 }
 
 #[inline(always)]
@@ -982,7 +982,7 @@ fn residual_span(
     cur: &[u32],
     up: &[u32],
     out: &mut [u32],
-    span: std::ops::Range<usize>,
+    span: core::ops::Range<usize>,
     predict: impl Fn(u32, u32, u32, u32) -> u32,
 ) {
     let last = cur.len() - 1;
@@ -1010,7 +1010,7 @@ fn residual_span(
 fn cost_span(
     cur: &[u32],
     up: &[u32],
-    span: std::ops::Range<usize>,
+    span: core::ops::Range<usize>,
     predict: impl Fn(u32, u32, u32, u32) -> u32,
 ) -> u32 {
     let last = cur.len() - 1;

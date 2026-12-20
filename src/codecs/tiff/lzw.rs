@@ -1,7 +1,7 @@
 //! TIFF LZW: MSB-first codes of 9 to 12 bits, clear 256, end 257, the width grows one code early. Streams of the old
 //! libtiff variant (first byte 0, low bit of the second set) are LSB-first and the width grows without the early step.
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 fn bad() -> Error {
     Error::corrupt("tiff", "bad LZW code")

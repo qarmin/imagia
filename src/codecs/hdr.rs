@@ -4,7 +4,7 @@
 //! `32-bit_rle_rgbe` and `32-bit_rle_xyze` (converted to RGB with Radiance's primaries).
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, FloatImage, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Result, prelude::*};
 
 const CODEC: &str = "hdr";
 
@@ -118,7 +118,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         }
     }
     let resolution = line(bytes, &mut at).ok_or_else(|| corrupt("missing resolution"))?;
-    let text = std::str::from_utf8(resolution).map_err(|_| corrupt("bad resolution line"))?;
+    let text = core::str::from_utf8(resolution).map_err(|_| corrupt("bad resolution line"))?;
     let parts: Vec<&str> = text.split_whitespace().collect();
     let [first, a, second, b] = parts[..] else {
         return Err(corrupt("bad resolution line"));
@@ -149,7 +149,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     if options.strict && at < bytes.len() {
         return Err(corrupt("data after the last scanline"));
     }
-    let scales: [f32; 256] = std::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
+    let scales: [f32; 256] = core::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];
     for y in 0..height {
         for x in 0..width {

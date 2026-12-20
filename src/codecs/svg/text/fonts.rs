@@ -1,11 +1,8 @@
 //! The fonts SVG text can use: a database of font files (the `fontdb` crate matches family, weight, style and
 //! stretch) and, per rendered document, the faces loaded from it with their metrics, shaping plans and outlines.
 
-use std::{
-    collections::HashMap,
-    path::Path as FsPath,
-    sync::{Arc, OnceLock},
-};
+use alloc::sync::Arc;
+use std::{collections::HashMap, path::Path as FsPath, sync::OnceLock};
 
 use fontdb::{Database, Family, ID, Query, Source};
 use skrifa::{

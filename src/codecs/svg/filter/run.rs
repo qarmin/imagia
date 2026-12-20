@@ -1,7 +1,7 @@
 //! Applying a filter to a rendered layer: the graph is evaluated on whole-layer planes of premultiplied RGBA8,
 //! every primitive computing only its subregion, in the colour space the primitive asks for.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     Area, Filter, Input, Primitive,
@@ -57,7 +57,7 @@ impl Pool<'_> {
     }
 
     fn release(&mut self, value: Value) {
-        for rc in std::iter::once(value.data).chain(value.other) {
+        for rc in core::iter::once(value.data).chain(value.other) {
             if let Ok(plane) = Arc::try_unwrap(rc) {
                 self.give_back(&plane);
                 Scratch::give(plane);

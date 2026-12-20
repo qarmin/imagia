@@ -60,7 +60,7 @@ pub(super) fn merge(srcs: &[&[u8]], dst: &mut [u8], width: usize, area: Area) {
                 .zip(src[range.clone()].as_chunks::<4>().0)
             {
                 let inverse = OPAQUE - u32::from(s[ALPHA]);
-                *d = std::array::from_fn(|c| (u32::from(s[c]) + div255(u32::from(d[c]) * inverse)) as u8);
+                *d = core::array::from_fn(|c| (u32::from(s[c]) + div255(u32::from(d[c]) * inverse)) as u8);
             }
         }
     }
@@ -91,7 +91,7 @@ pub(super) fn composite(src: &[u8], back: &[u8], dst: &mut [u8], width: usize, a
 
 fn porter_duff(s: [u8; 4], b: [u8; 4], op: CompositeOperator) -> [u8; 4] {
     let (sa, ba) = (u32::from(s[ALPHA]), u32::from(b[ALPHA]));
-    std::array::from_fn(|c| {
+    core::array::from_fn(|c| {
         let (cs, cb) = (u32::from(s[c]), u32::from(b[c]));
         let v = match op {
             CompositeOperator::In => div255(cs * ba),
@@ -121,7 +121,7 @@ pub(super) fn blend(src: &[u8], back: &[u8], dst: &mut [u8], width: usize, area:
     let mix = |s: &[u8; 4], b: &[u8; 4]| -> [u8; 4] {
         let mixed = mode.blend(unit(s), unit(b));
         let alpha = mixed[ALPHA].clamp(0.0, 1.0);
-        std::array::from_fn(|c| {
+        core::array::from_fn(|c| {
             let limit = if c == ALPHA { 1.0 } else { alpha };
             (mixed[c].clamp(0.0, limit) * 255.0 + 0.5) as u8
         })
@@ -213,8 +213,8 @@ pub(super) fn component_transfer(src: &[u8], dst: &mut [u8], width: usize, area:
         .map(|a| remap(&regions[ALPHA], a as f32 / 255.0).clamp(0.0, 1.0))
         .collect();
     let opaque_alpha = alpha_lut[usize::from(u8::MAX)];
-    let opaque_lut: [[u8; 256]; 3] = std::array::from_fn(|c| {
-        std::array::from_fn(|v| {
+    let opaque_lut: [[u8; 256]; 3] = core::array::from_fn(|c| {
+        core::array::from_fn(|v| {
             ((remap(&regions[c], v as f32 / 255.0).clamp(0.0, 1.0) * opaque_alpha) * 255.0 + 0.5) as u8
         })
     });

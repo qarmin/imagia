@@ -1,4 +1,4 @@
-use crate::{Format, Image, Result, codecs};
+use crate::{Format, Image, Result, codecs, prelude::*};
 
 /// Where [`Encode::Jpeg2000TilePartsAt`] ends a tile-part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

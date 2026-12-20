@@ -278,7 +278,7 @@ pub(super) fn decode_rows(
         for i in 1..width {
             up_symbols[i] = symbol(row[i] - row[i - 1]);
         }
-        std::mem::swap(&mut up, &mut row);
+        core::mem::swap(&mut up, &mut row);
         if reader.exhausted() {
             return None;
         }

@@ -41,7 +41,7 @@ fn side(kind: TransformType) -> usize {
 /// Forward transform of the region of `kind` at cell (`x`, `y`), per channel, in the layout the decoder expects.
 fn forward(xyb: &Planes, kind: TransformType, x: usize, y: usize) -> [Vec<f32>; 3] {
     let n = side(kind);
-    std::array::from_fn(|c| {
+    core::array::from_fn(|c| {
         let mut buf = vec![0f32; n * n];
         for row in 0..n {
             let start = (y * 8 + row) * xyb.stride + x * 8;
@@ -205,7 +205,7 @@ pub(super) fn transform_blocks(
         }
         let block_mul = ((mean / (size * size) as f32).round() as u32).max(1);
 
-        let lf: [Vec<f32>; 3] = std::array::from_fn(|c| {
+        let lf: [Vec<f32>; 3] = core::array::from_fn(|c| {
             let mut corner = vec![0f32; size * size];
             for cy in 0..size {
                 corner[cy * size..(cy + 1) * size].copy_from_slice(&coefficients[c][cy * n..cy * n + size]);
@@ -226,7 +226,7 @@ pub(super) fn transform_blocks(
         }
 
         let steps = q.steps(kind);
-        let mut ac: [Vec<i32>; 3] = std::array::from_fn(|_| vec![0i32; n * n]);
+        let mut ac: [Vec<i32>; 3] = core::array::from_fn(|_| vec![0i32; n * n]);
         for pos in 0..n * n {
             if in_corner(kind, pos) {
                 continue;

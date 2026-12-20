@@ -1,6 +1,6 @@
 //! Modular transforms: reversible colour transform (RCT), palette and squeeze, as channel list changes and inverses on decoded channels.
 
-use std::num::Wrapping;
+use core::num::Wrapping;
 
 use super::predictor::{Predictor, Weighted, WpHeader, predict_pixel};
 use crate::{
@@ -423,16 +423,16 @@ fn inverse_rct(channels: &mut [Channel], begin_c: usize, rct_type: u32) -> Resul
     }
     match permutation {
         1 => {
-            std::mem::swap(ca, cb);
-            std::mem::swap(ca, cc);
+            core::mem::swap(ca, cb);
+            core::mem::swap(ca, cc);
         }
         2 => {
-            std::mem::swap(ca, cb);
-            std::mem::swap(cb, cc);
+            core::mem::swap(ca, cb);
+            core::mem::swap(cb, cc);
         }
-        3 => std::mem::swap(cb, cc),
-        4 => std::mem::swap(ca, cb),
-        5 => std::mem::swap(ca, cc),
+        3 => core::mem::swap(cb, cc),
+        4 => core::mem::swap(ca, cb),
+        5 => core::mem::swap(ca, cc),
         _ => {}
     }
     Ok(())

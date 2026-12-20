@@ -1,5 +1,7 @@
 //! `NeuQuant`: a Kohonen network trained on a subsample of the pixels (Dekker, 1994) that yields a palette of up to 256 colours.
 
+use crate::prelude::*;
+
 const CYCLES: usize = 100;
 const INITIAL_RADIUS_DIVISOR: usize = 8;
 const RADIUS_DECAY: f32 = 30.0;
@@ -106,6 +108,6 @@ pub(super) fn palette(pixels: &[[u8; 3]], colors: usize, sample_factor: u8) -> V
     }
     net.neurons
         .iter()
-        .map(|n| std::array::from_fn(|c| n[c].round().clamp(0.0, 255.0) as u8))
+        .map(|n| core::array::from_fn(|c| n[c].round().clamp(0.0, 255.0) as u8))
         .collect()
 }

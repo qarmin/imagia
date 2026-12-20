@@ -121,7 +121,7 @@ pub(super) fn previews<'a>(tiff: &Tiff<'a>) -> Vec<&'a [u8]> {
         );
     }
     let area = |b: &&[u8]| samples::frame_header(b).map_or(0, |(_, w, h, _)| w * h);
-    found.sort_by_key(|b| std::cmp::Reverse(area(b)));
+    found.sort_by_key(|b| core::cmp::Reverse(area(b)));
     found.dedup_by_key(|b| b.as_ptr());
     found
 }
@@ -277,7 +277,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         .zip(balance(BLUE_BALANCE))
         .map(|(r, b)| [r, 256.0, b]);
     let matrix = note.as_ref().map(|n| n.signed(COLOR_MATRIX)).and_then(|m| {
-        (m.len() == 9).then(|| std::array::from_fn(|i| std::array::from_fn(|j| f64::from(m[i * 3 + j]) / 256.0)))
+        (m.len() == 9).then(|| core::array::from_fn(|i| core::array::from_fn(|j| f64::from(m[i * 3 + j]) / 256.0)))
     });
     let (make, model, orientation) = bayer::identity(tiff, &ifd0);
     let right = width.saturating_sub(unused_columns(&model));

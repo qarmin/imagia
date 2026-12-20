@@ -26,6 +26,8 @@
 //! would be (9*u0 + 3*u1 + 3*u2 + u3 + 8) / 16 and similar for the other pixels
 //! The edges are mirrored, so for the pixel 1 down and 0 from the left it uses (9*u0 + 3*u2 + 3*u0 + u2 + 8) / 16
 
+use crate::prelude::*;
+
 /// `_mm_mulhi_epu16` emulation
 #[inline(always)]
 fn mulhi(v: u8, coeff: u16) -> i32 {
@@ -260,10 +262,10 @@ pub(crate) fn fill_rgb_buffer_simple<const BPP: usize>(
 ) {
     let u_row_twice_iter = u_buffer
         .chunks_exact(buffer_width / 2)
-        .flat_map(|n| std::iter::repeat(n).take(2));
+        .flat_map(|n| core::iter::repeat(n).take(2));
     let v_row_twice_iter = v_buffer
         .chunks_exact(buffer_width / 2)
-        .flat_map(|n| std::iter::repeat(n).take(2));
+        .flat_map(|n| core::iter::repeat(n).take(2));
 
     for (((row, y_row), u_row), v_row) in buffer
         .chunks_exact_mut(width * BPP)

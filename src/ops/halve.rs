@@ -1,4 +1,4 @@
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const BLOCK: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 

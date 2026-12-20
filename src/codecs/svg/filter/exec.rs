@@ -1,6 +1,6 @@
 //! Running one primitive on its input planes.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     Area, Primitive, blur,

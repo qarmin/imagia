@@ -328,7 +328,7 @@ fn dct_quant_weights(params: &[f32], width: usize, height: usize) -> Result<Vec<
             let dx = x as f32 / (width - 1) as f32;
             let dy = y as f32 / (height - 1) as f32;
             let distance = dx.hypot(dy);
-            out.push(interpolate(distance, std::f32::consts::SQRT_2 + 1e-6, &bands));
+            out.push(interpolate(distance, core::f32::consts::SQRT_2 + 1e-6, &bands));
         }
     }
     Ok(out)
@@ -481,14 +481,14 @@ fn into_matrix(kind: TransformType, encoding: Encoding) -> Result<Triple<Vec<f32
 }
 
 /// All dequantisation matrices of a frame.
-pub(crate) struct DequantMatrices(std::sync::Arc<MatrixData>);
+pub(crate) struct DequantMatrices(alloc::sync::Arc<MatrixData>);
 
 struct MatrixData {
     matrices: Vec<Triple<Vec<f32>>>,
     transposed: Vec<Triple<Vec<f32>>>,
 }
 
-static DEFAULT_MATRICES: std::sync::OnceLock<std::sync::Arc<MatrixData>> = std::sync::OnceLock::new();
+static DEFAULT_MATRICES: crate::sync::OnceLock<alloc::sync::Arc<MatrixData>> = crate::sync::OnceLock::new();
 
 impl DequantMatrices {
     /// The built-in matrices (all-default flag set).
@@ -536,7 +536,7 @@ impl DequantMatrices {
                 })
             })
             .collect();
-        Ok(Self(std::sync::Arc::new(MatrixData { matrices, transposed })))
+        Ok(Self(alloc::sync::Arc::new(MatrixData { matrices, transposed })))
     }
 
     /// Weights in raster order of the block as stored (width `dequant_matrix_size().0`).

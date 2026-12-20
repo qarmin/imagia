@@ -2,7 +2,7 @@ use super::{
     Kind, Segment,
     util::{be16, corrupt},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const CODEC: &str = "jpeg metadata";
 const EXIF: &[u8] = b"Exif\0\0";

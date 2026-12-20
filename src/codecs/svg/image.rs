@@ -1,6 +1,6 @@
 //! The `image` element: raster pictures and nested SVG documents from `data:` URLs.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 

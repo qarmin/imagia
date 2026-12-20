@@ -1,6 +1,7 @@
 //! From the XML tree to the render tree: structure (`g`, `use`, `symbol`, nested `svg`, `switch`) and shapes.
 
-use std::{collections::HashMap, sync::Arc};
+use alloc::sync::Arc;
+use std::collections::HashMap;
 
 use roxmltree::{Document, Node, NodeId};
 

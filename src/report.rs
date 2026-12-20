@@ -1,9 +1,9 @@
-use std::cell::Cell;
+use core::cell::Cell;
 
-use crate::{Decode, Error, Image};
+use crate::{Decode, Error, Image, prelude::*};
 
-thread_local! {
-    static EXTENT: Cell<Option<Option<Extent>>> = const { Cell::new(None) };
+crate::sync::local_static! {
+    static EXTENT: Cell<Option<Option<Extent>>> = Cell::new(None);
 }
 
 /// Called by codecs in partial mode; a no-op unless [`Decode::run_report`] is collecting on this thread.

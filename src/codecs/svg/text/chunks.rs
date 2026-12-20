@@ -1,7 +1,7 @@
 //! Splits the content of a `text` element into chunks (runs that start at an absolute position) of spans (runs with
 //! one style), and resolves the per-character positions, offsets and rotations.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 

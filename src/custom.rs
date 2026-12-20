@@ -1,14 +1,12 @@
 //! Decoders registered by the caller: for formats imagia does not know, or to override one it does.
 
-use std::{
+use alloc::sync::Arc;
+use core::{
     fmt,
-    sync::{
-        Arc, RwLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
 };
 
-use crate::{Image, Limits, Result};
+use crate::{Image, Limits, Result, prelude::*, sync::RwLock};
 
 /// What a [`CustomDecoder`] is told about the call it serves.
 #[derive(Debug, Clone, Copy)]
@@ -36,14 +34,14 @@ static ANY_REGISTERED: AtomicBool = AtomicBool::new(false);
 /// Adds a decoder for the whole process. Decoders are asked in registration order, before the built-in formats, after
 /// the ones given to a single call with `Decode::decoder`; a call that sets `Decode::format` skips them all.
 pub fn register_decoder(decoder: Arc<dyn CustomDecoder>) {
-    let mut list = REGISTERED.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut list = REGISTERED.write();
     list.push(decoder);
     ANY_REGISTERED.store(true, Ordering::Release);
 }
 
 /// Removes every registered decoder with this name; true when there was one.
 pub fn unregister_decoder(name: &str) -> bool {
-    let mut list = REGISTERED.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut list = REGISTERED.write();
     let before = list.len();
     list.retain(|d| d.name() != name);
     ANY_REGISTERED.store(!list.is_empty(), Ordering::Release);
@@ -65,7 +63,7 @@ impl CustomList {
         if from_call.is_some() || !ANY_REGISTERED.load(Ordering::Acquire) {
             return from_call;
         }
-        let list = REGISTERED.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let list = REGISTERED.read();
         list.iter().find_map(|d| d.decode(bytes, context))
     }
 }

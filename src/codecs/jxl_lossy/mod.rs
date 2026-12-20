@@ -102,7 +102,7 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
     let row_ids: Vec<usize> = (0..rows).collect();
     let converted = crate::threading::map_parallel(&row_ids, threads, |&y| {
         let sy = y.min(h - 1);
-        let mut row: [Vec<f32>; 3] = std::array::from_fn(|_| Vec::with_capacity(stride));
+        let mut row: [Vec<f32>; 3] = core::array::from_fn(|_| Vec::with_capacity(stride));
         for x in 0..stride {
             let i = sy * w + x.min(w - 1);
             let (r, g, b) = (
@@ -120,7 +120,7 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
         row
     });
     let joined: [Vec<f32>; 3] =
-        std::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect());
+        core::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect());
     let filtered = crate::threading::map_parallel(&joined, threads, |plane| inverse_gaborish(plane, stride, rows));
     let out: [Vec<f32>; 3] = filtered.try_into().unwrap_or_else(|_| unreachable!("three planes"));
     Planes { data: out, stride }
@@ -177,7 +177,7 @@ impl Quantiser {
         let ac_steps = blocks::SUPPORTED
             .iter()
             .map(|&kind| {
-                let steps = std::array::from_fn(|c| {
+                let steps = core::array::from_fn(|c| {
                     let weights = if kind.need_transpose() {
                         matrices.get_transposed(c, kind)
                     } else {
@@ -368,9 +368,9 @@ pub(crate) fn encode(
         out.extend(frame_header(&[body.len()], alpha.is_some()).finish());
         out.extend(body);
     } else {
-        let sections: Vec<Vec<u8>> = std::iter::once(global)
+        let sections: Vec<Vec<u8>> = core::iter::once(global)
             .chain(lf_sections)
-            .chain(std::iter::once(hf_global))
+            .chain(core::iter::once(hf_global))
             .chain(group_sections)
             .map(BitSink::finish)
             .collect();

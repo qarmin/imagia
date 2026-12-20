@@ -52,11 +52,11 @@ pub(crate) struct OutputColour {
 }
 
 fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
-    std::array::from_fn(|i| (0..3).map(|k| a[i / 3 * 3 + k] * b[k * 3 + i % 3]).sum())
+    core::array::from_fn(|i| (0..3).map(|k| a[i / 3 * 3 + k] * b[k * 3 + i % 3]).sum())
 }
 
 fn apply(a: &Matrix, v: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| a[i * 3] * v[0] + a[i * 3 + 1] * v[1] + a[i * 3 + 2] * v[2])
+    core::array::from_fn(|i| a[i * 3] * v[0] + a[i * 3 + 1] * v[1] + a[i * 3 + 2] * v[2])
 }
 
 fn inverse(m: &Matrix) -> Matrix {
@@ -92,7 +92,7 @@ fn primaries_to_xyz(p: &[[f64; 2]; 3], white: [f64; 2]) -> Matrix {
         1.0 - p[2][0] - p[2][1],
     ];
     let scale = apply(&inverse(&columns), white_xyz(white));
-    std::array::from_fn(|i| columns[i] * scale[i % 3])
+    core::array::from_fn(|i| columns[i] * scale[i % 3])
 }
 
 #[allow(clippy::float_cmp)]
@@ -102,7 +102,7 @@ fn adaptation(from: [f64; 2], to: [f64; 2]) -> Matrix {
         return [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     }
     let (from_lms, to_lms) = (apply(&BRADFORD, from_white), apply(&BRADFORD, to_white));
-    let scale: Matrix = std::array::from_fn(|i| BRADFORD[i] * to_lms[i / 3] / from_lms[i / 3]);
+    let scale: Matrix = core::array::from_fn(|i| BRADFORD[i] * to_lms[i / 3] / from_lms[i / 3]);
     multiply(&BRADFORD_INVERSE, &scale)
 }
 
@@ -291,7 +291,7 @@ type SrgbTable = [f32; SRGB_TABLE_MASK + 1];
 
 /// The table padded to a power of two so lookups need no bounds checks and the loops vectorise.
 fn srgb_table() -> &'static SrgbTable {
-    static TABLE: std::sync::OnceLock<Box<SrgbTable>> = std::sync::OnceLock::new();
+    static TABLE: crate::sync::OnceLock<Box<SrgbTable>> = crate::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         let mut table: Box<SrgbTable> = vec![0.0; SRGB_TABLE_MASK + 1]
             .into_boxed_slice()

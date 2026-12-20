@@ -4,9 +4,8 @@
 
 //! Progressive scans (T.81 G.1.2) written from the quantised blocks the optimising encoder stashes: the scan script of
 //! libjpeg's `jpeg_simple_progression` with per-scan optimal Huffman tables.
-
 use super::enc::Stored;
-use crate::{Result, codecs::jpeg_huffman::optimal_table};
+use crate::{Result, codecs::jpeg_huffman::optimal_table, prelude::*};
 
 pub(super) struct Geo {
     pub h: usize,
@@ -74,7 +73,7 @@ impl Tokens {
             self.symbol(n << 4);
             self.bits(self.eobrun & ((1 << n) - 1), n);
             self.eobrun = 0;
-            for b in std::mem::take(&mut self.be) {
+            for b in core::mem::take(&mut self.be) {
                 self.bits(u32::from(b), 1);
             }
         }
@@ -142,7 +141,7 @@ fn ac_refine(t: &mut Tokens, zz: &[i16; 64], nonzero: u64, ss: usize, se: usize,
             t.flush_eobrun();
             t.symbol(0xF0);
             run -= 16;
-            for b in std::mem::take(&mut br) {
+            for b in core::mem::take(&mut br) {
                 t.bits(u32::from(b), 1);
             }
         }
@@ -153,7 +152,7 @@ fn ac_refine(t: &mut Tokens, zz: &[i16; 64], nonzero: u64, ss: usize, se: usize,
         t.flush_eobrun();
         t.symbol((run as u8) << 4 | 1);
         t.bits(u32::from(zz[k] >= 0), 1);
-        for b in std::mem::take(&mut br) {
+        for b in core::mem::take(&mut br) {
             t.bits(u32::from(b), 1);
         }
         run = 0;

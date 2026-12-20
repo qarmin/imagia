@@ -1,6 +1,6 @@
 //! Entropy decoder of JPEG XL: clustered distributions (ANS or prefix codes), hybrid integers and LZ77.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     ans::AnsHistogram,

@@ -1,11 +1,12 @@
 //! 8-bit pixel access for consumers that want plain bytes (hashing, thumbnails, GUI toolkits): conversions that scale
 //! deeper samples to 0..=255 and never go through an intermediate `u16` buffer.
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
 
 use crate::{
     ColorType, Error, Image, Pixels, Result,
     image::{cmyk_to_rgb, rgb_to_cmyk},
+    prelude::*,
 };
 
 /// The weights that turn RGB into gray.
@@ -36,7 +37,7 @@ impl Image {
             Pixels::U8(v) if self.bits() == 8 => Cow::Borrowed(v),
             Pixels::U8(v) => {
                 let max = u32::from(self.max_value());
-                let table: [u8; 256] = std::array::from_fn(|s| (((s as u32).min(max) * 255 + max / 2) / max) as u8);
+                let table: [u8; 256] = core::array::from_fn(|s| (((s as u32).min(max) * 255 + max / 2) / max) as u8);
                 Cow::Owned(v.iter().map(|&s| table[usize::from(s)]).collect())
             }
             Pixels::U16(v) => {

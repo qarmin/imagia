@@ -361,7 +361,7 @@ mod tests {
     fn a_header_only_profile_decodes_from_zero_residuals() {
         // output_size 40, no commands, then 40 header residual bytes (all zero): predicted bytes only
         let mut stream = vec![40, 0];
-        stream.extend(std::iter::repeat_n(0, 40));
+        stream.extend(core::iter::repeat_n(0, 40));
         let profile = decode(&stream).unwrap();
         assert_eq!(profile.len(), 40);
         assert_eq!(&profile[0..4], &[0, 0, 0, 40]);
@@ -376,7 +376,7 @@ mod tests {
         let commands = [0u8, 1, 2];
         let mut stream = vec![0x82, 0x01, commands.len() as u8];
         stream.extend_from_slice(&commands);
-        stream.extend(std::iter::repeat_n(0, 128));
+        stream.extend(core::iter::repeat_n(0, 128));
         stream.extend_from_slice(&[7, 9]);
         let profile = decode(&stream).unwrap();
         assert_eq!(profile.len(), 130);

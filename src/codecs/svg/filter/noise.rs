@@ -45,7 +45,7 @@ impl Lattice {
                 gradient[1][channel] = y as f32;
             }
         }
-        let mut selector: [u8; B_SIZE] = std::array::from_fn(|i| i as u8);
+        let mut selector: [u8; B_SIZE] = core::array::from_fn(|i| i as u8);
         for i in (1..B_SIZE).rev() {
             let j = (next() % B_SIZE as i64) as usize;
             selector.swap(i, j);
@@ -195,7 +195,7 @@ pub(super) fn turbulence(
                 ];
                 let offsets = [(column.rx0, ry0), (rx1, ry0), (column.rx0, ry1), (rx1, ry1)];
                 let d = |k: usize| -> [f32; CHANNELS] {
-                    std::array::from_fn(|c| corners[k][0][c] * offsets[k].0 + corners[k][1][c] * offsets[k].1)
+                    core::array::from_fn(|c| corners[k][0][c] * offsets[k].0 + corners[k][1][c] * offsets[k].1)
                 };
                 let (d00, d10, d01, d11) = (d(0), d(1), d(2), d(3));
                 for c in 0..CHANNELS {

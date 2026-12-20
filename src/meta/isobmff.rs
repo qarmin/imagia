@@ -3,7 +3,7 @@
 //! (`prof` or `rICC`) that items refer to by index: removing it drops the box from `ipco` and renumbers the associations
 //! of `ipma`, and the offsets in `iloc` move with the smaller `meta` box.
 
-use std::ops::Range;
+use core::ops::Range;
 
 mod chunks;
 mod props;

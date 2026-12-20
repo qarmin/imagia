@@ -288,7 +288,7 @@ impl Spline {
                 continuous_idct(&self.xyb_dct[2], t) * arc.length,
             ];
             let max_color = values.into_iter().fold(f32::NEG_INFINITY, f32::max).max(0.01);
-            let max_distance = (2.0 * (std::f32::consts::LN_10 * 3.0 + max_color)).sqrt() * sigma.abs();
+            let max_distance = (2.0 * (core::f32::consts::LN_10 * 3.0 + max_color)).sqrt() * sigma.abs();
             let xbegin = ((arc.point.x - max_distance + 0.5).floor() as i32).max(0);
             let xend = ((arc.point.x + max_distance + 1.5).floor() as i32).min(width as i32);
             let ybegin = ((arc.point.y - max_distance + 0.5).floor() as i32).max(0);
@@ -315,8 +315,8 @@ impl Spline {
 fn continuous_idct(dct: &[f32; 32], t: f32) -> f32 {
     let mut res = dct[0];
     for (i, &c) in dct.iter().enumerate().skip(1) {
-        let theta = i as f32 * (std::f32::consts::PI / 32.0) * (t + 0.5);
-        res += std::f32::consts::SQRT_2 * c * theta.cos();
+        let theta = i as f32 * (core::f32::consts::PI / 32.0) * (t + 0.5);
+        res += core::f32::consts::SQRT_2 * c * theta.cos();
     }
     res
 }

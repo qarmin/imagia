@@ -1,6 +1,6 @@
 //! Resolving the `filter` property of an element into [`Filter`]s (the rules of usvg).
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 

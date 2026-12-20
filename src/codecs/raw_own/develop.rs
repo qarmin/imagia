@@ -384,7 +384,7 @@ fn demosaiced_opcodes(mosaic: &RawMosaic, rgb: [f64; 3], x: usize, y: usize, w: 
     if mosaic.opcode_list3.is_empty() {
         return rgb;
     }
-    std::array::from_fn(|p| opcodes::apply(&mosaic.opcode_list3, x, y, w, h, p, rgb[p]))
+    core::array::from_fn(|p| opcodes::apply(&mosaic.opcode_list3, x, y, w, h, p, rgb[p]))
 }
 
 /// Camera to sRGB split into the white balance and the rest, so white balanced values can be clipped at the sensor
@@ -411,7 +411,7 @@ impl Colour {
 }
 
 fn write_pixel(px: &mut [u16], colour: &Colour, rgb: [f64; 3], table: &[u16]) {
-    let balanced: [f64; 3] = std::array::from_fn(|k| (rgb[k] * colour.balance[k]).min(1.0));
+    let balanced: [f64; 3] = core::array::from_fn(|k| (rgb[k] * colour.balance[k]).min(1.0));
     for (c, out) in px.iter_mut().enumerate() {
         let v: f64 = (0..3).map(|k| colour.matrix[c][k] * balanced[k]).sum();
         *out = table[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize];

@@ -8,7 +8,7 @@ use super::{
     arith::{self, Conditioning},
     enc::NATURAL_ORDER,
 };
-use crate::{ColorType, Error, Image, Limits, Result};
+use crate::{ColorType, Error, Image, Limits, Result, prelude::*};
 
 const CODEC: &str = "jpeg";
 
@@ -16,7 +16,7 @@ fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-fn unsupported(m: impl std::fmt::Display) -> Error {
+fn unsupported(m: impl core::fmt::Display) -> Error {
     Error::unsupported(CODEC, m)
 }
 
@@ -617,8 +617,8 @@ fn idct_table(n: usize) -> [[f64; 8]; 8] {
     let mut t = [[0.0; 8]; 8];
     for (x, row) in t.iter_mut().enumerate().take(n) {
         for (u, v) in row.iter_mut().enumerate().take(n) {
-            let cu = if u == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
-            *v = 0.5 * cu * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / (2 * n) as f64).cos();
+            let cu = if u == 0 { core::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+            *v = 0.5 * cu * ((2 * x + 1) as f64 * u as f64 * core::f64::consts::PI / (2 * n) as f64).cos();
         }
     }
     t
@@ -637,7 +637,7 @@ fn round_half_away(x: f64) -> i32 {
 /// Samples of one component with `n` x `n` pixels per block (8 is the full size, 4, 2 and 1 drop the high frequencies).
 fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
+    if crate::cpu::cpu_has!("avx2") {
         // SAFETY: AVX2 was just detected.
         return unsafe { plane_samples_avx2(f, c, quant, n) };
     }
@@ -653,7 +653,7 @@ unsafe fn plane_samples_avx2(f: &Frame, c: &Component, quant: &[u16; 64], n: usi
 #[inline(always)]
 fn plane_samples_body(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
     let table = idct_table(n);
-    let table_t: [[f64; 8]; 8] = std::array::from_fn(|v| std::array::from_fn(|x| table[x][v]));
+    let table_t: [[f64; 8]; 8] = core::array::from_fn(|v| core::array::from_fn(|x| table[x][v]));
     let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
     let mut out = vec![0i32; pw * ph];
     let (shift, max) = if f.differential {
@@ -813,7 +813,7 @@ fn coefficients_of_components(
                 .as_chunks::<64>()
                 .0
                 .iter()
-                .map(|b| std::array::from_fn(|i| b[i] as i16))
+                .map(|b| core::array::from_fn(|i| b[i] as i16))
                 .collect(),
         })
         .collect();

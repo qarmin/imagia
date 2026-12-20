@@ -1,7 +1,7 @@
 //! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 and, for opaque blocks, modes 0 to 3).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
-use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result};
+use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "dds";
 
@@ -25,7 +25,8 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 fn palette(c0: u16, c1: u16, four: bool) -> [[f32; 3]; 4] {
     let (a, b) = (from_565(c0), from_565(c1));
-    let mix = |wa: f32, wb: f32| -> [f32; 3] { std::array::from_fn(|i| ((wa * a[i] + wb * b[i]) / (wa + wb)).floor()) };
+    let mix =
+        |wa: f32, wb: f32| -> [f32; 3] { core::array::from_fn(|i| ((wa * a[i] + wb * b[i]) / (wa + wb)).floor()) };
     if four {
         [a, b, mix(2.0, 1.0), mix(1.0, 2.0)]
     } else {
@@ -70,20 +71,20 @@ fn bc1_block(rgba: &[[u8; 4]; 16]) -> [u8; 8] {
             hi[c] = hi[c].max(pixels[i][c]);
         }
     }
-    let inset: [f32; 3] = std::array::from_fn(|c| (hi[c] - lo[c]) / 16.0);
+    let inset: [f32; 3] = core::array::from_fn(|c| (hi[c] - lo[c]) / 16.0);
     let mut ends = [
-        std::array::from_fn(|c| (hi[c] - inset[c]).max(0.0)),
-        std::array::from_fn(|c| (lo[c] + inset[c]).min(255.0)),
+        core::array::from_fn(|c| (hi[c] - inset[c]).max(0.0)),
+        core::array::from_fn(|c| (lo[c] + inset[c]).min(255.0)),
     ];
     let mut best = ([0u8; 8], f32::MAX);
     for round in 0..3 {
         let (mut c0, mut c1) = (to_565(ends[0]), to_565(ends[1]));
         let four = !punch;
         if four && c0 < c1 {
-            std::mem::swap(&mut c0, &mut c1);
+            core::mem::swap(&mut c0, &mut c1);
         }
         if !four && c0 > c1 {
-            std::mem::swap(&mut c0, &mut c1);
+            core::mem::swap(&mut c0, &mut c1);
         }
         if four && c0 == c1 && opaque.len() == 16 {
             // a flat block still needs c0 > c1 for the four-colour mode, indices stay 0
@@ -129,8 +130,8 @@ fn bc1_block(rgba: &[[u8; 4]; 16]) -> [u8; 8] {
             break;
         }
         ends = [
-            std::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
-            std::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
+            core::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
+            core::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
         ];
     }
     best.0
@@ -139,7 +140,7 @@ fn bc1_block(rgba: &[[u8; 4]; 16]) -> [u8; 8] {
 fn bc4_block(values: &[u8; 16]) -> [u8; 8] {
     let (lo, hi) = (*values.iter().min().unwrap_or(&0), *values.iter().max().unwrap_or(&0));
     let (a0, a1) = (u32::from(hi), u32::from(lo));
-    let palette: [u32; 8] = std::array::from_fn(|i| match i {
+    let palette: [u32; 8] = core::array::from_fn(|i| match i {
         0 => a0,
         1 => a1,
         k => ((8 - k as u32) * a0 + (k as u32 - 1) * a1) / 7,
@@ -163,7 +164,7 @@ fn bc7_quantise(v: [f32; 4]) -> ([u8; 4], u8) {
     let mut best = ([0u8; 4], 0u8, f32::MAX);
     for p in 0..2u8 {
         let e: [u8; 4] =
-            std::array::from_fn(|c| ((v[c].clamp(0.0, 255.0) - f32::from(p)) / 2.0 + 0.5).clamp(0.0, 127.0) as u8);
+            core::array::from_fn(|c| ((v[c].clamp(0.0, 255.0) - f32::from(p)) / 2.0 + 0.5).clamp(0.0, 127.0) as u8);
         let error: f32 = (0..4).map(|c| (v[c] - f32::from(e[c] << 1 | p)).powi(2)).sum();
         if error < best.2 {
             best = (e, p, error);
@@ -182,7 +183,7 @@ fn bc7_principal_ends(rgba: &[[u8; 4]; 16]) -> [[f32; 4]; 2] {
     }
     let mut covariance = [[0.0f32; 4]; 4];
     for p in rgba {
-        let d: [f32; 4] = std::array::from_fn(|c| f32::from(p[c]) - mean[c]);
+        let d: [f32; 4] = core::array::from_fn(|c| f32::from(p[c]) - mean[c]);
         for i in 0..4 {
             for j in 0..4 {
                 covariance[i][j] += d[i] * d[j];
@@ -191,7 +192,7 @@ fn bc7_principal_ends(rgba: &[[u8; 4]; 16]) -> [[f32; 4]; 2] {
     }
     let mut axis = [1.0f32, 1.0, 1.0, 1.0];
     for _ in 0..8 {
-        let next: [f32; 4] = std::array::from_fn(|i| (0..4).map(|j| covariance[i][j] * axis[j]).sum());
+        let next: [f32; 4] = core::array::from_fn(|i| (0..4).map(|j| covariance[i][j] * axis[j]).sum());
         let length = next.iter().map(|v| v * v).sum::<f32>().sqrt();
         if length < 1e-6 {
             break;
@@ -206,8 +207,8 @@ fn bc7_principal_ends(rgba: &[[u8; 4]; 16]) -> [[f32; 4]; 2] {
         hi = hi.max(t);
     }
     [
-        std::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
-        std::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
+        core::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
+        core::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
     ]
 }
 
@@ -340,8 +341,8 @@ fn bc7_refine(rgba: &[[u8; 4]; 16], ends: &mut [[f32; 4]; 2]) -> (u64, Bc7Ends) 
             break;
         }
         *ends = [
-            std::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
-            std::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
+            core::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
+            core::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
         ];
     }
     let mut improved = true;
@@ -450,8 +451,8 @@ pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) 
     let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
         let mut out = Vec::with_capacity(bw * block_size);
         for bx in 0..bw {
-            let block: [[u8; 4]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
-            let channel = |c: usize| -> [u8; 16] { std::array::from_fn(|i| block[i][c]) };
+            let block: [[u8; 4]; 16] = core::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
+            let channel = |c: usize| -> [u8; 16] { core::array::from_fn(|i| block[i][c]) };
             match format {
                 BlockFormat::Bc1 => out.extend_from_slice(&bc1_block(&block)),
                 BlockFormat::Bc2 => {
@@ -460,13 +461,13 @@ pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) 
                         let bits = (0..4).fold(0u16, |acc, x| acc | nibble(x) << (4 * x));
                         out.extend_from_slice(&bits.to_le_bytes());
                     }
-                    out.extend_from_slice(&bc1_block(&std::array::from_fn(|i| {
+                    out.extend_from_slice(&bc1_block(&core::array::from_fn(|i| {
                         [block[i][0], block[i][1], block[i][2], 255]
                     })));
                 }
                 BlockFormat::Bc3 => {
                     out.extend_from_slice(&bc4_block(&channel(3)));
-                    out.extend_from_slice(&bc1_block(&std::array::from_fn(|i| {
+                    out.extend_from_slice(&bc1_block(&core::array::from_fn(|i| {
                         [block[i][0], block[i][1], block[i][2], 255]
                     })));
                 }
@@ -505,7 +506,7 @@ pub(crate) fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, sign
     let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
         let mut row = Vec::with_capacity(bw * 16);
         for bx in 0..bw {
-            let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
+            let block: [[f32; 3]; 16] = core::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
             row.extend_from_slice(&super::bcn_enc_bc6h::block(&block, signed));
         }
         row

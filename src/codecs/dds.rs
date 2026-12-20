@@ -6,7 +6,7 @@ use super::{
     DecodeOptions,
     bcn::{bc1_block, bc4_block, bc4_block_signed},
 };
-use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "dds";
 const HEADER: usize = 128;
@@ -332,7 +332,7 @@ fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOpt
             let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
             let blocks = data.get(..bw * bh * block_size).ok_or_else(truncated)?;
             let mut rgba = vec![[0u8; 4]; w * h];
-            let punch = std::sync::atomic::AtomicBool::new(false);
+            let punch = core::sync::atomic::AtomicBool::new(false);
             let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 4 {
                 options.threads
             } else {
@@ -345,7 +345,7 @@ fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOpt
                         Kind::Bc1 => {
                             let (px, p) = bc1_block(block, false);
                             if p {
-                                punch.store(true, std::sync::atomic::Ordering::Relaxed);
+                                punch.store(true, core::sync::atomic::Ordering::Relaxed);
                             }
                             px
                         }
@@ -372,7 +372,7 @@ fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOpt
                         _ => {
                             let signed = matches!(kind, Kind::Bc5 { signed: true });
                             let (r, g) = (bc4(signed, block), bc4(signed, &block[8..]));
-                            std::array::from_fn(|i| [r[i], g[i], 0, 255])
+                            core::array::from_fn(|i| [r[i], g[i], 0, 255])
                         }
                     };
                     for (i, p) in px.iter().enumerate() {
@@ -383,7 +383,7 @@ fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOpt
                     }
                 }
             });
-            let punch = punch.load(std::sync::atomic::Ordering::Relaxed);
+            let punch = punch.load(core::sync::atomic::Ordering::Relaxed);
             match kind {
                 Kind::Bc4 { .. } => Image::from_u8(w32, h32, ColorType::Gray, rgba.iter().map(|p| p[0]).collect()),
                 Kind::Bc5 { .. } => Image::from_u8(

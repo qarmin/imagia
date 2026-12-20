@@ -4,7 +4,7 @@ use super::{
     compose::{RotateGeometry, expanded_size, rotate_samples},
     filter::gaussian_planes,
 };
-use crate::{Error, FloatImage, Result};
+use crate::{Error, FloatImage, Result, prelude::*};
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())

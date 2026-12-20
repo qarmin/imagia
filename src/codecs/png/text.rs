@@ -2,7 +2,7 @@
 //! `Thumb::MTime` of a freedesktop thumbnail.
 
 use super::{SIGNATURE, be32, corrupt, write_chunk};
-use crate::{Error, ErrorKind, Result};
+use crate::{Error, ErrorKind, Result, prelude::*};
 
 /// Largest inflated value of a compressed chunk.
 const MAX_TEXT: usize = 1 << 24;

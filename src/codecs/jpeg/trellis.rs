@@ -1,6 +1,7 @@
 //! Rate distortion optimised quantisation of the AC coefficients of one block (the idea of mozjpeg's trellis).
-
 use super::enc::nbits;
+#[cfg(not(feature = "std"))]
+use crate::fmath::FloatMath;
 
 /// Price of one bit in units of the squared quantiser step of the coefficient.
 const LAMBDA: f64 = 0.12;

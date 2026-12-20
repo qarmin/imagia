@@ -1,6 +1,6 @@
 //! Huffman table generation shared by the lossy and lossless JPEG encoders.
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 /// `jchuff.c` `jpeg_gen_optimal_table`: code lengths (`bits`, counts per length 1..=16) and the symbols in code order for
 /// the given symbol counts; the reserved pseudo-symbol `counts.len()` keeps the all-ones code unused.

@@ -1,6 +1,6 @@
 //! A CSS 2.1 subset parser and selector matcher, derived from simplecss 0.2.2 (Apache-2.0 OR MIT, the `SimpleCSS` Authors), extended with the `^=`, `$=` and `*=` attribute operators, `:last-child`, `:only-child`, `:nth-child`, `:nth-last-child`, the `-of-type` forms, `:empty`, `:root`, `:not`, `:is` and `:where`, and the `~` combinator.
 
-use std::fmt;
+use core::fmt;
 
 mod selector;
 mod stream;

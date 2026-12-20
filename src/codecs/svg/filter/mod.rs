@@ -30,7 +30,7 @@ pub(super) fn urls(text: &str) -> Vec<&str> {
         .collect()
 }
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     raster::BlendMode,
@@ -210,7 +210,7 @@ impl Area {
     }
 
     /// The byte range of row `y` inside this area for a plane `width` pixels wide.
-    pub(super) fn row(&self, y: usize, width: usize) -> std::ops::Range<usize> {
+    pub(super) fn row(&self, y: usize, width: usize) -> core::ops::Range<usize> {
         (y * width + self.x0) * 4..(y * width + self.x1) * 4
     }
 }

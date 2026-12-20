@@ -1,5 +1,7 @@
 //! Bit costs of coefficient tokens for the token probabilities in use, and the choice of levels of a block priced with them.
 
+use crate::prelude::*;
+
 use super::super::common::*;
 use super::super::arithmetic_encoder::tree_decisions;
 

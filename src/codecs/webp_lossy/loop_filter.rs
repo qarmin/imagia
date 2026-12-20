@@ -1,5 +1,7 @@
 //! Does loop filtering on webp lossy images
 
+use crate::prelude::*;
+
 #[inline]
 fn c(val: i32) -> i32 {
     val.clamp(-128, 127)
@@ -119,7 +121,7 @@ fn to_unsigned(v: i16) -> i16 {
 fn macroblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_limit: u8, v: &mut Lanes<N>) {
     let (hev_t, interior, edge) = (i16::from(hev_threshold), i16::from(interior_limit), i16::from(edge_limit));
     for i in 0..N {
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = std::array::from_fn(|k| v[k][i]);
+        let [p3, p2, p1, p0, q0, q1, q2, q3] = core::array::from_fn(|k| v[k][i]);
         let ok = (p0 - q0).abs() * 2 + (p1 - q1).abs() / 2 <= edge
             && (p3 - p2).abs() <= interior
             && (p2 - p1).abs() <= interior
@@ -150,7 +152,7 @@ fn macroblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_
 fn subblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_limit: u8, v: &mut Lanes<N>) {
     let (hev_t, interior, edge) = (i16::from(hev_threshold), i16::from(interior_limit), i16::from(edge_limit));
     for i in 0..N {
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = std::array::from_fn(|k| v[k][i]);
+        let [p3, p2, p1, p0, q0, q1, q2, q3] = core::array::from_fn(|k| v[k][i]);
         let ok = (p0 - q0).abs() * 2 + (p1 - q1).abs() / 2 <= edge
             && (p3 - p2).abs() <= interior
             && (p2 - p1).abs() <= interior

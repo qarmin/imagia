@@ -1,7 +1,7 @@
 //! NAL units (H.265 §7.3.1): splitting an Annex B stream, removing emulation prevention
 //! bytes, and parsing the 2-byte NAL unit header.
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
 
 use crate::codecs::heif::hevc::Error;
 
@@ -141,7 +141,7 @@ pub fn split_annex_b(stream: &[u8]) -> impl Iterator<Item = &[u8]> {
         .iter()
         .skip(1)
         .map(|&s| s - 3)
-        .chain(std::iter::once(stream.len()))
+        .chain(core::iter::once(stream.len()))
         .collect();
     starts.into_iter().zip(ends).map(move |(s, e)| {
         // Trailing zero bytes belong to the next 4-byte start code (or are padding).

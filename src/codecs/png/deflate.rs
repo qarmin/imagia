@@ -7,7 +7,7 @@ use miniz_oxide::deflate::core::{
     CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
 };
 
-use crate::threading;
+use crate::{prelude::*, threading};
 
 const BLOCK: usize = 512 * 1024;
 const WINDOW: usize = 32 * 1024;
@@ -86,7 +86,7 @@ fn fast_is_enough(data: &[u8]) -> bool {
         return false;
     }
     let sample = &data[data.len() / 2 - SAMPLE / 2..][..SAMPLE];
-    let fast = fdeflate::compress_to_vec(sample).len();
+    let fast = crate::fdeflate::compress_to_vec(sample).len();
     let level1 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 1).len();
     let level4 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 4).len();
     fast * 100 <= level1 * 105 && fast * 100 <= level4 * 110
@@ -94,10 +94,10 @@ fn fast_is_enough(data: &[u8]) -> bool {
 
 pub(super) fn compress_with(data: &[u8], how: Deflate, threads: usize) -> Vec<u8> {
     match how {
-        Deflate::Level(1) => fdeflate::compress_to_vec(data),
+        Deflate::Level(1) => crate::fdeflate::compress_to_vec(data),
         Deflate::Level(level) => compress_zlib(data, level, threads),
         Deflate::Optimal => compress_optimal(data, threads),
-        Deflate::Auto if fast_is_enough(data) => fdeflate::compress_to_vec(data),
+        Deflate::Auto if fast_is_enough(data) => crate::fdeflate::compress_to_vec(data),
         Deflate::Auto => compress_zlib(data, 4, threads),
     }
 }

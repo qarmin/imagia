@@ -3,7 +3,7 @@
 
 use super::raster::PathBuilder;
 
-const ARC_QUADRANT: f64 = std::f64::consts::FRAC_PI_2;
+const ARC_QUADRANT: f64 = core::f64::consts::FRAC_PI_2;
 
 struct Reader<'a> {
     text: &'a [u8],
@@ -57,7 +57,7 @@ impl Reader<'_> {
             }
         }
         self.at = i;
-        let value: f64 = std::str::from_utf8(&t[start..i]).ok()?.parse().ok()?;
+        let value: f64 = core::str::from_utf8(&t[start..i]).ok()?.parse().ok()?;
         value.is_finite().then_some(value)
     }
 
@@ -146,9 +146,9 @@ impl<F: FnMut(usize) -> bool> Pen<'_, F> {
         let theta = angle(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
         let mut delta = angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
         if !sweep && delta > 0.0 {
-            delta -= std::f64::consts::TAU;
+            delta -= core::f64::consts::TAU;
         } else if sweep && delta < 0.0 {
-            delta += std::f64::consts::TAU;
+            delta += core::f64::consts::TAU;
         }
         let steps = ((delta.abs() / ARC_QUADRANT).ceil() as usize).clamp(1, 4);
         let step = delta / steps as f64;

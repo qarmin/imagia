@@ -1,7 +1,7 @@
 //! `marker-start`, `marker-mid` and `marker-end`: the marker content is instantiated at the vertices of a shape,
 //! like usvg does (one group per vertex with the clip of the marker viewport).
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -205,7 +205,7 @@ impl<'a> Builder<'a> {
             let mut group = Group::new(ts);
             group.clip = clip.clone().map(|c: Arc<ClipPath>| c);
             group.context = Some(tree::ContextFrame::Parent(bbox));
-            let saved = std::mem::replace(&mut self.in_clip, false);
+            let saved = core::mem::replace(&mut self.in_clip, false);
             let built = self.children(marker, &inner, &mut group.children);
             self.in_clip = saved;
             built?;

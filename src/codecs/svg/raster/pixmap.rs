@@ -1,6 +1,6 @@
 //! Premultiplied RGBA8 pictures and 8-bit masks.
 
-use std::cell::RefCell;
+use core::cell::RefCell;
 
 use super::{blend::BlendMode, geom::IRect};
 
@@ -50,13 +50,13 @@ fn keep_buffer(buffer: Vec<u8>) {
 
 impl Drop for Pixmap {
     fn drop(&mut self) {
-        keep_buffer(std::mem::take(&mut self.data));
+        keep_buffer(core::mem::take(&mut self.data));
     }
 }
 
 impl Drop for Mask {
     fn drop(&mut self) {
-        keep_buffer(std::mem::take(&mut self.data));
+        keep_buffer(core::mem::take(&mut self.data));
     }
 }
 
@@ -155,7 +155,7 @@ impl Pixmap {
                 }
             }
         }
-        std::mem::take(&mut self.data)
+        core::mem::take(&mut self.data)
     }
 
     /// `src` placed at (`x`, `y`) and blended, scaled by `opacity` and by the mask (same size as `src`).
@@ -211,7 +211,7 @@ impl Pixmap {
                     }
                     let inverse = 1.0 - sa;
                     let mixed: [f32; BYTES_PER_PIXEL] =
-                        std::array::from_fn(|c| f32::from(s[c]) * k + f32::from(d[c]) * inverse + 0.5);
+                        core::array::from_fn(|c| f32::from(s[c]) * k + f32::from(d[c]) * inverse + 0.5);
                     *d = mixed.map(|v| v.min(255.0) as u8);
                     continue;
                 }
@@ -285,7 +285,7 @@ impl Mask {
         let data = match kind {
             MaskType::Alpha => p.data.as_chunks::<4>().0.iter().map(|px| px[3]).collect(),
             MaskType::Luminance => {
-                let unit: [f32; 256] = std::array::from_fn(|c| c as f32 / 255.0);
+                let unit: [f32; 256] = core::array::from_fn(|c| c as f32 / 255.0);
                 let mut previous = ([0u8; 4], 0u8);
                 p.data
                     .as_chunks::<4>()

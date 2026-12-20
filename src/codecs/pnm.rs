@@ -3,7 +3,7 @@
 //! clamped to 0..1 and scaled, as stored (no gamma), NaN becomes 0.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "pnm";
 
@@ -40,7 +40,7 @@ impl<'a> Tokens<'a> {
         let token = self
             .token()
             .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))?;
-        std::str::from_utf8(token)
+        core::str::from_utf8(token)
             .ok()
             .and_then(|t| t.parse().ok())
             .ok_or_else(|| Error::corrupt(CODEC, "bad number in header").with_kind(crate::ErrorKind::BadHeader))
@@ -184,7 +184,7 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     let (w, h) = (t.number()?, t.number()?);
     let scale: f32 = t
         .token()
-        .and_then(|s| std::str::from_utf8(s).ok())
+        .and_then(|s| core::str::from_utf8(s).ok())
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| Error::corrupt(CODEC, "bad PFM scale"))?;
     if w == 0 || h == 0 || scale == 0.0 || !scale.is_finite() {

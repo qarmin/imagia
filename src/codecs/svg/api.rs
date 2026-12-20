@@ -80,8 +80,8 @@ pub struct SvgTree {
     animation_end: Option<f64>,
 }
 
-impl std::fmt::Debug for SvgTree {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SvgTree {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SvgTree").field("size", &self.size()).finish()
     }
 }
@@ -190,7 +190,7 @@ impl SvgTree {
         transform: [f32; 6],
         map: impl Fn([u8; 4]) -> [u8; 4] + 'static,
     ) -> Result<Image> {
-        let recolor: render::Recolor = std::sync::Arc::new(move |c| recolor::from_rgba8(map(recolor::to_rgba8(c))));
+        let recolor: render::Recolor = alloc::sync::Arc::new(move |c| recolor::from_rgba8(map(recolor::to_rgba8(c))));
         self.draw(width, height, transform, self.tree.root.blend, |ts, budget| {
             render::render_group_recoloured(&self.tree.root, width, height, ts, budget, Some(recolor))
         })
@@ -312,7 +312,7 @@ impl SvgTree {
     }
 
     /// The cells of the characters with an index in `range`, for drawing a selection.
-    pub fn text_range(&self, id: &str, range: std::ops::Range<usize>) -> Option<Vec<SvgGlyphBox>> {
+    pub fn text_range(&self, id: &str, range: core::ops::Range<usize>) -> Option<Vec<SvgGlyphBox>> {
         Some(
             self.text_layout(id)?
                 .into_iter()
@@ -458,7 +458,7 @@ fn collect_text(group: &tree::Group, parent: Transform, out: &mut Vec<SvgGlyphBo
 
 fn find_chain(group: &tree::Group, id: &str, chain: &mut Vec<*const tree::Group>) -> bool {
     for child in child_groups(group) {
-        chain.push(std::ptr::from_ref(child));
+        chain.push(core::ptr::from_ref(child));
         if child.id.as_deref() == Some(id) || find_chain(child, id, chain) {
             return true;
         }

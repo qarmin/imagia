@@ -1,9 +1,8 @@
 //! Colour reduction shared by the palette encoders: median cut and nearest-colour search.
 
-use std::collections::HashMap;
-
 #[cfg(feature = "png")]
 use crate::{ColorType, Error, Image, Quantizer, Result};
+use crate::{collections::HashMap, prelude::*};
 
 /// Median cut over the distinct colours, weighted by pixel count.
 pub(super) fn median_cut(colors: &HashMap<[u8; 3], u32>, max: usize) -> Vec<[u8; 3]> {
@@ -63,7 +62,7 @@ pub(super) struct NearestSearch {
 impl NearestSearch {
     pub(super) fn new(palette: &[[u8; 3]]) -> Self {
         Self {
-            channels: std::array::from_fn(|ch| palette.iter().map(|p| i32::from(p[ch])).collect()),
+            channels: core::array::from_fn(|ch| palette.iter().map(|p| i32::from(p[ch])).collect()),
         }
     }
 
@@ -165,9 +164,9 @@ fn reduce(image: &Image, colors: u16, max_error: Option<u8>, dither: bool, quant
         for x in 0..w {
             let at = (y * w + x) * channels;
             let k = x + 1;
-            let src: [u8; 3] = std::array::from_fn(|c| samples[at + c]);
+            let src: [u8; 3] = core::array::from_fn(|c| samples[at + c]);
             let got = if dither {
-                let want: [u8; 3] = std::array::from_fn(|c| (i32::from(src[c]) + row[k][c] / 16).clamp(0, 255) as u8);
+                let want: [u8; 3] = core::array::from_fn(|c| (i32::from(src[c]) + row[k][c] / 16).clamp(0, 255) as u8);
                 let got = palette[usize::from(search.find(want))];
                 for c in 0..3 {
                     let diff = i32::from(want[c]) - i32::from(got[c]);
@@ -184,7 +183,7 @@ fn reduce(image: &Image, colors: u16, max_error: Option<u8>, dither: bool, quant
             };
             out[at..at + 3].copy_from_slice(&got);
         }
-        std::mem::swap(&mut row, &mut next);
+        core::mem::swap(&mut row, &mut next);
         next.fill([0; 3]);
     }
     Image::from_u8(image.width(), image.height(), color, out)

@@ -3,6 +3,7 @@
 //! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix, `idct4x4` fills a block with only a DC coefficient directly, the fancy upsampling of a row computes its chroma before converting, and `decode_frame_with` can skip the loop filter, and the tokens of a block are read in one loop on one copy of the bit reader state like libwebp's `GetCoeffs`, and the normal loop filter and the inverse DCT have SSE2 versions (`loop_filter_sse2.rs`, `transform_sse2.rs`), the inverse DCT added straight to the prediction like libwebp's `TransformAdd`. See LICENSE_THIRD_PARTY.
 #![allow(
     dead_code,
+
     unused,
     missing_docs,
     clippy::all,
@@ -10,9 +11,10 @@
     clippy::nursery,
     clippy::restriction
 )]
+use crate::prelude::*;
 
-use std::default::Default;
-use std::io::Read;
+use core::default::Default;
+use support::Read;
 
 use arithmetic_decoder::ArithmeticDecoder;
 use common::*;

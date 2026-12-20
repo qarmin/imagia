@@ -5,7 +5,7 @@ use super::{
     jp2,
     tile::{self, Planes},
 };
-use crate::{ColorType, Image, Result, codecs::DecodeOptions};
+use crate::{ColorType, Image, Result, codecs::DecodeOptions, prelude::*};
 
 /// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
 fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {

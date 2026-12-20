@@ -2,7 +2,7 @@
 //! picture (Ultra HDR JPEG, Adobe gain map XMP `hdrgm:*`, ISO 21496-1 metadata). `GainMapImage::to_hdr` applies the map;
 //! `decode_gain_map_jpeg` reads an Ultra HDR JPEG (base image, MPF-linked gain map image, `hdrgm` XMP of the latter).
 
-use crate::{ColorType, Error, FloatImage, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Result, prelude::*};
 
 const CODEC: &str = "gain map";
 
@@ -373,7 +373,7 @@ mod ultra_hdr {
 #[cfg(feature = "jpeg")]
 mod ultra_hdr_encode {
     use super::{ColorType, Error, FloatImage, Image, Result};
-    use crate::{Encode, Metadata, Subsampling};
+    use crate::{Encode, Metadata, Subsampling, prelude::*};
 
     const OFFSET: f32 = 1.0 / 64.0;
     /// MPF APP2 segment with two images: marker, length, `MPF\0`, TIFF header, IFD of three entries, two `MPEntry` records.

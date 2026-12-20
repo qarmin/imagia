@@ -144,7 +144,7 @@ fn for_each_edge_band<const VERTICAL: bool>(
     (cols, rows): (u32, u32),
     row_group: usize,
     threads: usize,
-    edges: impl Fn(&mut [u16], usize, std::ops::Range<u32>, std::ops::Range<u32>) + Sync,
+    edges: impl Fn(&mut [u16], usize, core::ops::Range<u32>, core::ops::Range<u32>) + Sync,
 ) {
     if VERTICAL {
         let band = crate::threading::rows_per_band((rows as usize).div_ceil(row_group), threads) * row_group;
@@ -231,7 +231,7 @@ fn luma_edges<const VERTICAL: bool>(
     plane: &mut [u16],
     origin: usize,
     stride: usize,
-    (outer, inner): (std::ops::Range<u32>, std::ops::Range<u32>),
+    (outer, inner): (core::ops::Range<u32>, core::ops::Range<u32>),
 ) {
     let Params { info, sps, pps, layout } = *params;
     let bit_depth = i32::from(sps.bit_depth_luma);
@@ -352,7 +352,7 @@ fn chroma_edges<const VERTICAL: bool>(
     plane: &mut [u16],
     origin: usize,
     stride: usize,
-    (outer, inner): (std::ops::Range<u32>, std::ops::Range<u32>),
+    (outer, inner): (core::ops::Range<u32>, core::ops::Range<u32>),
 ) {
     let Params { info, sps, pps, layout } = *params;
     let (sw, sh) = sps.chroma_subsampling();
@@ -448,7 +448,7 @@ fn sao_plane(
     src: Option<&[u16]>,
     dst: &mut [u16],
     origin: usize,
-    ctb_rows: std::ops::Range<u32>,
+    ctb_rows: core::ops::Range<u32>,
     c: usize,
     info: &FilterInfo,
     (sps, pps, layout): (&Sps, &Pps, &CtbLayout),

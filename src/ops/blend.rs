@@ -1,8 +1,8 @@
 //! Alpha "over" compositing, in place, with an integer path for 8-bit images.
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
 
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 impl Image {
     /// Alpha "over" compositing of `overlay` with its top left corner at (`x`, `y`) (may be partly or fully outside);

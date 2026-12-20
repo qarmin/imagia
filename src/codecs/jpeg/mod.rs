@@ -2,6 +2,8 @@
 //! streams, `wide` (clear, slow, any sampling, arithmetic, 12-bit, CMYK and YCCK converted to RGB) for the rest, with
 //! scaled output by a reduced IDCT. Encoding is `jpeg_enc`.
 
+use crate::prelude::*;
+
 mod arith;
 mod arith_enc;
 pub(crate) mod components;
@@ -105,7 +107,7 @@ fn decode_target_into(
         options.threads,
         None,
         target,
-        std::mem::take(buffer),
+        core::mem::take(buffer),
     );
     match decoded {
         Ok(decoded) => {
@@ -140,7 +142,7 @@ pub(crate) fn decode_yuv(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec
         options.threads,
         None,
         dec::Target::Planes,
-        std::mem::take(buffer),
+        core::mem::take(buffer),
     ) {
         Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => arithmetic(bytes, options, dec::Target::Planes),
         other => other,

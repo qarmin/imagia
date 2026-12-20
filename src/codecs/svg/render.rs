@@ -1,6 +1,7 @@
 //! Drawing the render tree. Groups with opacity, clip or mask are drawn on a layer cropped to their bounds.
 
-use std::{collections::HashMap, sync::Arc};
+use alloc::sync::Arc;
+use std::collections::HashMap;
 
 use super::{
     linear_rgb,
@@ -277,7 +278,7 @@ impl Renderer {
                 let Some(focus) = &mut self.focus else {
                     return self.group(g, ts, target);
                 };
-                let this = std::ptr::from_ref(g);
+                let this = core::ptr::from_ref(g);
                 if !focus.inside && !focus.chain.contains(&this) {
                     return Ok(());
                 }
@@ -408,7 +409,7 @@ impl Renderer {
             clip_ts = clip_ts.pre_concat(bbox_transform(b));
         }
         let mut layer = self.layer(w, h)?;
-        let outer = std::mem::take(&mut self.frames);
+        let outer = core::mem::take(&mut self.frames);
         let drawn = self.group(&clip.children, clip_ts, &mut layer);
         self.frames = outer;
         drawn?;
@@ -443,7 +444,7 @@ impl Renderer {
             content_ts = content_ts.pre_concat(bbox_transform(b));
         }
         let mut layer = self.layer(w, h)?;
-        let outer = std::mem::take(&mut self.frames);
+        let outer = core::mem::take(&mut self.frames);
         let drawn = self.group(&mask.children, content_ts, &mut layer);
         self.frames = outer;
         drawn?;
@@ -582,7 +583,7 @@ impl Renderer {
             None
         };
         let key: TileKey = (
-            std::ptr::from_ref(pattern),
+            core::ptr::from_ref(pattern),
             width as u32,
             height as u32,
             rect.width().to_bits(),
@@ -606,7 +607,7 @@ impl Renderer {
             } else if let Some((w, h)) = object {
                 content = content.pre_concat(Transform::from_scale(w, h));
             }
-            let outer = std::mem::take(&mut self.frames);
+            let outer = core::mem::take(&mut self.frames);
             let drawn = self.group(&pattern.children, content, &mut tile);
             self.frames = outer;
             if let Err(e) = drawn {

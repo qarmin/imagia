@@ -2,7 +2,7 @@
 //! `mAB ` (lutAtoB), evaluated with multilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
 
 use super::{CODEC, Curve, be32, curve, fixed};
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 #[derive(Clone, Copy)]
 pub(super) enum Pcs {

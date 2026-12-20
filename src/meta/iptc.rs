@@ -2,7 +2,7 @@
 //! with the `metadata` feature.
 #![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "iptc";
 pub(super) const MARKER: u8 = 0x1C;
@@ -88,6 +88,7 @@ impl Iptc {
 #[cfg(feature = "metadata")]
 mod edit {
     use super::{Dataset, Error, Iptc, Result, UTF8_ESCAPE};
+    use crate::prelude::*;
 
     /// (record 2 dataset number, name, repeatable), after the IPTC-NAA Information Interchange Model 4.2.
     const NAMES: &[(u8, &str, bool)] = &[

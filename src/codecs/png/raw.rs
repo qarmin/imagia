@@ -3,7 +3,7 @@
 //! Decoding stops at the first damaged row and keeps what came before; encoding writes the rows back with the same chunks.
 
 use super::{CODEC, SIGNATURE, compress_rows, corrupt, crc32, filter, parse_header, passes, write_chunk};
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const IEND: [u8; 4] = *b"IEND";
 const IDAT: [u8; 4] = *b"IDAT";
@@ -243,7 +243,7 @@ fn inflate_prefix(zdata: &[u8], expected: usize, ignore_checksums: bool) -> (Vec
     // An error discards what the failing call wrote, so a small window keeps the loss below one row of a typical image.
     const WINDOW: usize = 2048;
     let mut out = vec![0u8; expected + SLACK];
-    let mut decoder = fdeflate::Decompressor::new();
+    let mut decoder = crate::fdeflate::Decompressor::new();
     let (mut consumed, mut produced) = (0, 0);
     let mut problem = None;
     while !decoder.is_done() {

@@ -9,7 +9,7 @@ unsafe fn run_avx2<R>(f: impl FnOnce() -> R) -> R {
 #[inline]
 pub(crate) fn with_avx2<R>(f: impl FnOnce() -> R) -> R {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+    if crate::cpu::cpu_has!("avx2") && crate::cpu::cpu_has!("fma") {
         // SAFETY: AVX2 and FMA were detected on this CPU.
         return unsafe { run_avx2(f) };
     }

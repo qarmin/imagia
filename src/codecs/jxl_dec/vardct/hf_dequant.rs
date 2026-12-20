@@ -98,7 +98,7 @@ pub(crate) fn dequant_hf(
         0.8f32.powi(p.b_qm_scale as i32 - 2),
     ];
     let numerator = p.quant_biases[3];
-    let mut out: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane {
+    let mut out: [SamplePlane; 3] = core::array::from_fn(|c| SamplePlane {
         width: coeffs[c].width,
         height: coeffs[c].height,
         data: vec![0.0; coeffs[c].data.len()],
@@ -222,7 +222,7 @@ mod tests {
     fn dequant_of_zero_coefficients_stays_zero() {
         let info = single_block_info(TransformType::Dct8, 1);
         let view = View { data: &info, stride: 1 };
-        let coeffs = std::array::from_fn(|_| CoeffPlane::new(8, 8));
+        let coeffs = core::array::from_fn(|_| CoeffPlane::new(8, 8));
         let matrices = DequantMatrices::defaults().unwrap();
         let quantizer = Quantizer {
             global_scale: 1000,
@@ -244,7 +244,7 @@ mod tests {
     fn dequant_scales_a_large_coefficient() {
         let info = single_block_info(TransformType::Dct8, 2);
         let view = View { data: &info, stride: 1 };
-        let mut coeffs: [CoeffPlane; 3] = std::array::from_fn(|_| CoeffPlane::new(8, 8));
+        let mut coeffs: [CoeffPlane; 3] = core::array::from_fn(|_| CoeffPlane::new(8, 8));
         coeffs[1].data[9] = 4;
         let matrices = DequantMatrices::defaults().unwrap();
         let quantizer = Quantizer {
@@ -297,7 +297,7 @@ mod tests {
     fn dc_only_dct8_block_becomes_flat() {
         let info = single_block_info(TransformType::Dct8, 1);
         let view = View { data: &info, stride: 1 };
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| SamplePlane {
+        let mut planes: [SamplePlane; 3] = core::array::from_fn(|_| SamplePlane {
             width: 8,
             height: 8,
             data: vec![0.0; 64],

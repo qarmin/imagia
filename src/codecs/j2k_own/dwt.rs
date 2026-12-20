@@ -2,6 +2,8 @@
 //! irreversible 9/7 on floats, in place on an interleaved signal (low-pass at even absolute positions).
 //! `parity` is the absolute position of the first sample modulo two (the tile-component origin `u0 & 1`).
 
+use crate::prelude::*;
+
 /// Whole-sample symmetric extension: index of the sample that stands for position `i` (may lie outside `0..n`).
 fn mirror(i: isize, n: usize) -> usize {
     let n = n as isize;

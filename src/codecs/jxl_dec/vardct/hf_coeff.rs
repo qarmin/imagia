@@ -111,7 +111,7 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
         .to_vec();
     dist.begin(r)?;
 
-    let mut non_zeros_row: [Vec<u32>; 3] = std::array::from_fn(|c| vec![0u32; (p.width >> hshifts[c]) + 33]);
+    let mut non_zeros_row: [Vec<u32>; 3] = core::array::from_fn(|c| vec![0u32; (p.width >> hshifts[c]) + 33]);
 
     for y in 0..p.height {
         for x in 0..p.width {
@@ -209,7 +209,7 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
                     let coeff = unpack_signed(ucoeff).wrapping_shl(p.coeff_shift);
                     let (mut dx, mut dy) = (cx as usize, cy as usize);
                     if dct_select.need_transpose() {
-                        std::mem::swap(&mut dx, &mut dy);
+                        core::mem::swap(&mut dx, &mut dy);
                     }
                     let px = sx * 8 + dx;
                     let py = sy * 8 + dy;

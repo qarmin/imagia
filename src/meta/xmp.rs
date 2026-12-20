@@ -6,10 +6,9 @@
     reason = "every index sits at an ASCII delimiter or at the end of the text"
 )]
 #![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
+use core::ops::Range;
 
-use std::ops::Range;
-
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "xmp";
 
@@ -285,7 +284,7 @@ impl Xmp {
 
     /// Reads a packet (UTF-8, with or without the `xpacket` wrapper and byte order mark).
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let text = std::str::from_utf8(bytes)
+        let text = core::str::from_utf8(bytes)
             .map_err(|_| Error::corrupt(CODEC, "the packet is not UTF-8"))?
             .trim_start_matches('\u{feff}');
         if !text.contains("<rdf:RDF") && !text.contains("xmpmeta") {
@@ -366,9 +365,10 @@ impl Xmp {
 
 #[cfg(feature = "metadata")]
 mod edit {
-    use std::ops::Range;
+    use core::ops::Range;
 
     use super::{Attr, CODEC, Element, Error, Place, Result, Xmp, XmpValue, escape, parse};
+    use crate::prelude::*;
 
     const NAMESPACES: &[(&str, &str)] = &[
         ("dc", "http://purl.org/dc/elements/1.1/"),

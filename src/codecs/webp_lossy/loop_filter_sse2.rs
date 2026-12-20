@@ -2,7 +2,7 @@
 //! U next to 8 of V) as bytes of one register, sign-flipped so saturating byte arithmetic does the clamping of the
 //! specification. SSE2 is part of the `x86_64` baseline, so no detection.
 
-use std::arch::x86_64::{
+use core::arch::x86_64::{
     __m128i, _mm_add_epi8, _mm_add_epi16, _mm_adds_epi8, _mm_adds_epu8, _mm_and_si128, _mm_andnot_si128, _mm_avg_epu8, _mm_cmpeq_epi8,
     _mm_loadl_epi64, _mm_loadu_si128, _mm_max_epu8, _mm_mulhi_epi16, _mm_or_si128, _mm_packs_epi16, _mm_set1_epi8,
     _mm_set1_epi16, _mm_setzero_si128, _mm_srai_epi16, _mm_srli_epi16, _mm_storel_epi64, _mm_storeu_si128,
@@ -179,13 +179,13 @@ fn filter(t: &mut Taps, limits: Limits) {
 #[inline]
 #[target_feature(enable = "sse2")]
 fn rows_to_taps(r: &[__m128i; 16]) -> Taps {
-    let a: [__m128i; 8] = std::array::from_fn(|i| _mm_unpacklo_epi8(r[2 * i], r[2 * i + 1]));
-    let lo: [__m128i; 4] = std::array::from_fn(|j| _mm_unpacklo_epi16(a[2 * j], a[2 * j + 1]));
-    let hi: [__m128i; 4] = std::array::from_fn(|j| _mm_unpackhi_epi16(a[2 * j], a[2 * j + 1]));
-    let c01: [__m128i; 2] = std::array::from_fn(|j| _mm_unpacklo_epi32(lo[2 * j], lo[2 * j + 1]));
-    let c23: [__m128i; 2] = std::array::from_fn(|j| _mm_unpackhi_epi32(lo[2 * j], lo[2 * j + 1]));
-    let c45: [__m128i; 2] = std::array::from_fn(|j| _mm_unpacklo_epi32(hi[2 * j], hi[2 * j + 1]));
-    let c67: [__m128i; 2] = std::array::from_fn(|j| _mm_unpackhi_epi32(hi[2 * j], hi[2 * j + 1]));
+    let a: [__m128i; 8] = core::array::from_fn(|i| _mm_unpacklo_epi8(r[2 * i], r[2 * i + 1]));
+    let lo: [__m128i; 4] = core::array::from_fn(|j| _mm_unpacklo_epi16(a[2 * j], a[2 * j + 1]));
+    let hi: [__m128i; 4] = core::array::from_fn(|j| _mm_unpackhi_epi16(a[2 * j], a[2 * j + 1]));
+    let c01: [__m128i; 2] = core::array::from_fn(|j| _mm_unpacklo_epi32(lo[2 * j], lo[2 * j + 1]));
+    let c23: [__m128i; 2] = core::array::from_fn(|j| _mm_unpackhi_epi32(lo[2 * j], lo[2 * j + 1]));
+    let c45: [__m128i; 2] = core::array::from_fn(|j| _mm_unpacklo_epi32(hi[2 * j], hi[2 * j + 1]));
+    let c67: [__m128i; 2] = core::array::from_fn(|j| _mm_unpackhi_epi32(hi[2 * j], hi[2 * j + 1]));
     [
         _mm_unpacklo_epi64(c01[0], c01[1]),
         _mm_unpackhi_epi64(c01[0], c01[1]),
@@ -202,8 +202,8 @@ fn rows_to_taps(r: &[__m128i; 16]) -> Taps {
 #[inline]
 #[target_feature(enable = "sse2")]
 fn taps_to_rows(v: &Taps) -> [__m128i; 16] {
-    let lo: [__m128i; 4] = std::array::from_fn(|p| _mm_unpacklo_epi8(v[2 * p], v[2 * p + 1]));
-    let hi: [__m128i; 4] = std::array::from_fn(|p| _mm_unpackhi_epi8(v[2 * p], v[2 * p + 1]));
+    let lo: [__m128i; 4] = core::array::from_fn(|p| _mm_unpacklo_epi8(v[2 * p], v[2 * p + 1]));
+    let hi: [__m128i; 4] = core::array::from_fn(|p| _mm_unpackhi_epi8(v[2 * p], v[2 * p + 1]));
     let left = [
         _mm_unpacklo_epi16(lo[0], lo[1]),
         _mm_unpackhi_epi16(lo[0], lo[1]),
@@ -238,7 +238,7 @@ pub(crate) fn horizontal_edge_luma(limits: Limits, px: &mut [u8], point: usize, 
 #[target_feature(enable = "sse2")]
 fn horizontal_edge_luma_sse2(limits: Limits, px: &mut [u8], point: usize, stride: usize) {
     let top = point - 4 * stride;
-    let mut t: Taps = std::array::from_fn(|k| load16(px, top + k * stride));
+    let mut t: Taps = core::array::from_fn(|k| load16(px, top + k * stride));
     filter(&mut t, limits);
     for (k, &row) in t.iter().enumerate().take(7).skip(1) {
         store16(px, top + k * stride, row);
@@ -255,7 +255,7 @@ pub(crate) fn horizontal_edge_chroma(limits: Limits, u: &mut [u8], v: &mut [u8],
 #[target_feature(enable = "sse2")]
 fn horizontal_edge_chroma_sse2(limits: Limits, u: &mut [u8], v: &mut [u8], point: usize, stride: usize) {
     let top = point - 4 * stride;
-    let mut t: Taps = std::array::from_fn(|k| {
+    let mut t: Taps = core::array::from_fn(|k| {
         let at = top + k * stride;
         _mm_unpacklo_epi64(load8(u, at), load8(v, at))
     });
@@ -277,7 +277,7 @@ pub(crate) fn vertical_edge_luma(limits: Limits, px: &mut [u8], point: usize, st
 #[target_feature(enable = "sse2")]
 fn vertical_edge_luma_sse2(limits: Limits, px: &mut [u8], point: usize, stride: usize) {
     let left = point - 4;
-    let rows: [__m128i; 16] = std::array::from_fn(|i| load8(px, left + i * stride));
+    let rows: [__m128i; 16] = core::array::from_fn(|i| load8(px, left + i * stride));
     let mut t = rows_to_taps(&rows);
     filter(&mut t, limits);
     for (i, &row) in taps_to_rows(&t).iter().enumerate() {
@@ -295,7 +295,7 @@ pub(crate) fn vertical_edge_chroma(limits: Limits, u: &mut [u8], v: &mut [u8], p
 #[target_feature(enable = "sse2")]
 fn vertical_edge_chroma_sse2(limits: Limits, u: &mut [u8], v: &mut [u8], point: usize, stride: usize) {
     let left = point - 4;
-    let rows: [__m128i; 16] = std::array::from_fn(|i| {
+    let rows: [__m128i; 16] = core::array::from_fn(|i| {
         let at = left + (i % 8) * stride;
         if i < 8 { load8(u, at) } else { load8(v, at) }
     });

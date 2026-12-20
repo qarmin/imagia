@@ -1,8 +1,6 @@
 //! CCITT Group 3 (1D and 2D), Group 4 and the byte-aligned Modified Huffman variant, as used by TIFF.
 
-use std::{collections::HashMap, sync::OnceLock};
-
-use crate::{Error, Result};
+use crate::{Error, Result, collections::HashMap, prelude::*, sync::OnceLock};
 
 fn bad(m: &str) -> Error {
     Error::corrupt("tiff", format!("CCITT: {m}"))
@@ -382,7 +380,7 @@ fn row_2d(bits: &mut Bits, width: usize, reference: &[usize]) -> Result<Vec<usiz
 fn paint(changes: &[usize], width: usize, out: &mut [u8]) {
     let mut black = false;
     let mut x = 0;
-    for &c in changes.iter().chain(std::iter::once(&width)) {
+    for &c in changes.iter().chain(core::iter::once(&width)) {
         let c = c.min(width);
         if black {
             for p in x..c {

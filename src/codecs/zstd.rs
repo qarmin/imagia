@@ -1,6 +1,8 @@
 //! Zstandard decompression (RFC 8878): frames of raw, RLE and compressed blocks with Huffman coded literals and FSE
 //! coded sequences. Used by TIFF compression 50000. Dictionaries are refused; the content checksum is verified when present.
 
+use crate::prelude::*;
+
 const MAGIC: u32 = 0xFD2F_B528;
 const SKIPPABLE_MASK: u32 = 0xFFFF_FFF0;
 const SKIPPABLE: u32 = 0x184D_2A50;
@@ -235,7 +237,7 @@ impl Fse {
             if count == 0 {
                 loop {
                     let repeat = r.take(2)?;
-                    counts.extend(std::iter::repeat_n(0, repeat as usize));
+                    counts.extend(core::iter::repeat_n(0, repeat as usize));
                     if repeat != 3 {
                         break;
                     }

@@ -1,5 +1,7 @@
 //! Operations on decoded images, for every bit depth and colour type, and the `_rgba8` ones on borrowed 8-bit RGBA buffers.
 
+use crate::prelude::*;
+
 mod adjust;
 mod alpha;
 mod blend;
@@ -141,7 +143,7 @@ const NARROW_SUM_MAX_FACTOR: usize = 256;
 fn emit_blocks<T, A, const C: usize>(columns: &[u32], f: usize, block_rows: usize, out: &mut Vec<T>)
 where
     T: BoxSample,
-    A: Copy + Default + From<u32> + Into<u64> + std::ops::AddAssign,
+    A: Copy + Default + From<u32> + Into<u64> + core::ops::AddAssign,
 {
     for block in columns.chunks(f * C) {
         let (pixels, _) = block.as_chunks::<C>();

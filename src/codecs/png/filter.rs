@@ -166,7 +166,7 @@ fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
 #[cfg(target_arch = "x86_64")]
 #[allow(unused_unsafe)]
 mod sse2 {
-    use std::arch::x86_64::{
+    use core::arch::x86_64::{
         __m128i, _mm_add_epi8, _mm_add_epi16, _mm_and_si128, _mm_andnot_si128, _mm_cmpgt_epi16, _mm_cvtsi64_si128,
         _mm_cvtsi128_si64, _mm_loadu_si128, _mm_max_epi16, _mm_or_si128, _mm_packus_epi16, _mm_set1_epi8,
         _mm_set1_epi16, _mm_setzero_si128, _mm_slli_si128, _mm_srli_epi16, _mm_storeu_si128, _mm_sub_epi16,

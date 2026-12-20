@@ -3,7 +3,7 @@
 //! standard; slower than the row decoder, sample by sample.
 
 use super::dec::{Bits, Huffman, corrupt, unsupported};
-use crate::{Result, codecs::jpeg_arith::Engine};
+use crate::{Result, codecs::jpeg_arith::Engine, prelude::*};
 
 /// Statistics bins of one lossless conditioning table (H.1.2.3.2).
 const BINS: usize = 158;

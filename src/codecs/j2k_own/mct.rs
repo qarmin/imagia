@@ -6,7 +6,7 @@ use super::{
     codestream::{corrupt, unsupported},
     tile::Planes,
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ArrayKind {
@@ -152,7 +152,7 @@ impl Markers {
 
     /// Applies the inverse transform stages in MCO order to a decoded tile; the result is floating point.
     pub(super) fn inverse(&self, planes: &mut Planes) -> Result<()> {
-        let mut p: Vec<Vec<f32>> = match std::mem::replace(planes, Planes::Float(Vec::new())) {
+        let mut p: Vec<Vec<f32>> = match core::mem::replace(planes, Planes::Float(Vec::new())) {
             Planes::Int(p) => p
                 .into_iter()
                 .map(|c| c.into_iter().map(|v| v as f32).collect())

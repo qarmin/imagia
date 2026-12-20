@@ -1,7 +1,7 @@
 //! Animated WebP from frames the caller placed (offset, dispose and blend flags) instead of full canvas frames.
 
 use super::webp::{argb_of, push_chunk, push_lossy_frame, riff};
-use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result};
+use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result, prelude::*};
 
 const CODEC: &str = "webp";
 const MAX_SIDE: u32 = 1 << 24;

@@ -33,7 +33,11 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-default = []
+default = ["std"]
+# the standard library: files, threads, `catch-panics`, global registries, runtime CPU feature detection; without it the crate is `no_std` + `alloc` (the `alloc` feature then supplies the maths, hash maps and locks and is required)
+std = ["thiserror/std", "brotli-decompressor?/std", "simd-adler32?/std"]
+# what a build without `std` needs: `libm` for the floating point maths (sqrt, exp, sin, ...), `hashbrown` for hash maps and `spin` for locks and lazy statics; with `std` the standard library provides all of it and these crates are not used
+alloc = ["dep:libm", "dep:hashbrown", "dep:spin"]
 # tests that take minutes (large images), meant for CI: `just test-slow`
 slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
@@ -64,17 +68,17 @@ avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
 jpeg = []
-png = ["dep:miniz_oxide", "dep:fdeflate"]
+png = ["dep:miniz_oxide", "dep:simd-adler32"]
 gif = []
 webp = []
-tiff = ["dep:miniz_oxide", "dep:fdeflate"]
+tiff = ["dep:miniz_oxide", "dep:simd-adler32"]
 bmp = []
 ico = ["bmp"]
 tga = []
 qoi = []
 pnm = []
 hdr = []
-exr = ["dep:miniz_oxide", "dep:fdeflate"]
+exr = ["dep:miniz_oxide", "dep:simd-adler32"]
 dds = []
 jxl = ["dep:brotli-decompressor"]
 # professional: medical, scientific, cinema and print imaging
@@ -117,7 +121,7 @@ bitdepth_16 = []
 
 [dependencies]
 # #[derive(Error)] for `Error`
-thiserror = "2"
+thiserror = { version = "2", default-features = false }
 # feature `rayon`: parallel loops run on rayon's pool (the global one or `ThreadPool::install`) instead of threads spawned per call
 rayon = { version = "1.12", optional = true }
 # `Image::resize` (feature `resize`): SIMD resampling with Lanczos, bicubic and other filters
@@ -132,9 +136,8 @@ dicom-dictionary-std = { version = "0.10", optional = true }
 # zlib/deflate compression and decompression with size limits: PNG, TIFF, EXR, PSD, MIFF, NRRD, MAT, HEIF unci, DICOM deflated, metadata
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"], optional = true }
 # fast inflate for the PNG, TIFF and EXR decoders (miniz_oxide is the fallback and the compressor)
-fdeflate = { version = "0.3", optional = true }
 # Brotli decompression of HEIF `unci` (uncompressed) items and JPEG XL `brob` metadata boxes
-brotli-decompressor = { version = "6", default-features = false, features = ["std"], optional = true }
+brotli-decompressor = { version = "6", default-features = false, optional = true }
 # dependencies of the vendored rav1d (the AV1 decoder of feature `avif`, all pure Rust)
 # atomic types for plain enums and integers in shared decoder state (#[derive(Atom)])
 atomig = { version = "0.4.3", features = ["derive"], optional = true }
@@ -177,6 +180,11 @@ arrayvec = { version = "0.7", optional = true }
 aligned-vec = { version = "0.6", optional = true }
 # integer and cast traits of the pixel types
 num-traits = { version = "0.2", optional = true }
+libm = { version = "0.2.16", optional = true }
+hashbrown = { version = "0.16", default-features = false, features = ["default-hasher"], optional = true }
+spin = { version = "0.10", default-features = false, features = ["once", "lazy", "mutex", "spin_mutex", "rwlock"], optional = true }
+# checksum of the vendored fdeflate (runtime CPU detection with `std`)
+simd-adler32 = { version = "0.3", default-features = false, features = ["const-generics"], optional = true }
 
 [lints]
 workspace = true
