@@ -89,3 +89,15 @@ fn animate_motion_follows_a_path() {
     assert_eq!(rgba(turning, Some(1.0), 4, 19)[3], 0);
     assert_eq!(rgba(turning, Some(1.0), 8, 11)[3], 0);
 }
+
+#[test]
+fn hostile_animations_stay_bounded() {
+    let mut svg = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="4">"#);
+    for _ in 0..20_000 {
+        svg.push_str(r#"<animateTransform attributeName="transform" type="translate" from="0" to="1e308" dur="1e-9s" repeatCount="1e308" additive="sum"/>"#);
+    }
+    svg.push_str("</rect></svg>");
+    let started = std::time::Instant::now();
+    let _ = Decode::new(svg.as_bytes()).svg_time(1.0).run();
+    assert!(started.elapsed().as_secs() < 20);
+}

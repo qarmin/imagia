@@ -18,6 +18,8 @@ use super::build::{XLINK_NS, in_svg_namespace};
 const TRANSFORM: &str = "transform";
 const SEPARATOR: char = ';';
 const SYNC_ROUNDS: usize = 4;
+/// Animations beyond this many are ignored: additive ones build strings that grow with every one.
+const MAX_ANIMATIONS: usize = 1 << 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -81,6 +83,7 @@ fn collect<'a>(doc: &'a Document<'a>) -> Vec<Animation<'a>> {
                 timing: timing::parse(node),
             })
         })
+        .take(MAX_ANIMATIONS)
         .collect();
     resolve_times(&mut animations);
     animations
