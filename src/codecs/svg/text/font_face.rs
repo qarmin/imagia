@@ -4,6 +4,7 @@ use super::{fonts::SvgFonts, spec::FontStyle};
 use crate::codecs::svg::{css::StyleSheet, image::decode_data_url};
 
 const MAX_FACES: usize = 16;
+/// The font bytes of one document, all faces together.
 const MAX_FONT_BYTES: usize = 1 << 25;
 const WOFF_SIGNATURE: &[u8; 4] = b"wOFF";
 const SFNT_SIGNATURES: [&[u8; 4]; 4] = [b"\0\x01\0\0", b"OTTO", b"true", b"ttcf"];
@@ -138,20 +139,25 @@ fn font_bytes(src: &str) -> Option<Vec<u8>> {
 }
 
 pub(in crate::codecs::svg) fn from_sheet(sheet: &StyleSheet) -> Vec<FontFace> {
-    sheet
-        .font_faces
-        .iter()
-        .filter_map(|declarations| {
-            let get = |name: &str| declarations.iter().rev().find(|d| d.name == name).map(|d| d.value);
-            Some(FontFace {
-                family: family_name(get("font-family")?),
-                weight: get("font-weight").and_then(weight_of),
-                style: get("font-style").and_then(style_of),
-                data: font_bytes(get("src")?)?,
-            })
-        })
-        .take(MAX_FACES)
-        .collect()
+    let mut budget = MAX_FONT_BYTES;
+    let mut faces = Vec::new();
+    for declarations in sheet.font_faces.iter().take(MAX_FACES) {
+        let get = |name: &str| declarations.iter().rev().find(|d| d.name == name).map(|d| d.value);
+        let (Some(family), Some(src)) = (get("font-family"), get("src")) else {
+            continue;
+        };
+        let Some(data) = font_bytes(src).filter(|d| d.len() <= budget) else {
+            continue;
+        };
+        budget -= data.len();
+        faces.push(FontFace {
+            family: family_name(family),
+            weight: get("font-weight").and_then(weight_of),
+            style: get("font-style").and_then(style_of),
+            data,
+        });
+    }
+    faces
 }
 
 impl SvgFonts {
