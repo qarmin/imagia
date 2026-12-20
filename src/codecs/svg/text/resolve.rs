@@ -180,6 +180,7 @@ pub(super) fn shifts_of(walk: &Walk, index: usize) -> Vec<Shift> {
 
 pub(super) fn has_line(props: &Props, line: Line) -> bool {
     props
-        .get("text-decoration")
+        .get("text-decoration-line")
+        .or_else(|| props.get("text-decoration"))
         .is_some_and(|v| v.split(' ').any(|word| word == line.keyword()))
 }

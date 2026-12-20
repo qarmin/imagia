@@ -77,6 +77,7 @@ const PRESENTATION: &[&str] = &[
     "font-variant",
     "font-variant-caps",
     "text-transform",
+    "text-decoration-line",
     "text-decoration-style",
     "text-decoration-thickness",
     "text-underline-offset",
@@ -125,6 +126,7 @@ const CSS_ONLY: &[&str] = &[
     "font-feature-settings",
     "font-kerning",
     "mask-mode",
+    "text-decoration-line",
     "text-decoration-style",
     "text-decoration-thickness",
     "text-underline-offset",
@@ -139,6 +141,7 @@ const CSS_ONLY: &[&str] = &[
 /// The CSS shorthand that sets all marker properties; as an attribute it is ignored.
 const MARKER_SHORTHAND: &str = "marker";
 const FONT_SHORTHAND: &str = "font";
+const TEXT_DECORATION_SHORTHAND: &str = "text-decoration";
 const FONT_KERNING_AUTO: &str = "auto";
 const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
@@ -251,6 +254,10 @@ fn insert_declaration<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &
         for property in MARKER_PROPERTIES {
             insert(map, property, value);
         }
+    } else if name == TEXT_DECORATION_SHORTHAND {
+        map.remove("text-decoration-line");
+        map.remove("text-decoration-style");
+        insert(map, name, value);
     } else if name == FONT_SHORTHAND {
         if let Some(font) = font_shorthand::parse(value) {
             for (property, value) in [

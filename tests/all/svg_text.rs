@@ -213,3 +213,14 @@ fn text_lines_group_cells_by_baseline() {
     ));
     assert!(tree.text_lines("none").is_none());
 }
+
+#[test]
+fn text_decoration_line_longhand_and_shorthand_reset() {
+    let render_with = |style: &str| render(&format!(r#"style="{style}""#), "Ixo ab");
+    let underline = render_with("text-decoration: underline");
+    assert!(bytes(&underline) == bytes(&render_with("text-decoration-line: underline")));
+    assert!(bytes(&underline) != bytes(&render_with("text-decoration-line: line-through")));
+    assert!(bytes(&underline) != bytes(&render_with("text-decoration-line: underline line-through")));
+    assert!(bytes(&render_with("text-decoration-line: underline; text-decoration: none")) == bytes(&render_with("")));
+    assert!(bytes(&render_with("text-decoration: none; text-decoration-line: underline")) == bytes(&underline));
+}
