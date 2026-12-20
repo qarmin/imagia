@@ -1,6 +1,6 @@
 //! SMIL animation (`animate`, `set`, `animateTransform`) evaluated at one moment.
 //!
-//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: `keyPoints` of `animateMotion`, event and `accessKey` begins, `calcMode="paced"` (taken as linear), `accumulate`, `restart` other than `always`, CSS animations and transitions.
+//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: `keyPoints` of `animateMotion`, event and `accessKey` begins, `restart` other than `always`, CSS animations and transitions.
 
 mod motion;
 mod timing;
@@ -20,6 +20,7 @@ const SEPARATOR: char = ';';
 const SYNC_ROUNDS: usize = 4;
 /// Animations beyond this many are ignored: additive ones build strings that grow with every one.
 const MAX_ANIMATIONS: usize = 1 << 12;
+const MAX_ACCUMULATED: u32 = 1 << 10;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -105,21 +106,21 @@ pub(super) fn animated_source(doc: &Document, time: f64) -> Option<String> {
     if animations.is_empty() {
         return None;
     }
-    let mut active: Vec<(f64, usize, f64)> = animations
+    let mut active: Vec<(f64, usize, f64, u32)> = animations
         .iter()
         .enumerate()
-        .filter_map(|(i, a)| a.timing.position(time).map(|p| (p.begin, i, p.fraction)))
+        .filter_map(|(i, a)| a.timing.position(time).map(|p| (p.begin, i, p.fraction, p.iteration)))
         .collect();
     active.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut current: HashMap<(NodeId, &str), String> = HashMap::new();
-    for (_, index, fraction) in active {
+    for (_, index, fraction, iteration) in active {
         let animation = &animations[index];
         let key = (animation.target.id(), animation.attribute);
         let base = current
             .get(&key)
             .cloned()
             .or_else(|| animation.target.attribute(animation.attribute).map(str::to_owned));
-        if let Some(value) = evaluate(doc, animation, fraction, base.as_deref()) {
+        if let Some(value) = evaluate(doc, animation, (fraction, iteration), base.as_deref()) {
             current.insert(key, value);
         }
     }
@@ -157,7 +158,12 @@ fn resolve_times(animations: &mut [Animation]) {
     }
 }
 
-fn evaluate(doc: &Document, animation: &Animation, fraction: f64, base: Option<&str>) -> Option<String> {
+fn evaluate(
+    doc: &Document,
+    animation: &Animation,
+    (fraction, iteration): (f64, u32),
+    base: Option<&str>,
+) -> Option<String> {
     let node = animation.node;
     if animation.kind == Kind::Motion {
         let motion = motion::transform_at(node, doc, fraction)?;
@@ -176,12 +182,25 @@ fn evaluate(doc: &Document, animation: &Animation, fraction: f64, base: Option<&
             None => call,
         });
     }
+    let value = accumulated(node, animation.kind, value, iteration, base);
     let additive = node.attribute("additive").map(str::trim) == Some("sum");
     match base.filter(|_| additive && animation.kind == Kind::Animate) {
         Some(base) if animation.attribute == TRANSFORM => Some(format!("{base} {value}")),
         Some(base) => value::add(base, &value).or(Some(value)),
         None => Some(value),
     }
+}
+
+/// `accumulate="sum"`: every finished repeat adds the value at the end of the simple duration.
+fn accumulated(node: Node, kind: Kind, value: String, iteration: u32, base: Option<&str>) -> String {
+    let sums = node.attribute("accumulate").map(str::trim) == Some("sum");
+    if !sums || kind != Kind::Animate || iteration == 0 {
+        return value;
+    }
+    let Some(last) = animated_value(node, 1.0, base, kind) else {
+        return value;
+    };
+    (0..iteration.min(MAX_ACCUMULATED)).fold(value, |acc, _| value::add(&acc, &last).unwrap_or(acc))
 }
 
 fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> Option<String> {
@@ -221,6 +240,11 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
     let key_times = key_times
         .filter(|k| k.len() == n && k.windows(2).all(|w| w[0] <= w[1]))
         .unwrap_or_else(|| {
+            if mode == "paced"
+                && let Some(times) = paced_times(&values)
+            {
+                return times;
+            }
             let steps = if mode == "discrete" {
                 n
             } else {
@@ -272,6 +296,27 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
         local.clamp(0.0, 1.0),
         linear,
     ))
+}
+
+/// Key times that make the speed constant: proportional to the distance between consecutive numeric values.
+fn paced_times(values: &[String]) -> Option<Vec<f64>> {
+    let numbers: Vec<Vec<f64>> = values.iter().map(|v| value::numbers(v)).collect();
+    let width = numbers.first()?.len();
+    if width == 0 || numbers.iter().any(|n| n.len() != width) {
+        return None;
+    }
+    let mut total = 0.0;
+    let mut times = vec![0.0];
+    for pair in numbers.windows(2) {
+        total += pair[0]
+            .iter()
+            .zip(&pair[1])
+            .map(|(a, b)| (b - a) * (b - a))
+            .sum::<f64>()
+            .sqrt();
+        times.push(total);
+    }
+    (total > 0.0).then(|| times.into_iter().map(|t| t / total).collect())
 }
 
 /// The neutral value shaped like `sample` (`0 0` for `10 20`), the start of a `by` transform.

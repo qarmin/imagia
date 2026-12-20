@@ -171,3 +171,19 @@ fn individual_transform_properties_apply_before_transform() {
     assert_eq!(rgba(svg, None, 9, 1), [255, 0, 0, 255]);
     assert_eq!(rgba(svg, None, 3, 1)[3], 0);
 }
+
+#[test]
+fn accumulate_sums_repeats_and_paced_keeps_a_constant_speed() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="4"><rect width="2" height="4" fill="#f00"><animate attributeName="x" from="0" to="10" dur="2s" repeatCount="3" accumulate="sum" additive="sum"/></rect></svg>"##;
+    assert_eq!(rgba(svg, Some(1.0), 6, 1), [255, 0, 0, 255]);
+    // second repeat starts at 10, third at 20
+    assert_eq!(rgba(svg, Some(2.0), 11, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, Some(2.0), 5, 1)[3], 0);
+    assert_eq!(rgba(svg, Some(4.0), 21, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, Some(4.0), 11, 1)[3], 0);
+    // 0 -> 10 -> 40 paced: the middle value is reached at 10/40 of the time, not at half
+    let paced = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="4"><rect width="2" height="4" fill="#f00"><animate attributeName="x" values="0;10;40" dur="4s" calcMode="paced" fill="freeze"/></rect></svg>"##;
+    assert_eq!(rgba(paced, Some(1.0), 11, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(paced, Some(1.0), 5, 1)[3], 0);
+    assert_eq!(rgba(paced, Some(2.0), 21, 1), [255, 0, 0, 255]);
+}

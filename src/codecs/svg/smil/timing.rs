@@ -22,6 +22,8 @@ pub(super) struct Timing {
 pub(super) struct Position {
     pub begin: f64,
     pub fraction: f64,
+    /// Completed repeats of the simple duration, for `accumulate`.
+    pub iteration: u32,
 }
 
 /// A clock value: `1.5s`, `200ms`, `2min`, `1h`, `01:30`, `00:01:30.5` or a plain number of seconds, with an optional sign.
@@ -159,18 +161,22 @@ impl Timing {
         } else {
             (time - begin, false)
         };
-        let fraction = match self.simple_duration {
+        let (fraction, iteration) = match self.simple_duration {
             Some(d) => {
                 let cycles = local / d;
                 let part = cycles.fract();
                 if frozen && part == 0.0 && cycles > 0.0 {
-                    1.0
+                    (1.0, cycles as u32 - 1)
                 } else {
-                    part
+                    (part, cycles as u32)
                 }
             }
-            None => 0.0,
+            None => (0.0, 0),
         };
-        Some(Position { begin, fraction })
+        Some(Position {
+            begin,
+            fraction,
+            iteration,
+        })
     }
 }
