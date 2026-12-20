@@ -870,8 +870,11 @@ pub(super) fn aspect_ratio(node: Node) -> AspectRatio {
 
 /// `systemLanguage`, `requiredExtensions` of a `switch` child.
 pub(super) fn conditions_pass(node: Node, options: &super::options::SvgOptions) -> bool {
-    if node.has_attribute("requiredExtensions") {
-        return false;
+    if let Some(required) = node.attribute("requiredExtensions") {
+        let mut uris = required.split_ascii_whitespace().peekable();
+        if uris.peek().is_none() || !uris.all(|uri| options.extensions.iter().any(|known| known == uri)) {
+            return false;
+        }
     }
     node.attribute("systemLanguage")
         .is_none_or(|langs| langs.split(',').map(str::trim).any(|l| options.language_matches(l)))

@@ -346,3 +346,14 @@ fn forced_rendering_overrides_the_document() {
     };
     assert!(partial(&forced));
 }
+
+#[test]
+fn required_extensions_follow_the_options() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><switch><rect width="4" height="4" fill="#0f0" requiredExtensions="urn:x-test"/><rect width="4" height="4" fill="#f00"/></switch></svg>"##;
+    assert_eq!(rgba(&with(svg, &SvgOptions::default()), 1, 1), [255, 0, 0, 255]);
+    let known = SvgOptions {
+        extensions: vec!["urn:x-test".into()],
+        ..SvgOptions::default()
+    };
+    assert_eq!(rgba(&with(svg, &known), 1, 1), [0, 255, 0, 255]);
+}

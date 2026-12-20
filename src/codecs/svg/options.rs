@@ -49,6 +49,8 @@ pub struct SvgOptions {
     pub default_font_family: Option<String>,
     /// Serves the files `image` and `feImage` refer to from memory, an archive or the network the application owns; the directory of [`crate::Decode::svg_base_dir`] is used for what it does not know.
     pub image_resolver: Option<SvgResolver>,
+    /// Extension URIs the application handles; a `switch` child (or any element) whose `requiredExtensions` names only these is drawn, none by default.
+    pub extensions: Vec<String>,
     /// Forces anti-aliasing of shapes on (`Some(true)`) or off (`Some(false)`) whatever `shape-rendering` says; `None` leaves it to the document and `aliased_shapes`.
     pub force_shape_antialias: Option<bool>,
     /// The same for text and `text-rendering`.
@@ -78,6 +80,7 @@ pub(super) static DEFAULT_OPTIONS: SvgOptions = SvgOptions {
     default_size: None,
     default_font_family: None,
     image_resolver: None,
+    extensions: Vec::new(),
     force_shape_antialias: None,
     force_text_antialias: None,
     force_pixelated_images: None,
