@@ -1,6 +1,6 @@
 //! SMIL animation (`animate`, `set`, `animateTransform`) evaluated at one moment.
 //!
-//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: `keyPoints` of `animateMotion`, event and `accessKey` begins, `restart` other than `always`, CSS animations and transitions.
+//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: event and `accessKey` begins, `restart` other than `always`, CSS animations and transitions.
 
 mod motion;
 mod timing;

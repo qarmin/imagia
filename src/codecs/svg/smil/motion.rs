@@ -66,6 +66,37 @@ fn path_points(node: Node, doc: &Document) -> Option<Vec<Point>> {
     Some(vec![from, to])
 }
 
+fn list(node: Node, name: &str) -> Option<Vec<f64>> {
+    node.attribute(name)?
+        .split(';')
+        .map(|v| v.trim().parse::<f64>().ok())
+        .collect()
+}
+
+/// `keyPoints` (distances along the path, 0 to 1) at the `keyTimes` (linear between them) instead of the plain fraction.
+fn key_points_progress(node: Node, fraction: f64) -> Option<f64> {
+    let (points, times) = (list(node, "keyPoints")?, list(node, "keyTimes")?);
+    let valid = points.len() == times.len()
+        && points.len() >= 2
+        && times.windows(2).all(|w| w[0] <= w[1])
+        && points.iter().all(|p| (0.0..=1.0).contains(p));
+    if !valid || times.first() != Some(&0.0) || times.last() != Some(&1.0) {
+        return None;
+    }
+    let segment = times
+        .iter()
+        .rposition(|t| *t <= fraction)
+        .unwrap_or(0)
+        .min(times.len() - 2);
+    let span = times[segment + 1] - times[segment];
+    let local = if span > 0.0 {
+        ((fraction - times[segment]) / span).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    Some(points[segment] + (points[segment + 1] - points[segment]) * local)
+}
+
 /// The transform (`translate(x y) rotate(a)`) at `fraction` (0 to 1) of the length of the motion path.
 pub(super) fn transform_at(node: Node, doc: &Document, fraction: f64) -> Option<String> {
     let points = path_points(node, doc)?;
@@ -80,6 +111,7 @@ pub(super) fn transform_at(node: Node, doc: &Document, fraction: f64) -> Option<
         .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
         .collect();
     let total: f32 = lengths.iter().sum();
+    let fraction = key_points_progress(node, fraction).unwrap_or(fraction);
     let mut remaining = fraction.clamp(0.0, 1.0) as f32 * total;
     let (mut at, mut angle) = (*points.first()?, 0.0f32);
     for (w, length) in points.windows(2).zip(&lengths) {

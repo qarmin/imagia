@@ -187,3 +187,12 @@ fn accumulate_sums_repeats_and_paced_keeps_a_constant_speed() {
     assert_eq!(rgba(paced, Some(1.0), 5, 1)[3], 0);
     assert_eq!(rgba(paced, Some(2.0), 21, 1), [255, 0, 0, 255]);
 }
+
+#[test]
+fn animate_motion_key_points_remap_the_progress() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="4"><rect width="2" height="4" fill="#f00"><animateMotion path="M0 0 L20 0" dur="4s" keyPoints="0;1;0" keyTimes="0;0.5;1" fill="freeze"/></rect></svg>"##;
+    assert_eq!(rgba(svg, Some(1.0), 11, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, Some(2.0), 21, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, Some(3.0), 11, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(svg, Some(3.0), 21, 1)[3], 0);
+}
