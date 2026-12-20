@@ -2,14 +2,12 @@
 #![cfg(feature = "svg")]
 #![allow(clippy::unwrap_used)]
 
-use imagia::{Decode, Pixels, SvgOptions};
+use imagia::{Decode, Pixels};
 
 fn rgba(svg: &str, time: Option<f64>, x: u32, y: u32) -> [u8; 4] {
-    let options = SvgOptions {
-        time,
-        ..SvgOptions::default()
-    };
-    let image = Decode::new(svg.as_bytes()).svg_options(&options).run().unwrap();
+    let decode = Decode::new(svg.as_bytes());
+    let decode = time.map_or(decode.clone(), |t| decode.svg_time(t));
+    let image = decode.run().unwrap();
     let Pixels::U8(data) = image.pixels() else {
         panic!("not 8-bit")
     };

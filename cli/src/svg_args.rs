@@ -65,7 +65,6 @@ impl SvgArgs {
             aliased_shapes: self.svg_aliased,
             aliased_text: self.svg_aliased,
             pixelated_images: self.svg_pixelated,
-            time: self.svg_time,
             max_elements: self.svg_max_elements,
             ..SvgOptions::default()
         };

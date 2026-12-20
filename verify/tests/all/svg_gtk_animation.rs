@@ -4,7 +4,7 @@
 
 use std::{fmt::Write as _, path::Path};
 
-use imagia::{Decode, Pixels, SvgOptions};
+use imagia::{Decode, Pixels};
 
 const ENV_DIR: &str = "IMAGIA_GTK_ANIMATION";
 const MS_PER_SECOND: f64 = 1000.0;
@@ -13,11 +13,8 @@ const CLOSE_FRACTION: f64 = 0.002;
 const GTK_ONLY: &[&str] = &["gpa:", "gpa-", "symbolic"];
 
 fn render(data: &[u8], time: Option<f64>) -> Option<(u32, u32, Vec<u8>)> {
-    let options = SvgOptions {
-        time,
-        ..SvgOptions::default()
-    };
-    let image = Decode::new(data).svg_options(&options).run().ok()?;
+    let decode = Decode::new(data);
+    let image = time.map_or(decode.clone(), |t| decode.svg_time(t)).run().ok()?;
     let Pixels::U8(pixels) = image.pixels() else {
         return None;
     };

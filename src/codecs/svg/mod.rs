@@ -83,7 +83,7 @@ fn parse_text<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Res
 
 fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
     with_document(bytes, |doc, root| {
-        let time = options.svg_metrics.options.time;
+        let time = options.svg_metrics.time;
         if let Some(xml) = time.and_then(|t| smil::animated_source(doc, t)) {
             return parse_text(xml.as_bytes(), |doc, root| build_tree(doc, root, options));
         }

@@ -400,6 +400,15 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// SVG: evaluates SMIL animations (`animate`, `set`, `animateTransform`, `animateMotion`) at this moment in seconds; without it the document is drawn as written, with its animations ignored. Non-finite values are ignored. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_time(mut self, seconds: f64) -> Self {
+        if seconds.is_finite() {
+            self.svg_metrics.time = Some(seconds);
+        }
+        self
+    }
+
     /// SVG: the font size in pixels of the root element and of `em`/`ex` without a `font-size`, 12 by default. Values that are not finite and positive are ignored. Other formats ignore it.
     #[cfg(feature = "svg")]
     pub fn svg_font_size(mut self, size: f64) -> Self {

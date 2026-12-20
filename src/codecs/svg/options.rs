@@ -57,8 +57,6 @@ pub struct SvgOptions {
     pub force_text_antialias: Option<bool>,
     /// Forces bitmap images to be scaled with the nearest neighbour (`Some(true)`) or smoothly (`Some(false)`) whatever `image-rendering` says.
     pub force_pixelated_images: Option<bool>,
-    /// The moment in seconds at which SMIL animations (`animate`, `set`, `animateTransform`) are evaluated; `None` draws the document as it is written, without animation.
-    pub time: Option<f64>,
     /// Most elements of the document (`use` instances count), for untrusted input; can only lower the built-in limit of about a million.
     pub max_elements: Option<usize>,
     /// Deepest nesting of elements (`use` and nested `svg` included); can only lower the built-in limit of 256.
@@ -84,7 +82,6 @@ pub(super) static DEFAULT_OPTIONS: SvgOptions = SvgOptions {
     force_shape_antialias: None,
     force_text_antialias: None,
     force_pixelated_images: None,
-    time: None,
     max_elements: None,
     max_depth: None,
     max_text_chars: None,

@@ -186,6 +186,8 @@ impl ConvertArgs {
         let decoder = decoder.svg_font_size(self.svg_font_size);
         #[cfg(feature = "svg")]
         let decoder = decoder.svg_options(&self.svg.options()?);
+        #[cfg(feature = "svg")]
+        let decoder = self.svg.svg_time.map_or(decoder.clone(), |t| decoder.svg_time(t));
         Ok(decoder)
     }
 

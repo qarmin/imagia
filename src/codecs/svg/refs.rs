@@ -307,6 +307,7 @@ impl<'a> Builder<'a> {
                 dpi: scope.style.dpi,
                 font_size: DEFAULT_FONT_SIZE,
                 options: scope.style.options,
+                time: None,
             }),
             viewport: scope.viewport,
         };

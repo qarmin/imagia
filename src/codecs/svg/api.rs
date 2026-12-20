@@ -96,7 +96,7 @@ impl SvgTree {
         })
     }
 
-    /// The time in seconds after which SMIL animations no longer change the picture (see [`crate::SvgOptions::time`]): `None` for a document without animation, infinite when one repeats or has no end.
+    /// The time in seconds after which SMIL animations no longer change the picture (see [`crate::Decode::svg_time`]): `None` for a document without animation, infinite when one repeats or has no end.
     pub fn animation_duration(&self) -> Option<f64> {
         self.animation_end
     }
