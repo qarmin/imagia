@@ -138,7 +138,7 @@ fn write_plan(plan: &Plan, w: usize, h: usize, bits: u8, gray: bool, has_alpha: 
     global_head(&mut global);
     match &meta_channel {
         Some(meta) => {
-            modular::write_adaptive_stream_with(&mut global, std::slice::from_ref(meta), tree, plan.transform)
+            modular::write_adaptive_stream_with(&mut global, std::slice::from_ref(meta), tree, plan.transform);
         }
         None => modular::write_empty_stream_with(&mut global, tree, plan.transform),
     }
