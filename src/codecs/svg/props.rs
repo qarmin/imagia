@@ -331,6 +331,14 @@ fn resolve_references(node: Node<'_, '_>, sheet: &StyleSheet<'_>, map: &mut Hash
     });
 }
 
+fn fold_math(map: &mut HashMap<&'static str, Cow<'_, str>>) {
+    for value in map.values_mut() {
+        if let Some(folded) = super::css_calc::fold(value) {
+            *value = Cow::Owned(folded);
+        }
+    }
+}
+
 /// The value of a property in a map of properties being built.
 pub(super) fn current<'m>(map: &'m HashMap<&'static str, Cow<'_, str>>, name: &str) -> Option<&'m str> {
     map.get(name).map(AsRef::as_ref)
@@ -357,6 +365,7 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Opti
         }
     });
     resolve_references(node, sheet, &mut map);
+    fold_math(&mut map);
     if let Some(time) = time {
         super::css_animation::apply(&mut map, sheet, time);
     }

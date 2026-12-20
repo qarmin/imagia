@@ -7,6 +7,7 @@ mod attr;
 mod build;
 mod css;
 mod css_animation;
+mod css_calc;
 mod css_media;
 mod css_shape;
 mod css_var;

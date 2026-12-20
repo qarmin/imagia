@@ -465,3 +465,22 @@ fn css_color_4_notations_resolve_to_srgb() {
     assert!(near(pixel("color-mix(in oklch, red, red)"), [255, 0, 0, 255]));
     assert!(near(pixel("nonsense(1 2 3)"), [0, 0, 0, 255]));
 }
+
+#[test]
+fn math_functions_in_properties_are_folded() {
+    let svg = |width: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><line x1="0" y1="20" x2="40" y2="20" style="--a:5px;stroke:#f00;stroke-width:{width}"/></svg>"#
+        )
+    };
+    for width in [
+        "calc(2px*5)",
+        "min(10px, 50px)",
+        "clamp(1px, 10px, 20px)",
+        "calc(var(--a) * 2)",
+    ] {
+        let image = Decode::new(svg(width).as_bytes()).run().unwrap();
+        assert_eq!(rgba(&image, 20, 16), [255, 0, 0, 255], "{width}");
+        assert_eq!(rgba(&image, 20, 26)[3], 0, "{width}");
+    }
+}

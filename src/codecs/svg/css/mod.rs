@@ -467,7 +467,15 @@ fn consume_term(s: &mut Stream<'_>) -> Result<(), Error> {
 
             // Consume function.
             if s.curr_byte() == Ok(b'(') {
-                s.skip_bytes(|c| c != b')');
+                let mut depth = 0u32;
+                s.skip_bytes(|c| {
+                    match c {
+                        b'(' => depth += 1,
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth > 0
+                });
                 s.consume_byte(b')')?;
             }
         }
