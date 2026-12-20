@@ -161,11 +161,13 @@ impl<'a> Builder<'a> {
                     .or_else(|| walk.find(index, "font-variant")),
             ),
             transform: TextTransform::parse(walk.find(index, "text-transform")),
-            features: features::resolve(
-                walk.find(index, "font-variant-numeric"),
-                walk.find(index, "font-variant-ligatures"),
-                walk.find(index, "font-feature-settings"),
-            ),
+            features: features::resolve(&features::Sources {
+                numeric: walk.find(index, "font-variant-numeric"),
+                ligatures: walk.find(index, "font-variant-ligatures"),
+                east_asian: walk.find(index, "font-variant-east-asian"),
+                position: walk.find(index, "font-variant-position"),
+                settings: walk.find(index, "font-feature-settings"),
+            }),
             kerning,
             bidi: BidiStyle::parse(walk.find(index, "direction"), walk.find(index, "unicode-bidi")),
             optical_sizing,
