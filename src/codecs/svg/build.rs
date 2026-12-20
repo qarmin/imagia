@@ -128,6 +128,7 @@ pub(super) struct Builder<'a> {
     pub metrics: Metrics,
     elements_left: usize,
     pub max_elements: usize,
+    pub max_depth: usize,
     pub max_text_chars: usize,
     pub segments_left: usize,
     pub text_chars_left: usize,
@@ -211,6 +212,7 @@ impl<'a> Builder<'a> {
             metrics: Metrics::default(),
             elements_left: MAX_ELEMENTS,
             max_elements: MAX_ELEMENTS,
+            max_depth: MAX_DEPTH,
             max_text_chars: super::text::MAX_CHARS,
             segments_left: shapes::MAX_SEGMENTS,
             text_chars_left: super::text::MAX_CHARS,
@@ -414,7 +416,7 @@ impl<'a> Builder<'a> {
         if !allowed {
             return Ok(());
         }
-        if self.depth >= MAX_DEPTH || self.elements_left == 0 {
+        if self.depth >= self.max_depth || self.elements_left == 0 {
             return Err(Error::LimitExceeded {
                 what: "svg elements",
                 value: self.max_elements as u64,
@@ -433,6 +435,9 @@ impl<'a> Builder<'a> {
         if let Some(max) = options.max_elements.filter(|m| *m < self.max_elements) {
             self.max_elements = max;
             self.elements_left = max;
+        }
+        if let Some(max) = options.max_depth.filter(|m| *m < self.max_depth) {
+            self.max_depth = max;
         }
         if let Some(max) = options.max_text_chars.filter(|m| *m < self.max_text_chars) {
             self.max_text_chars = max;

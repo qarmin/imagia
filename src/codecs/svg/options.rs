@@ -49,10 +49,18 @@ pub struct SvgOptions {
     pub default_font_family: Option<String>,
     /// Serves the files `image` and `feImage` refer to from memory, an archive or the network the application owns; the directory of [`crate::Decode::svg_base_dir`] is used for what it does not know.
     pub image_resolver: Option<SvgResolver>,
+    /// Forces anti-aliasing of shapes on (`Some(true)`) or off (`Some(false)`) whatever `shape-rendering` says; `None` leaves it to the document and `aliased_shapes`.
+    pub force_shape_antialias: Option<bool>,
+    /// The same for text and `text-rendering`.
+    pub force_text_antialias: Option<bool>,
+    /// Forces bitmap images to be scaled with the nearest neighbour (`Some(true)`) or smoothly (`Some(false)`) whatever `image-rendering` says.
+    pub force_pixelated_images: Option<bool>,
     /// The moment in seconds at which SMIL animations (`animate`, `set`, `animateTransform`) are evaluated; `None` draws the document as it is written, without animation.
     pub time: Option<f64>,
     /// Most elements of the document (`use` instances count), for untrusted input; can only lower the built-in limit of about a million.
     pub max_elements: Option<usize>,
+    /// Deepest nesting of elements (`use` and nested `svg` included); can only lower the built-in limit of 256.
+    pub max_depth: Option<usize>,
     /// Most characters of all `text` elements; can only lower the built-in limit of about a million.
     pub max_text_chars: Option<usize>,
 }
@@ -70,8 +78,12 @@ pub(super) static DEFAULT_OPTIONS: SvgOptions = SvgOptions {
     default_size: None,
     default_font_family: None,
     image_resolver: None,
+    force_shape_antialias: None,
+    force_text_antialias: None,
+    force_pixelated_images: None,
     time: None,
     max_elements: None,
+    max_depth: None,
     max_text_chars: None,
 };
 

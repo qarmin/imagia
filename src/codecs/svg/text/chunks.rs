@@ -299,11 +299,11 @@ impl<'a> Builder<'a> {
             Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr") => WritingMode::TopToBottom,
             _ => WritingMode::LeftToRight,
         };
-        let anti_alias = match walk.find(0, "text-rendering") {
+        let anti_alias = scope.style.options.force_text_antialias.unwrap_or_else(|| match walk.find(0, "text-rendering") {
             Some("optimizeSpeed") => false,
             Some(_) => true,
             None => !scope.style.options.aliased_text,
-        };
+        });
         Ok(Layout {
             chunks: state.chunks,
             dx: positions.iter().map(|p| p.dx.unwrap_or(0.0)).collect(),

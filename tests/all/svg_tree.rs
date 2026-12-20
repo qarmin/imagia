@@ -326,3 +326,19 @@ fn element_in_context_keeps_ancestor_effects() {
     assert_eq!(rgba(&in_context, 15, 5)[3], 0);
     assert!(tree.render_element_in_context("nope", 5, 5, identity).is_err());
 }
+
+#[test]
+fn forced_rendering_overrides_the_document() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4" fill="#000" shape-rendering="crispEdges"/></svg>"##;
+    let partial = |options: &SvgOptions| {
+        let image = with(svg, options);
+        let Pixels::U8(data) = image.pixels() else { panic!() };
+        data.chunks(4).any(|p| p[3] != 0 && p[3] != 255)
+    };
+    assert!(!partial(&SvgOptions::default()));
+    let forced = SvgOptions {
+        force_shape_antialias: Some(true),
+        ..SvgOptions::default()
+    };
+    assert!(partial(&forced));
+}

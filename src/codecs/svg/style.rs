@@ -318,6 +318,17 @@ impl Style {
             Some("auto" | "geometricPrecision") => self.anti_alias = true,
             _ => {}
         }
+        let options = self.options;
+        if let Some(anti_alias) = options.force_shape_antialias {
+            self.anti_alias = anti_alias;
+        }
+        if let Some(pixelated) = options.force_pixelated_images {
+            self.image_filter = if pixelated {
+                super::raster::Filter::Nearest
+            } else {
+                super::raster::Filter::Bicubic
+            };
+        }
     }
 }
 
