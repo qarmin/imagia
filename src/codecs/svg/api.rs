@@ -265,7 +265,7 @@ impl SvgTree {
         Some(out)
     }
 
-    /// The index (see [`SvgGlyphBox::index`]) of the character cell of the text of element `id` that contains the point (user space), for a caret or a selection start; the nearest cell on the same line when the point is between cells is not searched. `None` when no cell contains it.
+    /// The index (see [`SvgGlyphBox::index`]) of the character cell of the text of element `id` that contains the point (user space), for a caret or a selection start; see [`SvgTree::text_caret_at`] for points between cells. `None` when no cell contains it.
     pub fn text_index_at(&self, id: &str, x: f32, y: f32) -> Option<usize> {
         let point = raster::Point::new(x, y);
         self.text_layout(id)?.into_iter().find_map(|cell| {
@@ -275,6 +275,28 @@ impl SvgTree {
                 local.x >= 0.0 && local.x <= cell.advance && local.y >= -cell.ascent && local.y <= cell.descent;
             inside.then_some(cell.index)
         })
+    }
+
+    /// The caret position (a character index, `0` before the first character) nearest to the point (user space) in the text of element `id`: the cell with the smallest distance to the point is taken, and the caret goes after it when the point is in its right half (in the cell's own direction of writing, so also for rotated text) and before it otherwise. `None` when the element has no visible characters.
+    pub fn text_caret_at(&self, id: &str, x: f32, y: f32) -> Option<usize> {
+        let point = raster::Point::new(x, y);
+        let cells = self.text_layout(id)?;
+        let (cell, local) = cells
+            .iter()
+            .filter_map(|cell| {
+                let [a, b, c, d, e, f] = cell.transform;
+                let local = Transform::from_row(a, b, c, d, e, f).invert()?.map(point);
+                let dx = (cell.advance.min(local.x.max(0.0)) - local.x).abs();
+                let dy = ((-cell.ascent).max(local.y.min(cell.descent)) - local.y).abs();
+                Some((dx.hypot(dy), cell, local))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, cell, local)| (cell, local))?;
+        if local.x <= cell.advance / 2.0 {
+            return Some(cell.index);
+        }
+        let next = cells.iter().map(|c| c.index).filter(|i| *i > cell.index).min();
+        Some(next.unwrap_or(cell.index + 1))
     }
 
     /// The cells of the characters with an index in `range`, for drawing a selection.

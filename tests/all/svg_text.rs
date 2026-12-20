@@ -111,3 +111,21 @@ fn text_layout_lists_character_cells() {
     assert!(tree.text_layout("r").unwrap().is_empty());
     assert!(tree.text_layout("missing").is_none());
 }
+
+#[test]
+fn text_caret_goes_before_or_after_the_nearest_cell() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text id="t" x="5" y="30" font-size="20" font-family="sans-serif">Ixo</text></svg>"#;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let cells = tree.text_layout("t").unwrap();
+    let first = &cells[0];
+    let left = first.transform[4];
+    assert_eq!(tree.text_caret_at("t", left - 10.0, 25.0), Some(0));
+    assert_eq!(tree.text_caret_at("t", left + 1.0, 25.0), Some(0));
+    assert_eq!(tree.text_caret_at("t", left + first.advance - 1.0, 25.0), Some(1));
+    let last = cells.last().unwrap();
+    assert_eq!(
+        tree.text_caret_at("t", last.transform[4] + last.advance + 30.0, 25.0),
+        Some(3)
+    );
+    assert_eq!(tree.text_caret_at("nothing", 0.0, 0.0), None);
+}

@@ -21,6 +21,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         for element in tree.elements().iter().take(4) {
             let _ = tree.text_layout(&element.id);
             let _ = tree.text_index_at(&element.id, 1.0, 1.0);
+            let _ = tree.text_caret_at(&element.id, 1.0, 1.0);
             let _ = tree.render_element_in_context(&element.id, 16, 16, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
         }
         let _ = tree.render_recoloured(16, 16, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |[r, g, b, a]| [b, g, r, a]);
