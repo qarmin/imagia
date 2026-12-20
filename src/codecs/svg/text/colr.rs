@@ -121,6 +121,7 @@ fn filled(path: Path, paint: Paint) -> Node {
         anti_alias: true,
         stroke_first: false,
         paint_box: None,
+        pointer: crate::codecs::svg::tree::Pointer::default(),
     })
 }
 

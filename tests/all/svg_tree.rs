@@ -244,3 +244,21 @@ fn colors_are_listed_and_mapped() {
     let plain = tree.render_with(10, 10, identity).unwrap();
     assert_eq!(rgba(&plain, 2, 5), [255, 0, 0, 255]);
 }
+
+#[test]
+fn hit_testing_honours_clip_and_pointer_events() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
+<clipPath id="c"><rect width="10" height="20"/></clipPath>
+<rect id="clipped" width="40" height="20" fill="#00f" clip-path="url(#c)"/>
+<rect id="none" x="20" width="10" height="10" fill="#f00" pointer-events="none"/>
+<rect id="all" x="30" width="10" height="10" fill="none" pointer-events="all"/>
+<rect id="plain" x="30" y="10" width="10" height="10" fill="none"/>
+</svg>"##;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    assert_eq!(tree.element_at(5.0, 5.0).unwrap().id, "clipped");
+    assert!(tree.element_at(15.0, 5.0).is_none());
+    assert!(tree.element_at(25.0, 5.0).is_none());
+    assert_eq!(tree.element_at(35.0, 5.0).unwrap().id, "all");
+    assert!(tree.element_at(35.0, 15.0).is_none());
+    assert_eq!(tree.elements_at(5.0, 5.0).len(), 1);
+}

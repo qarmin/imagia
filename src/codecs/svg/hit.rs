@@ -2,14 +2,48 @@
 
 use super::{
     raster::{Budget, FillRule, Point, Transform, flatten},
-    tree::{Group, Node, PathNode},
+    render::{bbox_transform, bounds},
+    tree::{ClipPath, Group, Node, PathNode, Pointer},
 };
 
 const FLATNESS: f32 = 0.1;
 
-/// The element with an `id` that owns the topmost shape painted at `point` (user space), with the transform of its parent; clip paths, masks and opacity are not considered.
+/// The element with an `id` that owns the topmost shape painted at `point` (user space), with the transform of its parent; clip paths, `pointer-events` (`none`, `all`, `fill`, `visible`) and zero opacity are honoured, masks and filters are not.
 pub(super) fn element_at(root: &Group, point: Point) -> Option<(&Group, Transform)> {
     visit(root, Transform::identity(), point, None)
+}
+
+/// Every element with an `id` that owns a shape painted at `point`, topmost first (an element once, however many shapes it owns there).
+pub(super) fn elements_at(root: &Group, point: Point) -> Vec<(&Group, Transform)> {
+    let mut out: Vec<(&Group, Transform)> = Vec::new();
+    collect(root, Transform::identity(), point, None, &mut out);
+    out
+}
+
+fn collect<'t>(
+    group: &'t Group,
+    parent: Transform,
+    point: Point,
+    owner: Option<(&'t Group, Transform)>,
+    out: &mut Vec<(&'t Group, Transform)>,
+) {
+    let own = parent.pre_concat(group.transform);
+    if group.opacity <= 0.0 || group.hidden_by_effects() || !passes_clip(group, own, point) {
+        return;
+    }
+    let owner = if group.id.is_some() { Some((group, parent)) } else { owner };
+    for node in group.children.iter().rev() {
+        match node {
+            Node::Group(g) => collect(g, own, point, owner, out),
+            Node::Path(p) => {
+                if let Some(found) = owner.filter(|_| hits(p, own, point))
+                    && !out.iter().any(|(g, _)| std::ptr::eq(*g, found.0))
+                {
+                    out.push(found);
+                }
+            }
+        }
+    }
 }
 
 fn visit<'t>(
@@ -19,6 +53,9 @@ fn visit<'t>(
     owner: Option<(&'t Group, Transform)>,
 ) -> Option<(&'t Group, Transform)> {
     let own = parent.pre_concat(group.transform);
+    if group.opacity <= 0.0 || group.hidden_by_effects() || !passes_clip(group, own, point) {
+        return None;
+    }
     let owner = if group.id.is_some() {
         Some((group, parent))
     } else {
@@ -30,7 +67,47 @@ fn visit<'t>(
     })
 }
 
+fn passes_clip(group: &Group, own: Transform, point: Point) -> bool {
+    let Some(clip) = &group.clip else { return true };
+    let bbox = group
+        .children
+        .iter()
+        .fold(None, |acc, n| super::render::union(acc, bounds(n, Transform::identity())))
+        .filter(|b| b.width() > 0.0 && b.height() > 0.0);
+    clip_contains(clip, own, bbox, point)
+}
+
+fn clip_contains(clip: &ClipPath, own: Transform, bbox: Option<super::raster::Rect>, point: Point) -> bool {
+    let mut ts = own.pre_concat(clip.transform);
+    if clip.bbox_units {
+        let Some(b) = bbox else { return false };
+        ts = ts.pre_concat(bbox_transform(b));
+    }
+    fills_point(&clip.children, ts, point) && clip.clip.as_ref().is_none_or(|n| clip_contains(n, own, bbox, point))
+}
+
+fn fills_point(group: &Group, parent: Transform, point: Point) -> bool {
+    let own = parent.pre_concat(group.transform);
+    group.children.iter().any(|node| match node {
+        Node::Group(g) => fills_point(g, own, point),
+        Node::Path(p) => p.fill.as_ref().is_some_and(|f| shape_contains(&p.path, own, point, f.rule)),
+    })
+}
+
+fn shape_contains(path: &super::raster::Path, ts: Transform, point: Point, rule: FillRule) -> bool {
+    let Some(local) = ts.invert().map(|inverse| inverse.map(point)) else {
+        return false;
+    };
+    flatten(path, FLATNESS, None, &mut Budget::default()).is_ok_and(|contours| winding_contains(&contours, local, rule))
+}
+
 fn hits(node: &PathNode, ts: Transform, point: Point) -> bool {
+    if node.pointer == Pointer::None {
+        return false;
+    }
+    if node.pointer == Pointer::All && node.fill.is_none() && shape_contains(&node.path, ts, point, FillRule::Winding) {
+        return true;
+    }
     let Some(local) = ts.invert().map(|inverse| inverse.map(point)) else {
         return false;
     };

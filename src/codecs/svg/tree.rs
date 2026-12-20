@@ -106,6 +106,25 @@ pub(super) struct PathNode {
     pub stroke_first: bool,
     /// The box that `objectBoundingBox` paint servers refer to, when it is not the box of the path (text).
     pub paint_box: Option<super::raster::Rect>,
+    pub pointer: Pointer,
+}
+
+/// `pointer-events`, as far as hit testing uses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Pointer {
+    /// Painted fill and stroke (`visiblePainted`, `painted`, and the values that need a stroke or fill we do not distinguish).
+    #[default]
+    Painted,
+    /// The shape is never a target.
+    None,
+    /// The fill area counts whatever the paint (`all`, `fill`, `visible`).
+    All,
+}
+
+impl Pointer {
+    pub(super) fn hits_unpainted(self) -> bool {
+        self == Self::All
+    }
 }
 
 #[derive(Clone)]

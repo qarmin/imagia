@@ -196,10 +196,18 @@ impl SvgTree {
         out
     }
 
-    /// The element with an `id` that owns the topmost shape painted at the point (user space, like [`SvgElement::bounds`]), for hit testing. Fill and stroke geometry count (also transparent paint); clip paths, masks, opacity and `pointer-events` are not considered.
+    /// The element with an `id` that owns the topmost shape painted at the point (user space, like [`SvgElement::bounds`]), for hit testing. Fill and stroke geometry count (also transparent paint); clip paths, `pointer-events` and zero opacity are honoured, masks and filters are not.
     pub fn element_at(&self, x: f32, y: f32) -> Option<SvgElement> {
         let (group, parent) = super::hit::element_at(&self.tree.root, raster::Point::new(x, y))?;
         Some(describe(group, parent))
+    }
+
+    /// All elements with an `id` that are painted at the point, topmost first, with the same rules as [`SvgTree::element_at`].
+    pub fn elements_at(&self, x: f32, y: f32) -> Vec<SvgElement> {
+        super::hit::elements_at(&self.tree.root, raster::Point::new(x, y))
+            .into_iter()
+            .map(|(group, parent)| describe(group, parent))
+            .collect()
     }
 
     /// Every filled or stroked path of the document in user space, in paint order, with `use`, transforms and markers resolved and text as glyph outlines (with the fonts of this tree), for export, hit tests of your own or a conversion to another vector format. Clip paths, masks, filters and blend modes are not applied.

@@ -110,6 +110,7 @@ fn emit_span(
             anti_alias,
             stroke_first: decoration.stroke_first,
             paint_box: Some(bbox),
+            pointer: crate::codecs::svg::tree::Pointer::default(),
         }))
     };
     out.extend(line_node(Line::Overline, &span.overline));
@@ -125,6 +126,7 @@ fn emit_span(
                 anti_alias,
                 stroke_first: style.stroke_first,
                 paint_box: Some(bbox),
+                pointer: crate::codecs::svg::tree::Pointer::default(),
             }));
         }
         *outline = Path::empty();
@@ -186,6 +188,7 @@ fn bitmap_group(bitmap: &GlyphBitmap, glyph: Transform) -> Group {
             anti_alias: true,
             stroke_first: false,
             paint_box: None,
+            pointer: crate::codecs::svg::tree::Pointer::default(),
         }));
     }
     group

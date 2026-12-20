@@ -3,7 +3,7 @@
 use super::{
     attr::{Align, AspectRatio, ViewBox},
     raster::{FillRule, PathBuilder, Transform},
-    tree::{ClipPath, Fill, Group, Node, Paint, PathNode},
+    tree::{ClipPath, Fill, Group, Node, Paint, PathNode, Pointer},
 };
 
 /// Maps the view box into a viewport of `width` x `height` (the viewport starts at the origin).
@@ -50,6 +50,7 @@ pub(super) fn rect_clip(x: f64, y: f64, width: f64, height: f64) -> ClipPath {
             anti_alias: true,
             stroke_first: false,
             paint_box: None,
+            pointer: Pointer::default(),
         }));
     }
     ClipPath {

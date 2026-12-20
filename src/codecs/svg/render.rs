@@ -127,7 +127,7 @@ fn stroked_bounds(p: &PathNode, ts: Transform) -> Option<Rect> {
     geometry.inflate(reach)?.transform(ts)
 }
 
-fn bbox_transform(b: Rect) -> Transform {
+pub(super) fn bbox_transform(b: Rect) -> Transform {
     Transform::from_row(b.width(), 0.0, 0.0, b.height(), b.x(), b.y())
 }
 

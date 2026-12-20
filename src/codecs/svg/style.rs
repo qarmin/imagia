@@ -3,6 +3,7 @@
 use std::{rc::Rc, str::FromStr};
 
 use super::{
+    tree::Pointer,
     attr::{Color, LengthUnit, Paint, PaintFallback, length_list, parse_color, parse_paint},
     props::Props,
     raster::{BlendMode, FillRule, LineCap, LineJoin},
@@ -101,6 +102,7 @@ pub(super) struct Style {
     pub dashes: Vec<f64>,
     pub dash_offset: f64,
     pub visible: bool,
+    pub pointer: Pointer,
     pub color: Color,
     pub font_size: f64,
     pub clip_rule: FillRule,
@@ -136,6 +138,7 @@ impl Style {
             dashes: Vec::new(),
             dash_offset: 0.0,
             visible: true,
+            pointer: Pointer::default(),
             color: metrics
                 .options
                 .current_color
@@ -293,6 +296,12 @@ impl Style {
             Some("hidden" | "collapse") => self.visible = false,
             _ => {}
         }
+        self.pointer = match props.get("pointer-events") {
+            Some("none") => Pointer::None,
+            Some("all" | "fill" | "visible" | "visibleFill") => Pointer::All,
+            Some("auto" | "visiblePainted" | "painted" | "visibleStroke" | "stroke") => Pointer::Painted,
+            _ => self.pointer,
+        };
         if let Some(v) = props.get("paint-order").and_then(paint_order) {
             self.paint_order = v;
         }

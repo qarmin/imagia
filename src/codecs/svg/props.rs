@@ -44,6 +44,7 @@ const PRESENTATION: &[&str] = &[
     "stop-opacity",
     "shape-rendering",
     "paint-order",
+    "pointer-events",
     "vector-effect",
     "overflow",
     "transform",
