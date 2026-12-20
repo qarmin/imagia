@@ -79,6 +79,17 @@ fn decoration_thickness_and_underline_offset_change_the_line() {
 }
 
 #[test]
+fn white_space_property_acts_like_xml_space() {
+    let spaced = |attrs: &str| render(attrs, "I    x");
+    let collapsed = spaced("");
+    let preserved = render(r#"xml:space="preserve""#, "I    x");
+    assert!(bytes(&collapsed) != bytes(&preserved));
+    assert!(bytes(&spaced(r#"style="white-space:pre""#)) == bytes(&preserved));
+    assert!(bytes(&spaced(r#"style="white-space:normal""#)) == bytes(&collapsed));
+    assert!(bytes(&spaced(r#"xml:space="preserve" style="white-space:normal""#)) == bytes(&collapsed));
+}
+
+#[test]
 fn text_layout_lists_character_cells() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text id="t" x="5" y="30" font-size="20" font-family="sans-serif">Ixo</text><rect id="r" width="1" height="1"/></svg>"#;
     let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();

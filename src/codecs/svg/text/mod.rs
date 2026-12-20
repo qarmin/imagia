@@ -44,7 +44,12 @@ impl<'a> Builder<'a> {
         group: &mut Group,
     ) -> Result<()> {
         let ids = |id: &str| self.ids.get(id).copied();
-        let tree = TextTree::new(node, &ids);
+        let white_space = |n: Node| {
+            super::props::collect(n, &self.sheet, None)
+                .get("white-space")
+                .map(str::to_owned)
+        };
+        let tree = TextTree::new(node, &ids, &white_space);
         let chars = tree.char_count(0);
         self.text_chars_left = self.text_chars_left.checked_sub(chars).ok_or(Error::LimitExceeded {
             what: "svg text characters",
