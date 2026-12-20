@@ -230,3 +230,22 @@ fn css_motion_path_places_the_element_along_the_path() {
     // auto rotation points the x axis along the path: down
     assert_eq!(rgba(&rotated, None, 1, 1)[3], 0);
 }
+
+#[test]
+fn frame_iterator_renders_lazily_and_matches_the_list() {
+    let iter = Decode::new(WIDTH.as_bytes()).svg_frame_iter(2.0, 100.0).unwrap();
+    assert_eq!(iter.len(), 24);
+    let lazy: Vec<_> = iter.map(Result::unwrap).collect();
+    let list = Decode::new(WIDTH.as_bytes()).svg_frames(2.0, 100.0).unwrap();
+    assert_eq!(lazy.len(), list.len());
+    assert!(
+        lazy.iter()
+            .zip(&list)
+            .all(|(a, b)| a.delay_ms == b.delay_ms && a.image == b.image)
+    );
+    Decode::new(WIDTH.as_bytes()).svg_frame_iter(0.0, 1.0).unwrap_err();
+    let mut iter = Decode::new(WIDTH.as_bytes()).svg_frame_iter(2.0, 1.0).unwrap();
+    assert_eq!(iter.size_hint(), (2, Some(2)));
+    iter.next();
+    assert_eq!(iter.len(), 1);
+}
