@@ -186,7 +186,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     let mut canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
     if let Some(background) = options.svg_metrics.options.background {
-        canvas.put_over(background);
+        canvas.put_blended(background, tree.root.blend);
     }
     let rgba = canvas.into_straight();
     Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(rgba))

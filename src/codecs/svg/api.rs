@@ -108,7 +108,7 @@ impl SvgTree {
 
     /// Draws the document scaled by `transform` (SVG `matrix(a b c d e f)`: user units to output pixels) into a transparent picture of `width` x `height`; what falls outside is cut off.
     pub fn render_with(&self, width: u32, height: u32, transform: [f32; 6]) -> Result<Image> {
-        self.draw(width, height, transform, |ts, budget| {
+        self.draw(width, height, transform, self.tree.root.blend, |ts, budget| {
             render::render_with(&self.tree, width, height, ts, budget)
         })
     }
@@ -118,6 +118,7 @@ impl SvgTree {
         width: u32,
         height: u32,
         transform: [f32; 6],
+        blend: raster::BlendMode,
         render: impl FnOnce(Transform, u64) -> Result<raster::Pixmap>,
     ) -> Result<Image> {
         if width == 0 || height == 0 {
@@ -130,7 +131,7 @@ impl SvgTree {
         let [a, b, c, d, e, f] = transform;
         let mut canvas = render(Transform::from_row(a, b, c, d, e, f), self.limits.max_bytes)?;
         if let Some(background) = self.background {
-            canvas.put_over(background);
+            canvas.put_blended(background, blend);
         }
         Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(canvas.into_straight()))
     }
@@ -190,7 +191,7 @@ impl SvgTree {
         map: impl Fn([u8; 4]) -> [u8; 4] + 'static,
     ) -> Result<Image> {
         let recolor: render::Recolor = std::sync::Arc::new(move |c| recolor::from_rgba8(map(recolor::to_rgba8(c))));
-        self.draw(width, height, transform, |ts, budget| {
+        self.draw(width, height, transform, self.tree.root.blend, |ts, budget| {
             render::render_group_recoloured(&self.tree.root, width, height, ts, budget, Some(recolor))
         })
     }
@@ -321,7 +322,7 @@ impl SvgTree {
         if !find_chain(&self.tree.root, id, &mut chain) {
             return Err(Error::InvalidArgument(format!("no svg element with id {id:?}")));
         }
-        self.draw(width, height, transform, |ts, budget| {
+        self.draw(width, height, transform, raster::BlendMode::Normal, |ts, budget| {
             render::render_group_focused(
                 &self.tree.root,
                 width,
@@ -338,7 +339,7 @@ impl SvgTree {
     pub fn render_element(&self, id: &str, width: u32, height: u32, transform: [f32; 6]) -> Result<Image> {
         let (group, parent) = find(&self.tree.root, Transform::identity(), id)
             .ok_or_else(|| Error::InvalidArgument(format!("no svg element with id {id:?}")))?;
-        self.draw(width, height, transform, |ts, budget| {
+        self.draw(width, height, transform, raster::BlendMode::Normal, |ts, budget| {
             render::render_group(group, width, height, ts.pre_concat(parent), budget)
         })
     }

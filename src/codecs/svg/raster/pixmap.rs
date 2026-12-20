@@ -111,6 +111,19 @@ impl Pixmap {
         }
     }
 
+    /// Like [`Pixmap::put_over`] but the picture is blended onto the backdrop with `blend`.
+    pub fn put_blended(&mut self, color: [u8; 4], blend: BlendMode) {
+        if blend == BlendMode::Normal {
+            return self.put_over(color);
+        }
+        let Some(mut backdrop) = Self::new(self.width, self.height) else {
+            return;
+        };
+        backdrop.put_over(color);
+        backdrop.draw_pixmap(0, 0, self, 1.0, None, blend);
+        self.data.copy_from_slice(backdrop.data());
+    }
+
     pub fn data(&self) -> &[u8] {
         &self.data
     }

@@ -417,3 +417,25 @@ fn use_instances_are_listed_and_hit() {
     assert_eq!(tree.element_at(30.0, 5.0).map(|e| e.id).as_deref(), Some("u2"));
     assert_eq!(tree.element_at(10.0, 5.0).map(|e| e.id).as_deref(), Some("u1"));
 }
+
+#[test]
+fn root_blend_mode_applies_over_the_background() {
+    let svg = |style: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4" style="{style}"><rect width="4" height="4" fill="#ff8000"/></svg>"##
+        )
+    };
+    let options = SvgOptions {
+        background: Some([128, 192, 255, 255]),
+        ..SvgOptions::default()
+    };
+    let multiplied = rgba(&with(&svg("mix-blend-mode:multiply"), &options), 1, 1);
+    assert!(multiplied[0].abs_diff(128) <= 1 && multiplied[1].abs_diff(96) <= 1 && multiplied[2] == 0);
+    assert_eq!(rgba(&with(&svg(""), &options), 1, 1), [255, 128, 0, 255]);
+    let tree = Decode::new(svg("mix-blend-mode:multiply").as_bytes())
+        .svg_options(&options)
+        .svg_tree()
+        .unwrap();
+    let tiled = tree.render_with(4, 4, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
+    assert_eq!(rgba(&tiled, 1, 1), multiplied);
+}
