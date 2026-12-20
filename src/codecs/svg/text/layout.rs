@@ -43,6 +43,8 @@ pub(super) struct PlacedGlyph {
 pub(super) struct Cluster {
     pub byte_idx: usize,
     pub codepoint: char,
+    /// The characters of the source text the cluster stands for (a ligature has several).
+    pub chars: Vec<char>,
     pub width: f32,
     pub advance: f32,
     text_length_spacing: f32,
@@ -106,6 +108,9 @@ fn form_cluster(glyphs: &[Glyph], text: &str, size: f32) -> Cluster {
     Cluster {
         byte_idx: first.byte_idx,
         codepoint: shape::first_char(text, first.byte_idx),
+        chars: text
+            .get(first.byte_idx..first.byte_idx + first.cluster_len)
+            .map_or_else(Vec::new, |t| t.chars().collect()),
         width,
         advance,
         text_length_spacing: 0.0,
@@ -559,13 +564,23 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
                     .iter()
                     .map(|i| &clusters[*i])
                     .filter(|c| c.visible)
-                    .map(|c| crate::codecs::svg::tree::TextCluster {
-                        ch: c.codepoint,
-                        index: char_offset + chunk.text.get(..c.byte_idx).map_or(0, |head| head.chars().count()),
-                        transform: span_ts.pre_concat(c.full_transform()),
-                        advance: c.advance,
-                        ascent: c.ascent,
-                        descent: -c.descent,
+                    .flat_map(|c| {
+                        let first = char_offset + chunk.text.get(..c.byte_idx).map_or(0, |head| head.chars().count());
+                        let split = c.chars.len() > 1 && layout.writing_mode == WritingMode::LeftToRight;
+                        let chars = if split { c.chars.clone() } else { vec![c.codepoint] };
+                        let share = c.advance / chars.len() as f32;
+                        let ts = span_ts.pre_concat(c.full_transform());
+                        chars
+                            .into_iter()
+                            .enumerate()
+                            .map(move |(k, ch)| crate::codecs::svg::tree::TextCluster {
+                                ch,
+                                index: first + k,
+                                transform: ts.pre_translate(share * k as f32, 0.0),
+                                advance: share,
+                                ascent: c.ascent,
+                                descent: -c.descent,
+                            })
                     }),
             );
             let glyphs = members[span_index]

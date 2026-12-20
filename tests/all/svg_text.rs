@@ -129,3 +129,15 @@ fn text_caret_goes_before_or_after_the_nearest_cell() {
     );
     assert_eq!(tree.text_caret_at("nothing", 0.0, 0.0), None);
 }
+
+#[test]
+fn a_cluster_of_several_characters_gets_a_cell_per_character() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"40\"><text id=\"t\" x=\"5\" y=\"30\" font-size=\"20\" font-family=\"sans-serif\">e\u{301}x</text></svg>";
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let cells = tree.text_layout("t").unwrap();
+    assert_eq!(cells.iter().map(|c| c.index).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(cells.iter().map(|c| c.ch).collect::<String>(), "e\u{301}x");
+    assert!((cells[0].advance - cells[1].advance).abs() < 1e-4);
+    assert!((cells[1].transform[4] - cells[0].transform[4] - cells[0].advance).abs() < 1e-3);
+    assert!((cells[2].transform[4] - cells[1].transform[4] - cells[1].advance).abs() < 1e-3);
+}
