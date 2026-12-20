@@ -162,7 +162,7 @@ The renderer is a replacement for resvg on files, but the public surface is `Dec
 
 ## Performance
 
-- Own JPEG XL decoder: the weighted predictor and `decode_channel` (per-sample property lookup), EPF, the serial piece placement in `GlobalModular::apply` and the `GlobalModular::finish` inverse transforms; lossy: EPF copies and pads whole planes per pass, `OutputColour::apply` calls `powf` per sample, Gaborish clones each plane (fuse into one tiled pass as libjxl does).
+- Own JPEG XL decoder: the weighted predictor and `decode_channel` (per-sample property lookup), EPF, the serial piece placement in `GlobalModular::apply` and the `GlobalModular::finish` inverse transforms; lossy: EPF copies and pads whole planes per pass, `OutputColour::apply` calls `powf` per sample for every transfer function except sRGB (a table), Gaborish clones each plane (fuse into one tiled pass as libjxl does).
 - Own JPEG 2000 decoder: `t1::decode_block_half` and `mq::Decoder::decode`, serial packet parsing, per-resolution barriers.
 - SSE4.1 middle level and NEON (aarch64) behind the existing dispatch; kernels in order: YUV to RGB, IDCT, upsampling, forward DCT, CDEF, Wiener, PNG filters, inflate copy loops.
 - AVX-512 where it pays off (VNNI for CDEF/Wiener, large copies).
