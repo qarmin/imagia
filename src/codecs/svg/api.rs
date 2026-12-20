@@ -42,6 +42,20 @@ impl SvgBox {
     }
 }
 
+/// The cell of one laid out character: the box from `(0, -ascent)` to `(advance, descent)` under `transform`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SvgGlyphBox {
+    /// The first character of the cluster (a cluster of several characters or a ligature gives one entry).
+    pub ch: char,
+    /// SVG `matrix(a b c d e f)` from the cell to the user space of the document: its origin is the start of the baseline, so a rotated or path text is rotated too.
+    pub transform: [f32; 6],
+    pub advance: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    /// The axis aligned box of the cell in user space.
+    pub bounds: SvgBox,
+}
+
 /// An element with an `id` and where it is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SvgElement {
@@ -215,6 +229,14 @@ impl SvgTree {
         super::shapes_api::collect(&self.tree.root)
     }
 
+    /// The character cells of the `text` elements inside the element with this `id` (the element itself when it is a `text`), in layout order grouped by span, with the fonts of this tree; invisible characters (`visibility`, clipped by `x`/`y` lists) are left out. `None` for an unknown id, empty when it holds no text.
+    pub fn text_layout(&self, id: &str) -> Option<Vec<SvgGlyphBox>> {
+        let (group, parent) = find(&self.tree.root, Transform::identity(), id)?;
+        let mut out = Vec::new();
+        collect_text(group, parent, &mut out);
+        Some(out)
+    }
+
     /// The first element with this `id`.
     pub fn element(&self, id: &str) -> Option<SvgElement> {
         let (group, parent) = find(&self.tree.root, Transform::identity(), id)?;
@@ -286,4 +308,24 @@ fn blend_over(dst: &mut [u8], src: &[u8]) {
         dst[i] = value.min(MAX) as u8;
     }
     dst[3] = ((out_a + MAX / 2) / MAX) as u8;
+}
+
+fn collect_text(group: &tree::Group, parent: Transform, out: &mut Vec<SvgGlyphBox>) {
+    let own = parent.pre_concat(group.transform);
+    for cell in group.text.iter().flat_map(|cells| cells.iter()) {
+        let transform = own.pre_concat(cell.transform);
+        let rect = Rect::from_xywh(0.0, -cell.ascent, cell.advance, cell.ascent + cell.descent).and_then(|r| r.transform(transform));
+        let (a, b, c, d, e, f) = (transform.sx, transform.ky, transform.kx, transform.sy, transform.tx, transform.ty);
+        out.push(SvgGlyphBox {
+            ch: cell.ch,
+            transform: [a, b, c, d, e, f],
+            advance: cell.advance,
+            ascent: cell.ascent,
+            descent: cell.descent,
+            bounds: rect.map_or(SvgBox { x: e, y: f, width: 0.0, height: 0.0 }, SvgBox::from_rect),
+        });
+    }
+    for child in child_groups(group) {
+        collect_text(child, own, out);
+    }
 }

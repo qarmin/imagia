@@ -71,6 +71,7 @@ impl<'a> Builder<'a> {
             width: bbox.width(),
             height: bbox.height(),
         });
+        inner.text = Some(Rc::new(laid.clusters));
         for span in &laid.spans {
             emit_span(
                 span,

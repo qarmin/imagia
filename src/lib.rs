@@ -117,7 +117,7 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
 #[cfg(feature = "svg")]
 pub use codecs::{
-    SvgBox, SvgElement, SvgFit, SvgFonts, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
+    SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
 };
 pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
 pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};

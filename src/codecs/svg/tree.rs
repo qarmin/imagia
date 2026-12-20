@@ -40,6 +40,18 @@ pub(super) struct Group {
     pub children: Vec<Node>,
     /// The `id` of the element, unless it was drawn through a `use`.
     pub id: Option<Rc<str>>,
+    /// The laid out characters of a `text` element, in the space of the group's parent.
+    pub text: Option<Rc<Vec<TextCluster>>>,
+}
+
+/// One character cell of laid out text: the box `0, -ascent` to `advance, descent` under `transform`.
+#[derive(Clone, Copy)]
+pub(super) struct TextCluster {
+    pub ch: char,
+    pub transform: super::raster::Transform,
+    pub advance: f32,
+    pub ascent: f32,
+    pub descent: f32,
 }
 
 /// The element `context-fill` and `context-stroke` paint servers of the descendants refer to.
@@ -67,6 +79,7 @@ impl Group {
             markers: false,
             children: Vec::new(),
             id: None,
+            text: None,
         }
     }
 

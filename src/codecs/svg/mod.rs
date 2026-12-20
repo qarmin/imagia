@@ -34,7 +34,7 @@ mod units;
 pub(crate) use units::Metrics;
 mod viewbox;
 
-pub use api::{SvgBox, SvgElement, SvgFit, SvgTree};
+pub use api::{SvgBox, SvgElement, SvgFit, SvgGlyphBox, SvgTree};
 pub use options::{SvgOptions, SvgResolver};
 use roxmltree::{Document, ParsingOptions};
 pub use shapes_api::{SvgPaint, SvgSegment, SvgShape};

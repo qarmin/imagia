@@ -120,7 +120,7 @@ pub(crate) use svg::Metrics as SvgMetrics;
 #[cfg(feature = "svg")]
 pub(crate) use svg::resources::intern as intern_svg_dir;
 #[cfg(feature = "svg")]
-pub use svg::{SvgBox, SvgElement, SvgFit, SvgFonts, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree};
+pub use svg::{SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree};
 
 /// A gzip stream whose content is an SVG document (`.svgz`); detection inflates only the head.
 pub(crate) fn looks_like_svgz(bytes: &[u8]) -> bool {

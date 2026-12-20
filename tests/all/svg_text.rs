@@ -63,3 +63,17 @@ fn text_decoration_style_changes_the_line_shape() {
     }
     assert!(bytes(&underline(" wavy")) == bytes(&underline(";text-decoration-style:wavy")));
 }
+
+#[test]
+fn text_layout_lists_character_cells() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text id="t" x="5" y="30" font-size="20" font-family="sans-serif">Ixo</text><rect id="r" width="1" height="1"/></svg>"#;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let cells = tree.text_layout("t").unwrap();
+    assert_eq!(cells.iter().map(|c| c.ch).collect::<String>(), "Ixo");
+    assert!((cells[0].transform[4] - 5.0).abs() < 1e-3 && (cells[0].transform[5] - 30.0).abs() < 1e-3);
+    assert!(cells.windows(2).all(|w| w[1].transform[4] > w[0].transform[4]));
+    assert!((cells[1].transform[4] - cells[0].transform[4] - cells[0].advance).abs() < 1e-3);
+    assert!(cells.iter().all(|c| c.ascent > 0.0 && c.bounds.height > 0.0));
+    assert!(tree.text_layout("r").unwrap().is_empty());
+    assert!(tree.text_layout("missing").is_none());
+}

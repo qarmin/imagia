@@ -82,6 +82,7 @@ pub(super) struct LaidSpan {
 
 pub(super) struct Laid {
     pub spans: Vec<LaidSpan>,
+    pub clusters: Vec<crate::codecs::svg::tree::TextCluster>,
     pub bbox: Option<Rect>,
 }
 
@@ -479,6 +480,7 @@ fn clusters_box<'a>(clusters: impl Iterator<Item = &'a Cluster>) -> Option<Rect>
 
 pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
     let mut spans = Vec::new();
+    let mut cells = Vec::new();
     let mut bbox: Option<Rect> = None;
     let (mut char_offset, mut last_x, mut last_y) = (0usize, 0.0f32, 0.0f32);
     let union = |bbox: &mut Option<Rect>, r: Rect| *bbox = Some(bbox.map_or(r, |b| b.union(&r)));
@@ -542,6 +544,15 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
                 continue;
             };
             union(&mut bbox, span_bounds);
+            cells.extend(members[span_index].iter().map(|i| &clusters[*i]).filter(|c| c.visible).map(|c| {
+                crate::codecs::svg::tree::TextCluster {
+                    ch: c.codepoint,
+                    transform: span_ts.pre_concat(c.full_transform()),
+                    advance: c.advance,
+                    ascent: c.ascent,
+                    descent: -c.descent,
+                }
+            }));
             let glyphs = members[span_index]
                 .iter()
                 .map(|i| &clusters[*i])
@@ -577,5 +588,9 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
         last_x = x + current.0;
         last_y = y + current.1;
     }
-    Laid { spans, bbox }
+    Laid {
+        spans,
+        clusters: cells,
+        bbox,
+    }
 }
