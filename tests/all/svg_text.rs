@@ -74,6 +74,12 @@ fn text_layout_lists_character_cells() {
     assert!(cells.windows(2).all(|w| w[1].transform[4] > w[0].transform[4]));
     assert!((cells[1].transform[4] - cells[0].transform[4] - cells[0].advance).abs() < 1e-3);
     assert!(cells.iter().all(|c| c.ascent > 0.0 && c.bounds.height > 0.0));
+    assert_eq!(cells.iter().map(|c| c.index).collect::<Vec<_>>(), [0, 1, 2]);
+    let middle = &cells[1];
+    let (x, y) = (middle.bounds.x + middle.bounds.width / 2.0, middle.bounds.y + middle.bounds.height / 2.0);
+    assert_eq!(tree.text_index_at("t", x, y), Some(1));
+    assert_eq!(tree.text_index_at("t", 500.0, 500.0), None);
+    assert_eq!(tree.text_range("t", 1..3).unwrap().len(), 2);
     assert!(tree.text_layout("r").unwrap().is_empty());
     assert!(tree.text_layout("missing").is_none());
 }

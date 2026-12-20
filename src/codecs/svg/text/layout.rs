@@ -547,6 +547,7 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
             cells.extend(members[span_index].iter().map(|i| &clusters[*i]).filter(|c| c.visible).map(|c| {
                 crate::codecs::svg::tree::TextCluster {
                     ch: c.codepoint,
+                    index: char_offset + chunk.text.get(..c.byte_idx).map_or(0, |head| head.chars().count()),
                     transform: span_ts.pre_concat(c.full_transform()),
                     advance: c.advance,
                     ascent: c.ascent,

@@ -47,6 +47,8 @@ impl SvgBox {
 pub struct SvgGlyphBox {
     /// The first character of the cluster (a cluster of several characters or a ligature gives one entry).
     pub ch: char,
+    /// Position of the character in the text of the element (white space as the layout collapsed it is not renumbered), in source order; the list is in layout order, so a right to left run has descending indices.
+    pub index: usize,
     /// SVG `matrix(a b c d e f)` from the cell to the user space of the document: its origin is the start of the baseline, so a rotated or path text is rotated too.
     pub transform: [f32; 6],
     pub advance: f32,
@@ -64,6 +66,8 @@ pub struct SvgElement {
     pub bounds: Option<SvgBox>,
     /// The same with the reach of strokes and filter regions.
     pub stroke_bounds: Option<SvgBox>,
+    /// The object bounding box in the element's own user space (its `transform` and those of its ancestors not applied), what `objectBoundingBox` units refer to.
+    pub object_box: Option<SvgBox>,
 }
 
 /// A parsed SVG document that can be drawn many times (at several sizes, with a transform) without parsing again.
@@ -205,6 +209,11 @@ impl SvgTree {
         self.render_with(width, height, [sx as f32, 0.0, 0.0, sy as f32, tx as f32, ty as f32])
     }
 
+    /// The box of the geometry of everything the document draws, without strokes and filter regions (the object bounding box of the root); `None` for an empty document.
+    pub fn object_bounds(&self) -> Option<SvgBox> {
+        render::group_bounds(&self.tree.root, Transform::identity(), false).map(SvgBox::from_rect)
+    }
+
     /// The box of everything the document draws (strokes and filter regions included), the "drawing area"; `None` for an empty document.
     pub fn drawing_box(&self) -> Option<SvgBox> {
         render::group_bounds(&self.tree.root, Transform::identity(), true).map(SvgBox::from_rect)
@@ -242,6 +251,22 @@ impl SvgTree {
         let mut out = Vec::new();
         collect_text(group, parent, &mut out);
         Some(out)
+    }
+
+    /// The index (see [`SvgGlyphBox::index`]) of the character cell of the text of element `id` that contains the point (user space), for a caret or a selection start; the nearest cell on the same line when the point is between cells is not searched. `None` when no cell contains it.
+    pub fn text_index_at(&self, id: &str, x: f32, y: f32) -> Option<usize> {
+        let point = raster::Point::new(x, y);
+        self.text_layout(id)?.into_iter().find_map(|cell| {
+            let [a, b, c, d, e, f] = cell.transform;
+            let local = Transform::from_row(a, b, c, d, e, f).invert()?.map(point);
+            let inside = local.x >= 0.0 && local.x <= cell.advance && local.y >= -cell.ascent && local.y <= cell.descent;
+            inside.then_some(cell.index)
+        })
+    }
+
+    /// The cells of the characters with an index in `range`, for drawing a selection.
+    pub fn text_range(&self, id: &str, range: std::ops::Range<usize>) -> Option<Vec<SvgGlyphBox>> {
+        Some(self.text_layout(id)?.into_iter().filter(|c| range.contains(&c.index)).collect())
     }
 
     /// The first element with this `id`.
@@ -285,6 +310,12 @@ fn describe(group: &tree::Group, parent: Transform) -> SvgElement {
         id,
         bounds: render::group_bounds(group, parent, false).map(SvgBox::from_rect),
         stroke_bounds: render::group_bounds(group, parent, true).map(SvgBox::from_rect),
+        object_box: render::object_bbox(&group.children).map(|b| SvgBox {
+            x: b.x,
+            y: b.y,
+            width: b.width,
+            height: b.height,
+        }),
     }
 }
 
@@ -344,6 +375,7 @@ fn collect_text(group: &tree::Group, parent: Transform, out: &mut Vec<SvgGlyphBo
         let (a, b, c, d, e, f) = (transform.sx, transform.ky, transform.kx, transform.sy, transform.tx, transform.ty);
         out.push(SvgGlyphBox {
             ch: cell.ch,
+            index: cell.index,
             transform: [a, b, c, d, e, f],
             advance: cell.advance,
             ascent: cell.ascent,

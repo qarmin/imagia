@@ -48,6 +48,8 @@ pub(super) struct Group {
 #[derive(Clone, Copy)]
 pub(super) struct TextCluster {
     pub ch: char,
+    /// Index of the character among the characters of the text element, in source order.
+    pub index: usize,
     pub transform: super::raster::Transform,
     pub advance: f32,
     pub ascent: f32,

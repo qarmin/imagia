@@ -86,6 +86,10 @@ fn elements_have_boxes() {
     );
     let stroked = red.stroke_bounds.unwrap();
     assert!(stroked.width >= 14.0 && stroked.x <= 38.0);
+    let own = red.object_box.unwrap();
+    assert_eq!((own.x, own.y, own.width, own.height), (0.0, 0.0, 10.0, 10.0));
+    let root = tree.object_bounds().unwrap();
+    assert_eq!((root.x, root.width), (0.0, 50.0));
     assert!(tree.element("hidden").is_none());
     let area = tree.drawing_box().unwrap();
     assert!(area.x <= 0.0 && area.x + area.width >= 52.0);
