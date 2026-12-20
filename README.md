@@ -42,7 +42,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | Radiance HDR, PFM, DPX | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
 | PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
-| SVG | static subset: shapes, paths, gradients, patterns, markers, clip paths, masks, blend modes, `use`, CSS, filters, embedded images, text (system fonts or `Decode::svg_fonts`) | no | own interpreter; rasteriser, path data and attribute grammar are own; XML, CSS, font files (`fontdb`), shaping (HarfRust) and glyph outlines (skrifa) from crates |
+| SVG | shapes, paths, gradients, patterns, markers, clip paths, masks, blend modes, `use`, CSS, filters, embedded images, text (system fonts, `Decode::svg_fonts` or `@font-face` data URLs), SMIL and CSS animations drawn at a moment or as frames | no | own interpreter; rasteriser, path data and attribute grammar are own; XML, CSS, font files (`fontdb`), shaping (HarfRust) and glyph outlines (skrifa) from crates |
 | GIF, BMP, ICO, TGA, QOI, PNM, ICNS and others | yes | yes | own |
 | DICOM RLE | yes | yes | own |
 | resizing | | | `fast_image_resize` crate |
