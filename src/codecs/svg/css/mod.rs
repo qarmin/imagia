@@ -91,6 +91,8 @@ pub struct Rule<'a> {
 pub struct StyleSheet<'a> {
     pub rules: Vec<Rule<'a>>,
     pub keyframes: Vec<Keyframes<'a>>,
+    /// The declarations of every `@font-face` rule.
+    pub font_faces: Vec<Vec<Declaration<'a>>>,
 }
 
 /// An `@keyframes` rule: frames at offsets 0 to 1, in source order.
@@ -105,6 +107,7 @@ impl<'a> StyleSheet<'a> {
         StyleSheet {
             rules: Vec::new(),
             keyframes: Vec::new(),
+            font_faces: Vec::new(),
         }
     }
     pub fn parse_more(&mut self, text: &'a str) {
@@ -119,7 +122,7 @@ impl<'a> StyleSheet<'a> {
                 break;
             }
 
-            let _ = consume_statement(&mut s, &mut self.rules, &mut self.keyframes);
+            let _ = consume_statement(&mut s, &mut self.rules, &mut self.keyframes, &mut self.font_faces);
         }
 
         s.at_end();
@@ -164,19 +167,31 @@ fn consume_statement<'a>(
     s: &mut Stream<'a>,
     rules: &mut Vec<Rule<'a>>,
     keyframes: &mut Vec<Keyframes<'a>>,
+    font_faces: &mut Vec<Vec<Declaration<'a>>>,
 ) -> Result<(), Error> {
     if s.curr_byte() == Ok(b'@') {
         s.advance(1);
-        consume_at_rule(s, keyframes)
+        consume_at_rule(s, keyframes, font_faces)
     } else {
         consume_rule_set(s, rules)
     }
 }
 
-fn consume_at_rule<'a>(s: &mut Stream<'a>, keyframes: &mut Vec<Keyframes<'a>>) -> Result<(), Error> {
+fn consume_at_rule<'a>(
+    s: &mut Stream<'a>,
+    keyframes: &mut Vec<Keyframes<'a>>,
+    font_faces: &mut Vec<Vec<Declaration<'a>>>,
+) -> Result<(), Error> {
     let name = s.consume_ident()?;
     if name.ends_with("keyframes") {
         return consume_keyframes(s, keyframes);
+    }
+    if name == "font-face" {
+        s.skip_spaces_and_comments()?;
+        s.consume_byte(b'{')?;
+        font_faces.push(consume_declarations(s));
+        s.try_consume_byte(b'}');
+        return Ok(());
     }
 
     s.skip_bytes(|c| c != b';' && c != b'{');

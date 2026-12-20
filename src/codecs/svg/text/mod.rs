@@ -5,6 +5,7 @@ mod chunks;
 mod colr;
 mod decoration;
 mod features;
+mod font_face;
 mod fonts;
 mod layout;
 mod model;
@@ -17,6 +18,7 @@ mod transform;
 
 use std::sync::Arc;
 
+pub(super) use font_face::from_sheet as font_faces;
 pub use fonts::{FontCache, GlyphBitmap, SvgFonts};
 use layout::LaidSpan;
 use model::{Line, SpanStyle};

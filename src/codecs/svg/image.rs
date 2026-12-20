@@ -272,7 +272,7 @@ fn raw_href<'a>(node: Node<'a, 'a>) -> Option<&'a str> {
     find(None).or_else(|| find(Some(XLINK_NS))).map(str::trim)
 }
 
-fn decode_data_url(url: &str) -> Option<Vec<u8>> {
+pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
     let head = url.get(..DATA_SCHEME.len())?;
     if !head.eq_ignore_ascii_case(DATA_SCHEME) {
         return None;

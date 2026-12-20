@@ -141,3 +141,61 @@ fn a_cluster_of_several_characters_gets_a_cell_per_character() {
     assert!((cells[1].transform[4] - cells[0].transform[4] - cells[0].advance).abs() < 1e-3);
     assert!((cells[2].transform[4] - cells[1].transform[4] - cells[1].advance).abs() < 1e-3);
 }
+
+fn percent_encoded(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("%{b:02X}")).collect()
+}
+
+fn woff_of(sfnt: &[u8]) -> Vec<u8> {
+    let tables = u16::from_be_bytes([sfnt[4], sfnt[5]]) as usize;
+    let mut head = Vec::new();
+    head.extend_from_slice(b"wOFF");
+    head.extend_from_slice(&sfnt[..4]);
+    head.extend_from_slice(&[0; 4]);
+    head.extend_from_slice(&(tables as u16).to_be_bytes());
+    head.extend_from_slice(&[0; 2]);
+    head.extend_from_slice(&(sfnt.len() as u32).to_be_bytes());
+    head.resize(44, 0);
+    let mut directory = Vec::new();
+    let mut body = Vec::new();
+    let base = 44 + tables * 20;
+    for i in 0..tables {
+        let entry = 12 + i * 16;
+        let length = u32::from_be_bytes(sfnt[entry + 12..entry + 16].try_into().unwrap()) as usize;
+        let offset = u32::from_be_bytes(sfnt[entry + 8..entry + 12].try_into().unwrap()) as usize;
+        let data = &sfnt[offset..offset + length];
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(data, 6);
+        let stored = if packed.len() < length { packed } else { data.to_vec() };
+        directory.extend_from_slice(&sfnt[entry..entry + 4]);
+        directory.extend_from_slice(&((base + body.len()) as u32).to_be_bytes());
+        directory.extend_from_slice(&(stored.len() as u32).to_be_bytes());
+        directory.extend_from_slice(&(length as u32).to_be_bytes());
+        directory.extend_from_slice(&sfnt[entry + 4..entry + 8]);
+        body.extend_from_slice(&stored);
+        body.resize(body.len().div_ceil(4) * 4, 0);
+    }
+    [head, directory, body].concat()
+}
+
+#[test]
+fn font_face_with_a_data_url_supplies_the_family() {
+    let font = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/svg_fonts/LastResortTest.ttf"
+    ))
+    .unwrap();
+    let document = |src: &str, family: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><style>@font-face {{ font-family: 'Embedded'; src: url('{src}') format('truetype'); }}</style><text x="5" y="30" font-size="28" font-family="{family}">Ixo</text></svg>"#
+        )
+    };
+    let render = |svg: String| Decode::new(svg.as_bytes()).run().unwrap();
+    let url = format!("data:font/ttf;charset=utf-8,{}", percent_encoded(&font));
+    let embedded = render(document(&url, "Embedded"));
+    let other = render(document(&url, "sans-serif"));
+    assert!(bytes(&embedded) != bytes(&other));
+    let woff_url = format!("data:font/woff;charset=utf-8,{}", percent_encoded(&woff_of(&font)));
+    assert!(bytes(&render(document(&woff_url, "Embedded"))) == bytes(&embedded));
+    let broken = render(document("data:font/ttf;charset=utf-8,%00%01", "Embedded"));
+    assert!(bytes(&broken) != bytes(&embedded));
+}

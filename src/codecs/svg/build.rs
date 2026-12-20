@@ -285,6 +285,10 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn root(&mut self, root: Node<'a, 'a>) -> Result<tree::Tree> {
+        let faces = super::text::font_faces(&self.sheet);
+        if !faces.is_empty() {
+            self.font_set = Some(self.font_set.clone().unwrap_or_default().with_faces(faces));
+        }
         let props = self.props(root);
         let (scope, view_box, width, height) = Self::intrinsic(root, &props, self.metrics);
         let mut scope = scope;

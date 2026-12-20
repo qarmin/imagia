@@ -113,6 +113,25 @@ impl SvgFonts {
     pub fn is_empty(&self) -> bool {
         self.db.is_empty()
     }
+
+    /// Loads a font under `family`; `weight` and `style` override what the file says.
+    pub(super) fn add_face(&mut self, family: &str, weight: Option<u16>, style: Option<fontdb::Style>, data: Vec<u8>) {
+        let db = Arc::make_mut(&mut self.db);
+        for id in db.load_font_source(Source::Binary(Arc::new(data))) {
+            let Some(mut info) = db.face(id).cloned() else {
+                continue;
+            };
+            db.remove_face(id);
+            info.families = vec![(family.to_owned(), fontdb::Language::English_UnitedStates)];
+            if let Some(weight) = weight {
+                info.weight = fontdb::Weight(weight);
+            }
+            if let Some(style) = style {
+                info.style = style;
+            }
+            db.push_face_info(info);
+        }
+    }
 }
 
 /// Installed families that commonly stand for the CSS generic families, the best known first.
