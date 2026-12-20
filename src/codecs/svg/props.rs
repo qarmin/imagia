@@ -59,6 +59,9 @@ const PRESENTATION: &[&str] = &[
     "translate",
     "rotate",
     "scale",
+    "offset-path",
+    "offset-distance",
+    "offset-rotate",
     "transform-origin",
     "transform-box",
     "background-color",
@@ -129,6 +132,9 @@ const CSS_ONLY: &[&str] = &[
     "translate",
     "rotate",
     "scale",
+    "offset-path",
+    "offset-distance",
+    "offset-rotate",
 ];
 /// The CSS shorthand that sets all marker properties; as an attribute it is ignored.
 const MARKER_SHORTHAND: &str = "marker";
@@ -358,12 +364,17 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Opti
     Props(map)
 }
 
-/// CSS `translate`, `rotate` and `scale` apply before `transform`, in that order; only the plain forms are handled.
+/// CSS `translate`, `rotate`, `scale` and the motion path (`offset-*`) apply before `transform`, in that order; only the plain forms are handled.
 fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) {
     let translate = map.remove("translate").and_then(|v| individual("translate", &v, 1..=2));
     let rotate = map.remove("rotate").and_then(|v| individual("rotate", &v, 1..=1));
     let scale = map.remove("scale").and_then(|v| individual("scale", &v, 1..=2));
-    let parts: Vec<String> = [translate, rotate, scale].into_iter().flatten().collect();
+    let offset = map.remove("offset-path").and_then(|path| {
+        let distance = map.remove("offset-distance");
+        let turn = map.remove("offset-rotate");
+        super::smil::motion::css_offset(&path, distance.as_deref(), turn.as_deref())
+    });
+    let parts: Vec<String> = [translate, rotate, scale, offset].into_iter().flatten().collect();
     if parts.is_empty() {
         return;
     }

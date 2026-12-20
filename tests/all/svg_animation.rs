@@ -210,3 +210,23 @@ fn keyframe_timing_function_eases_its_own_segment() {
     assert_eq!(stepped, 0);
     assert!(rgba(&svg("animation-timing-function: steps(2, jump-end)"), Some(3.0), 1, 1)[3].abs_diff(128) <= 1);
 }
+
+#[test]
+fn css_motion_path_places_the_element_along_the_path() {
+    let svg = |style: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="4"><style>@keyframes go {{ from {{ offset-distance: 0% }} to {{ offset-distance: 100% }} }}</style><rect width="2" height="4" fill="#f00" style="{style}"/></svg>"##
+        )
+    };
+    let fixed = svg("offset-path: path('M0 0 L20 0'); offset-distance: 10px; offset-rotate: 0deg");
+    assert_eq!(rgba(&fixed, None, 11, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(&fixed, None, 1, 1)[3], 0);
+    let half = svg("offset-path: path('M0 0 L20 0'); offset-distance: 50%; offset-rotate: 0deg");
+    assert_eq!(rgba(&half, None, 11, 1), [255, 0, 0, 255]);
+    let animated = svg("offset-path: path('M0 0 L20 0'); offset-rotate: 0deg; animation: go 4s linear forwards");
+    assert_eq!(rgba(&animated, Some(2.0), 11, 1), [255, 0, 0, 255]);
+    assert_eq!(rgba(&animated, Some(4.0), 21, 1), [255, 0, 0, 255]);
+    let rotated = svg("offset-path: path('M0 0 L0 20'); offset-distance: 0px");
+    // auto rotation points the x axis along the path: down
+    assert_eq!(rgba(&rotated, None, 1, 1)[3], 0);
+}
