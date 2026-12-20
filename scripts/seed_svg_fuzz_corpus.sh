@@ -11,3 +11,5 @@ while IFS= read -r -d '' f; do
     count=$((count + 1))
 done < <(find "$suite" -name '*.svg' -size -200k -print0)
 echo "seeded $count files into $out"
+cp "$root"/scripts/svg_fuzz_seeds/*.svg "$out"/
+echo "seeded the hand written files of scripts/svg_fuzz_seeds"
