@@ -288,6 +288,14 @@ pub(crate) fn avif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<c
     guard("avif", || avif::adapter::decode_frames(bytes, options))
 }
 
+#[cfg(feature = "avif")]
+pub(crate) use avif::adapter::Frames as AvifFrames;
+
+#[cfg(feature = "avif")]
+pub(crate) fn avif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<AvifFrames> {
+    AvifFrames::open(bytes, options)
+}
+
 #[cfg(feature = "jxl")]
 pub(crate) use jxl::Frames as JxlFrames;
 

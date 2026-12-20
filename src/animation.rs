@@ -88,7 +88,7 @@ pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptio
     Ok(())
 }
 
-/// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, every other format (animated AVIF included) decodes all frames first.
+/// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, AVIF sequences are decoded one frame ahead on a helper thread, every other format decodes all frames first.
 pub struct FrameIter {
     inner: FrameSource,
 }
@@ -103,6 +103,8 @@ enum FrameSource {
     Webp(Box<crate::codecs::WebpFrames>),
     #[cfg(feature = "jxl")]
     Jxl(Box<crate::codecs::JxlFrames>),
+    #[cfg(feature = "avif")]
+    Avif(Box<crate::codecs::AvifFrames>),
 }
 
 impl Iterator for FrameIter {
@@ -121,6 +123,8 @@ impl Iterator for FrameIter {
             FrameSource::Webp(frames) => frames.next(),
             #[cfg(feature = "jxl")]
             FrameSource::Jxl(frames) => frames.next(),
+            #[cfg(feature = "avif")]
+            FrameSource::Avif(frames) => frames.next(),
         }
     }
 }
@@ -130,6 +134,12 @@ pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) 
     if format == Format::Jxl {
         return Ok(FrameIter {
             inner: FrameSource::Jxl(Box::new(crate::codecs::jxl_frame_iter(bytes, options)?)),
+        });
+    }
+    #[cfg(feature = "avif")]
+    if format == Format::Avif {
+        return Ok(FrameIter {
+            inner: FrameSource::Avif(Box::new(crate::codecs::avif_frame_iter(bytes, options)?)),
         });
     }
     #[cfg(feature = "gif")]
