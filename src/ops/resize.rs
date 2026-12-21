@@ -91,6 +91,7 @@ struct Band<'a> {
     region: SourceBox,
     width: u32,
     height: u32,
+    mul_div_alpha: bool,
 }
 
 impl Band<'_> {
@@ -108,6 +109,7 @@ impl Band<'_> {
         };
         let options = ResizeOptions::new()
             .resize_alg(self.alg)
+            .use_alpha(self.mul_div_alpha)
             .crop(left, band_top, w, band_bottom - band_top);
         Resizer::new()
             .resize(self.src, &mut dst, &options)
@@ -144,6 +146,11 @@ impl Image {
         self.resize_region(None, width, height, filter, 1)
     }
 
+    /// [`Image::resize`] of a picture whose colour is already multiplied by its alpha: every channel is resampled as it is.
+    pub fn resize_premultiplied(&self, width: u32, height: u32, filter: Filter) -> Result<Self> {
+        self.resize_band(None, width, height, filter, 1, false)
+    }
+
     /// [`Image::resize`] with the output rows spread over up to `threads` threads (0 = all cores); each band is rounded on its own, so samples may differ from one pass by a level or two.
     pub fn resize_threads(&self, width: u32, height: u32, filter: Filter, threads: usize) -> Result<Self> {
         self.resize_region(None, width, height, filter, threads)
@@ -175,6 +182,18 @@ impl Image {
         filter: Filter,
         threads: usize,
     ) -> Result<Self> {
+        self.resize_band(source, width, height, filter, threads, self.color().has_alpha())
+    }
+
+    fn resize_band(
+        &self,
+        source: Option<SourceBox>,
+        width: u32,
+        height: u32,
+        filter: Filter,
+        threads: usize,
+        mul_div_alpha: bool,
+    ) -> Result<Self> {
         if width == 0 || height == 0 {
             return Err(Error::InvalidArgument("resize to an empty image".into()));
         }
@@ -193,7 +212,7 @@ impl Image {
         let pt = pixel_type(self.color(), wide);
         let max = u32::from(self.max_value());
         // the library premultiplies with 16-bit arithmetic, so alpha of a shallower picture has to span 0..=65535
-        let stretch = wide && self.color().has_alpha() && max != u32::from(u16::MAX);
+        let stretch = wide && mul_div_alpha && max != u32::from(u16::MAX);
         let stretched;
         let bytes: &[u8] = match self.pixels() {
             Pixels::U8(v) => v,
@@ -215,6 +234,7 @@ impl Image {
             region,
             width,
             height,
+            mul_div_alpha,
         };
         let row_samples = width as usize * self.color().channels();
         let pixels = if wide {

@@ -259,7 +259,8 @@ mod resize {
             let pt = pixel_type(self.color());
             let src = ImageRef::new(self.width(), self.height(), &bytes, pt).map_err(|e| invalid(e.to_string()))?;
             let mut dst = FirImage::new(width, height, pt);
-            let mut options = ResizeOptions::new().resize_alg(filter.alg());
+            // alpha is premultiplied above, so the resizer must not multiply it again (nor treat the K of CMYK as alpha)
+            let mut options = ResizeOptions::new().resize_alg(filter.alg()).use_alpha(false);
             if let Some((left, top, w, h)) = source {
                 let inside = left >= 0.0
                     && top >= 0.0

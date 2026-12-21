@@ -65,3 +65,64 @@ fn imagemagick_filters_keep_a_ramp_monotonic_enough() {
         assert!(row[2] < row[8] && row[8] < row[13], "{filter:?} {row:?}");
     }
 }
+
+#[test]
+fn cmyk_resizes_without_treating_black_as_alpha() {
+    let image = Image::from_u8(8, 1, ColorType::Cmyk, [200u8, 100, 50, 10].repeat(8)).unwrap();
+    let small = image.resize(3, 1, Filter::Bilinear).unwrap();
+    for px in small.as_u8().unwrap().chunks(4) {
+        assert!(
+            px.iter().zip([200u8, 100, 50, 10]).all(|(a, b)| a.abs_diff(b) <= 1),
+            "{px:?}"
+        );
+    }
+}
+
+#[test]
+fn premultiplied_pixels_resize_as_they_are() {
+    let mut data = Vec::new();
+    for x in 0..8u8 {
+        data.extend_from_slice(if x < 4 { &[100, 50, 25, 128] } else { &[0, 0, 0, 0] });
+    }
+    let image = Image::from_u8(8, 1, ColorType::Rgba, data).unwrap();
+    let half = image.resize_premultiplied(2, 1, Filter::Box).unwrap();
+    let px = half.as_u8().unwrap();
+    assert!(
+        px[..4]
+            .iter()
+            .zip([100u8, 50, 25, 128])
+            .all(|(a, b)| a.abs_diff(b) <= 1),
+        "{px:?}"
+    );
+    assert!(px[4..].iter().all(|&s| s <= 1), "{px:?}");
+}
+
+#[test]
+fn float_cmyk_and_alpha_edges_resize_once_premultiplied() {
+    let cmyk = imagia::FloatImage::new(8, 1, ColorType::Cmyk, [0.8f32, 0.4, 0.2, 0.1].repeat(8)).unwrap();
+    let small = cmyk.resize(3, 1, Filter::Bilinear).unwrap();
+    for px in small.data().chunks(4) {
+        assert!(
+            px.iter()
+                .zip([0.8f32, 0.4, 0.2, 0.1])
+                .all(|(a, b)| (a - b).abs() < 1e-4),
+            "{px:?}"
+        );
+    }
+    let mut data = Vec::new();
+    for x in 0..8 {
+        data.extend_from_slice(if x < 4 {
+            &[1.0f32, 0.0, 0.0, 1.0]
+        } else {
+            &[0.0, 0.0, 1.0, 0.25]
+        });
+    }
+    let edge = imagia::FloatImage::new(8, 1, ColorType::Rgba, data).unwrap();
+    let half = edge.resize(1, 1, Filter::Box).unwrap();
+    let px = half.data();
+    // premultiplied box average: red 1.0 / (1.0 + 0.25), blue 0.25 / 1.25, alpha (1.0 + 0.25) / 2
+    assert!(
+        (px[0] - 0.8).abs() < 1e-3 && (px[2] - 0.2).abs() < 1e-3 && (px[3] - 0.625).abs() < 1e-3,
+        "{px:?}"
+    );
+}
