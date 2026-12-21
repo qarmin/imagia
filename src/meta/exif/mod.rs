@@ -62,6 +62,10 @@ impl Tag {
         ifd: Ifd::Exif,
         id: 0x927C,
     };
+    pub const LENS_MODEL: Self = Self {
+        ifd: Ifd::Exif,
+        id: 0xA434,
+    };
     pub const GPS_LATITUDE: Self = Self {
         ifd: Ifd::Gps,
         id: 0x0002,
@@ -499,6 +503,14 @@ impl Exif {
 
     pub fn model(&self) -> Option<String> {
         self.text(Tag::MODEL)
+    }
+
+    pub fn lens_model(&self) -> Option<String> {
+        self.text(Tag::LENS_MODEL)
+    }
+
+    pub fn software(&self) -> Option<String> {
+        self.text(Tag::SOFTWARE)
     }
 
     pub fn date_time_original(&self) -> Option<String> {

@@ -81,7 +81,9 @@ fn sample(little: bool) -> Vec<u8> {
     };
     let mut taken = Builder::ascii("2024:05:06 07:08:09");
     taken.0 = 0x9003;
-    let exif_ifd = b.ifd(&[exposure, iso, taken], 0);
+    let mut lens = Builder::ascii("Zoom 24-70");
+    lens.0 = 0xA434;
+    let exif_ifd = b.ifd(&[exposure, iso, taken, lens], 0);
     let mut lat_ref = Builder::ascii("S");
     lat_ref.0 = 1;
     let lat = (
@@ -105,9 +107,11 @@ fn sample(little: bool) -> Vec<u8> {
     model.0 = 0x0110;
     let mut orientation = b.short(6);
     orientation.0 = 0x0112;
+    let mut software = Builder::ascii("Firmware 1.2");
+    software.0 = 0x0131;
     let exif_pointer = (0x8769, 4, 1, b.u32(exif_ifd).to_vec());
     let gps_pointer = (0x8825, 4, 1, b.u32(gps_ifd).to_vec());
-    let primary = b.ifd(&[make, model, orientation, exif_pointer, gps_pointer], 0);
+    let primary = b.ifd(&[make, model, orientation, software, exif_pointer, gps_pointer], 0);
     b.finish(primary)
 }
 
@@ -123,6 +127,8 @@ fn both_byte_orders_give_the_same_entries() {
         assert_eq!(exif.exposure_time(), Some(1.0 / 250.0));
         assert_eq!(exif.iso(), Some(200));
         assert_eq!(exif.date_time_original().as_deref(), Some("2024:05:06 07:08:09"));
+        assert_eq!(exif.lens_model().as_deref(), Some("Zoom 24-70"));
+        assert_eq!(exif.software().as_deref(), Some("Firmware 1.2"));
         let (lat, lon) = exif.gps_position().unwrap();
         assert!((lat + 52.5).abs() < 1e-9 && (lon + 13.26).abs() < 1e-9, "{lat} {lon}");
         assert!(
