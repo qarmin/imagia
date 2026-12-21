@@ -58,9 +58,9 @@ pub struct Thumbnail {
 }
 
 /// An upright picture that fits in `max_width` x `max_height` (aspect kept, never enlarged), decoded as cheaply as the
-/// format allows: a JPEG gives its EXIF thumbnail when that is big enough and of the same shape, else shrinks in the DCT domain, other formats are averaged down before the final resize (Lanczos3
-/// with the `resize` feature, bilinear without it). The orientation of the file is applied and the original size is
-/// reported. Samples keep their bit depth, see [`Image::to_gray8`] and [`Image::into_rgba8`] for 8-bit output.
+/// format allows: a JPEG gives its EXIF thumbnail when that is big enough and of the same shape, else shrinks in the
+/// DCT domain, other formats are averaged down before the final resize (Lanczos3 with the `resize` feature, bilinear
+/// without it). The orientation of the file is applied and the original size is reported. Samples keep their bit depth, see [`Image::to_gray8`] and [`Image::into_rgba8`] for 8-bit output.
 pub fn thumbnail_image(bytes: &[u8], max_width: u32, max_height: u32) -> Result<Thumbnail> {
     thumbnail_of(bytes, None, max_width, max_height)
 }
