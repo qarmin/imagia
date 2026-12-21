@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "test helpers on known-size buffers")]
+
 use imagia::{ColorType, Decode, Encode, Format, Image, Quantizer};
 
 const SIDE: u32 = 64;

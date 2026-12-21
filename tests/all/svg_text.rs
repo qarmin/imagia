@@ -1,5 +1,6 @@
 //! SVG text properties that need a font: they compare two renderings instead of pixel positions.
 #![cfg(feature = "svg")]
+#![allow(clippy::unwrap_used, reason = "test helpers on known-size buffers")]
 
 use imagia::{Decode, Image, Pixels};
 
