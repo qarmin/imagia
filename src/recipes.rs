@@ -58,7 +58,7 @@ pub struct Thumbnail {
 }
 
 /// An upright picture that fits in `max_width` x `max_height` (aspect kept, never enlarged), decoded as cheaply as the
-/// format allows: JPEG shrinks in the DCT domain, other formats are averaged down before the final resize (Lanczos3
+/// format allows: a JPEG gives its EXIF thumbnail when that is big enough and of the same shape, else shrinks in the DCT domain, other formats are averaged down before the final resize (Lanczos3
 /// with the `resize` feature, bilinear without it). The orientation of the file is applied and the original size is
 /// reported. Samples keep their bit depth, see [`Image::to_gray8`] and [`Image::into_rgba8`] for 8-bit output.
 pub fn thumbnail_image(bytes: &[u8], max_width: u32, max_height: u32) -> Result<Thumbnail> {
@@ -93,14 +93,23 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     }
     let header = info(bytes)?;
     let exif_orients = matches!(format, Some(Format::Jpeg | Format::Png | Format::Webp | Format::Tiff));
-    let orientation = exif_orients
-        .then(|| crate::metadata(bytes).ok().and_then(|m| m.orientation))
-        .flatten();
+    let meta = exif_orients.then(|| crate::metadata(bytes).ok()).flatten();
+    let orientation = meta.as_ref().and_then(|m| m.orientation);
     let (width, height) = match orientation {
         Some(o) if o.swaps_sides() => (header.height, header.width),
         _ => (header.width, header.height),
     };
     let (target_width, target_height) = (max_width.min(width), max_height.min(height));
+    if format == Some(Format::Jpeg)
+        && let Some(embedded) = meta
+            .as_ref()
+            .and_then(|m| embedded_thumbnail(m, (width, height), fitted((width, height), (max_width, max_height))))
+    {
+        let mut thumbnail = fit(embedded, max_width, max_height)?;
+        thumbnail.original_width = width;
+        thumbnail.original_height = height;
+        return Ok(thumbnail);
+    }
     let scale = if format == Some(Format::Jpeg) {
         Scale::fitting(width, height, target_width, target_height)
     } else {
@@ -113,15 +122,51 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     Ok(thumbnail)
 }
 
+/// Largest relative difference between the aspect ratios of the EXIF thumbnail and the picture; cameras that store a
+/// 4:3 thumbnail of a 3:2 picture pad it with black bars, which must not end up in the file manager.
+const EMBEDDED_ASPECT_TOLERANCE: f64 = 0.01;
+
+/// The upright EXIF thumbnail (IFD1) when it is at least `target` in both sides and has the shape of the picture
+/// (`upright` is its displayed size): decoding it is about a hundred times cheaper than shrinking a 12 MP photo.
+fn embedded_thumbnail(meta: &crate::Metadata, upright: (u32, u32), target: (u32, u32)) -> Option<Image> {
+    let exif = crate::meta::Exif::parse(meta.exif.as_deref()?).ok()?;
+    let bytes = exif.thumbnail()?;
+    let header = info(bytes).ok()?;
+    if header.format != Format::Jpeg {
+        return None;
+    }
+    let (width, height) = match meta.orientation {
+        Some(o) if o.swaps_sides() => (header.height, header.width),
+        _ => (header.width, header.height),
+    };
+    let aspect = |(w, h): (u32, u32)| f64::from(w) / f64::from(h.max(1));
+    let shape_differs = (aspect((width, height)) / aspect(upright) - 1.0).abs() > EMBEDDED_ASPECT_TOLERANCE;
+    if width < target.0 || height < target.1 || shape_differs {
+        return None;
+    }
+    let image = Decode::new(bytes).format(Format::Jpeg).run().ok()?;
+    Some(match meta.orientation {
+        Some(o) => image.apply_orientation(o),
+        None => image,
+    })
+}
+
+/// The size `fit` gives a picture of `size` in the box `max` (aspect kept, never enlarged).
+fn fitted(size: (u32, u32), max: (u32, u32)) -> (u32, u32) {
+    let scale = (f64::from(max.0) / f64::from(size.0)).min(f64::from(max.1) / f64::from(size.1));
+    if scale >= 1.0 {
+        return size;
+    }
+    let side = |s: u32| ((f64::from(s) * scale).round() as u32).max(1);
+    (side(size.0), side(size.1))
+}
+
 fn fit(image: Image, max_width: u32, max_height: u32) -> Result<Thumbnail> {
     let (original_width, original_height) = (image.width(), image.height());
-    let scale =
-        (f64::from(max_width) / f64::from(original_width)).min(f64::from(max_height) / f64::from(original_height));
-    let image = if scale >= 1.0 {
+    let (w, h) = fitted((original_width, original_height), (max_width, max_height));
+    let image = if (w, h) == (original_width, original_height) {
         image
     } else {
-        let w = ((f64::from(original_width) * scale).round() as u32).max(1);
-        let h = ((f64::from(original_height) * scale).round() as u32).max(1);
         #[cfg(feature = "resize")]
         let resized = image.resize(w, h, crate::ops::Filter::Lanczos3)?;
         #[cfg(not(feature = "resize"))]

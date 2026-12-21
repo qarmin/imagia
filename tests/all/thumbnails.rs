@@ -81,3 +81,73 @@ fn files_are_read_with_a_size_limit_and_the_path_in_errors() {
     let io: imagia::Error = std::io::Error::other("x").into();
     assert_eq!(io.kind(), imagia::ErrorKind::Io);
 }
+
+fn solid_jpeg(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let samples = (0..width * height).flat_map(|_| rgb).collect();
+    Image::from_u8(width, height, ColorType::Rgb, samples)
+        .unwrap()
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap()
+}
+
+/// A TIFF block with the orientation in IFD0 and `thumbnail` as the IFD1 JPEG.
+fn exif_with_thumbnail(orientation: u16, thumbnail: &[u8]) -> Vec<u8> {
+    const IFD1: u32 = 26;
+    const DATA: u32 = 56;
+    let mut exif = b"II*\0\x08\0\0\0\x01\0".to_vec();
+    exif.extend_from_slice(&[0x12, 0x01, 3, 0, 1, 0, 0, 0]);
+    exif.extend_from_slice(&orientation.to_le_bytes());
+    exif.extend_from_slice(&[0, 0]);
+    exif.extend_from_slice(&IFD1.to_le_bytes());
+    exif.extend_from_slice(&2u16.to_le_bytes());
+    for (tag, value) in [(0x0201u16, DATA), (0x0202, thumbnail.len() as u32)] {
+        exif.extend_from_slice(&tag.to_le_bytes());
+        exif.extend_from_slice(&[4, 0, 1, 0, 0, 0]);
+        exif.extend_from_slice(&value.to_le_bytes());
+    }
+    exif.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(exif.len(), DATA as usize);
+    exif.extend_from_slice(thumbnail);
+    exif
+}
+
+fn photo_with_thumbnail(orientation: u16, thumb: (u32, u32)) -> Vec<u8> {
+    let embedded = solid_jpeg(thumb.0, thumb.1, [0, 0, 255]);
+    imagia::embed_metadata(
+        &solid_jpeg(400, 300, [255, 0, 0]),
+        &imagia::Metadata {
+            exif: Some(exif_with_thumbnail(orientation, &embedded)),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+fn is_blue(image: &Image) -> bool {
+    let rgba = image.clone().into_rgba8();
+    let px = &rgba[..3];
+    px[2] > 200 && px[0] < 50
+}
+
+#[test]
+fn a_big_enough_exif_thumbnail_of_the_same_shape_is_used_upright() {
+    let thumb = imagia::thumbnail_image(&photo_with_thumbnail(1, (160, 120)), 128, 128).unwrap();
+    assert_eq!((thumb.image.width(), thumb.image.height()), (128, 96));
+    assert_eq!((thumb.original_width, thumb.original_height), (400, 300));
+    assert!(is_blue(&thumb.image), "the embedded picture is used");
+
+    let turned = imagia::thumbnail_image(&photo_with_thumbnail(6, (160, 120)), 128, 128).unwrap();
+    assert_eq!((turned.image.width(), turned.image.height()), (96, 128));
+    assert!(is_blue(&turned.image));
+
+    let too_small = imagia::thumbnail_image(&photo_with_thumbnail(1, (160, 120)), 256, 256).unwrap();
+    assert!(
+        !is_blue(&too_small.image),
+        "a thumbnail smaller than asked is not enlarged"
+    );
+    let padded = imagia::thumbnail_image(&photo_with_thumbnail(1, (160, 90)), 128, 128).unwrap();
+    assert!(!is_blue(&padded.image), "a thumbnail of another shape has bars");
+}
