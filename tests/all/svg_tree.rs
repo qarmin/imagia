@@ -190,6 +190,7 @@ fn hit_testing_finds_the_element_under_a_point() {
 }
 
 #[test]
+#[cfg(feature = "png")]
 fn resolver_serves_image_files() {
     let png = {
         let image = imagia::Image::new(1, 1, 8, imagia::ColorType::Rgba, Pixels::U8(vec![0, 255, 0, 255])).unwrap();
