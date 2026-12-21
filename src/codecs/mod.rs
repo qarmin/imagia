@@ -1068,6 +1068,12 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     if format == Format::Png {
         return guard("png", || png::info(bytes));
     }
+    #[cfg(feature = "tiff")]
+    if format == Format::Tiff
+        && let Some(info) = tiff::info(bytes)
+    {
+        return Ok(info);
+    }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
         let (width, height) = guard("svg", || svg::info(bytes, &DecodeOptions::default()))?;

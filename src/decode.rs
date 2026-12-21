@@ -201,8 +201,10 @@ pub fn frame_count(bytes: &[u8]) -> Result<usize> {
     Ok(Decode::new(bytes).frames()?.len())
 }
 
-/// What [`decode`] would return (format, size, bits, channels). JPEG, PNG (the chunks before the first `IDAT`) and SVG
-/// are read without decoding pixels, so a file cut inside its image data still answers; other formats are decoded.
+/// What [`decode`] would return (format, size, bits, channels). JPEG, PNG (the chunks before the first `IDAT`), TIFF
+/// (the tags of the first directory) and SVG are read without decoding pixels, so a file cut inside its image data
+/// still answers; other formats, and TIFF layouts whose output only the decode settles (JPEG or `SGILog` compression,
+/// CMYK, `CIELab`), are decoded.
 pub fn info(bytes: &[u8]) -> Result<Info> {
     let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
     codecs::info(format, bytes)

@@ -196,8 +196,9 @@ mod thumbnails;
 mod tiff_compressions;
 #[cfg(feature = "tiff")]
 mod tiff_damaged_files;
-mod tiff_old_jpeg;
 #[cfg(feature = "tiff")]
+mod tiff_info;
+mod tiff_old_jpeg;
 mod tiff_partial_ifd;
 mod tiff_planar_jpeg;
 #[cfg(feature = "tiff")]

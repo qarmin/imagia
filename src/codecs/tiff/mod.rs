@@ -8,6 +8,7 @@ mod ccitt;
 mod colour;
 mod encode;
 mod ifd;
+mod info;
 mod lzw;
 mod sgilog;
 
@@ -16,6 +17,7 @@ use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
 const TAG_ICC_PROFILE: u16 = 34675;
 pub(crate) use encode::{encode, encode_big, encode_float, encode_pages, encode_tiled};
 use ifd::Ifd;
+pub(crate) use info::info;
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};

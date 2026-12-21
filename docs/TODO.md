@@ -111,7 +111,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
 ### TIFF
-- `info` decodes the whole first image; read width, height, bits and channels from the first IFD (as PNG does from the chunks before `IDAT`), for GUIs that lay out a page before decoding it.
+- `info` still decodes the first image for JPEG (6, 7) and `SGILog` compression, CMYK and `CIELab` (`tiff/info.rs` returns `None` for them): their output channels and depth come from the embedded stream or the colour conversion.
 - Zstandard encoder: levels (the matcher is a 24-deep hash chain with one step of lazy matching and a preference for repeat offsets; no faster or stronger settings, no optimal parsing, fixed 128 KB window).
 - Partial decode for the cases not listed under Verify.
 - Corpus: old-style LZW written by libtiff, truncated files.

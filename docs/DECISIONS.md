@@ -110,6 +110,7 @@ The one exception is the own Huffman JPEG decoder: it pads a scan that runs out 
 - Palette pictures are written unfiltered (as libpng does): smaller and faster than adaptive filtering of indices.
 
 - `info` of a PNG reads only the chunks before the first `IDAT` (IHDR, PLTE, tRNS) and derives the decoded colour type from them, so a GUI can lay out a picture before decoding it; it rejects the header errors `decode` rejects (CRC, IHDR order, palette without PLTE), not damage in the image data.
+- `info` of a TIFF reads only the tags of the first directory and repeats the decoder's choices of output depth and channels (1 to 16 bits kept, 24, 32, 64-bit and float to 16, extra samples beyond one alpha dropped, palette to gray or RGB by the colour map, YCbCr to RGB) in `tiff/info.rs`; the layouts it does not cover fall back to a decode, so it is never wrong, only slower. Checked against decode on 1658 TIFF files (all identical); a 2400x3180 1-bit HFA page answers in 0.035 ms instead of the 6.9 ms of its decode.
 
 ## PNG repair tools (`png_raw`)
 - `imagia::png_raw` gives the scanlines of a PNG as stored (palette indices, 1/2/4-bit samples, 16-bit big-endian) with the chunks before `IDAT` kept verbatim, and writes the leading rows back as a PNG with the same chunks. `Image` stays four colour types on purpose; repair tools such as file_fixer must not change the colour model, so they get this separate, small API instead of a palette type in `Image`.
