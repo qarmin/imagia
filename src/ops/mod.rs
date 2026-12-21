@@ -26,7 +26,7 @@ pub use halve::halve_rgba8;
 #[cfg(feature = "resize")]
 pub use resize::Filter;
 pub use tone::ToneMap;
-pub use transform::Orientation;
+pub use transform::{Orientation, orient_u8};
 
 use crate::{Image, Pixels};
 

@@ -142,6 +142,7 @@ mod ops_alpha;
 mod ops_compose;
 mod ops_filter;
 mod ops_float;
+mod ops_orient;
 mod ops_resize;
 mod par;
 #[cfg(feature = "webp")]
