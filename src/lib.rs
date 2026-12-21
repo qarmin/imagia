@@ -52,6 +52,11 @@ pub mod png_raw {
     //! PNG scanlines in the file's own layout (palette indices, low bit depths) plus the chunks before `IDAT`: for tools that repair or rewrite a PNG without changing its colour model.
     pub use crate::codecs::png::raw::{RawChunk, RawColor, RawOptions, RawPng, decode_rows};
 }
+#[cfg(feature = "png")]
+pub mod png_text {
+    //! PNG text chunks as keyword and value pairs: reading them and writing them into an encoded PNG.
+    pub use crate::codecs::png::text::{read, write};
+}
 #[cfg(feature = "raw")]
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `docs/FORMATS.md`).

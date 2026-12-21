@@ -10,6 +10,7 @@ mod filter;
 pub(super) mod placed;
 pub(crate) mod raw;
 mod stream;
+pub(crate) mod text;
 #[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
 #[cfg(feature = "fuzzing")]
