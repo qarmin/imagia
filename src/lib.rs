@@ -100,6 +100,8 @@ pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k_own::ht_dec::decode_block_half as ht_decode_block_half;
+#[cfg(feature = "jpeg")]
+pub use codecs::jpeg::components::{JpegComponents, YccOutput};
 #[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use codecs::jpeg::dec::fuzz_avx2_kernels_match_scalar as fuzz_jpeg_idct_avx2;
@@ -171,6 +173,14 @@ pub use yuv::{YuvImage, YuvLayout, YuvPlane};
 pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     let (w, h, data) = codecs::jpeg::decode_cmyk(bytes, &Limits::default())?;
     Ok((w as u32, h as u32, data))
+}
+
+/// The interleaved 8-bit samples of every component of a JPEG as a PDF reader's `DCTDecode` filter needs them:
+/// upsampled to full size and left as stored (CMYK and YCCK keep the Adobe inversion, any component count), except
+/// gray, RGB, and YCbCr that `ycc` asks to convert, which come from the fast decoder.
+#[cfg(feature = "jpeg")]
+pub fn decode_jpeg_components(bytes: &[u8], ycc: YccOutput) -> Result<JpegComponents> {
+    codecs::jpeg::components::decode(bytes, ycc, &Limits::default())
 }
 
 /// Width, height, precision (8 or 12) and interleaved C, M, Y, K ink amounts (0 none, `2^bits - 1` full) of a CMYK or

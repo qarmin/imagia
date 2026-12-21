@@ -930,14 +930,24 @@ pub(crate) fn decode_cmyk16(data: &[u8], limits: &Limits) -> Result<(usize, usiz
 /// Width, height and the unconverted component planes (Y, Cb, Cr or gray) upsampled to full size, 8-bit streams only.
 #[cfg(all(feature = "jpeg", any(feature = "heif", feature = "avif")))]
 pub(crate) fn decode_planes(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
+    let (w, h, planes) = decode_stored_planes(data, limits)?;
+    if !matches!(planes.len(), 1 | 3) {
+        return Err(unsupported("planes of CMYK streams"));
+    }
+    Ok((w, h, planes))
+}
+
+/// Width, height and every component plane upsampled to full size and left as stored (no colour conversion, Adobe
+/// inversion kept), 8-bit streams only.
+pub(crate) fn decode_stored_planes(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
     let (f, quant, _) = parse(data, limits)?;
-    if f.precision != 8 || !matches!(f.comps.len(), 1 | 3) {
-        return Err(unsupported("planes of non 8-bit or CMYK streams"));
+    if f.precision != 8 {
+        return Err(unsupported("planes of non 8-bit streams"));
     }
     let planes = full_planes(&f, &quant, 8);
     let bytes = planes
         .into_iter()
-        .map(|p| p.into_iter().map(|v| v as u8).collect())
+        .map(|p| p.into_iter().map(|v| v.clamp(0, 255) as u8).collect())
         .collect();
     Ok((f.width, f.height, bytes))
 }

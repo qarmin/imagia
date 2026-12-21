@@ -17,6 +17,14 @@ pub(crate) enum Target {
     Planes,
     /// Interleaved C, M, Y, K ink amounts (0 none, 255 full) of a four-component stream.
     Cmyk,
+    /// The four components of a stream interleaved as stored: no YCCK conversion, the Adobe inversion kept.
+    CmykStored,
+}
+
+impl Target {
+    pub(super) fn keeps_inks(self) -> bool {
+        matches!(self, Self::Cmyk | Self::CmykStored)
+    }
 }
 
 /// How a four-component stream stores its inks.

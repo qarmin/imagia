@@ -972,9 +972,10 @@ fn prepare(
     });
     let mut planes = Vec::new();
     let rgba = target == Target::Rgba;
+    let stored = target == Target::CmykStored;
     let cmyk = (frame.comps.len() == 4 && target != Target::Planes).then_some(CmykLayout {
-        ycck: adobe_transform == Some(2),
-        inverted: adobe_transform.is_some(),
+        ycck: adobe_transform == Some(2) && !stored,
+        inverted: adobe_transform.is_some() && !stored,
     });
     let color_channels = match (gray, cmyk) {
         (true, _) => 1,
@@ -1013,7 +1014,7 @@ fn prepare(
         do_fancy: min_ss > 1,
         expand,
         cmyk,
-        keep_inks: target == Target::Cmyk,
+        keep_inks: target.keeps_inks(),
         planes,
         pixels,
         rows: std::array::from_fn(|_| vec![0; out_w + 2]),
@@ -1066,7 +1067,7 @@ fn check_target(rgb: bool, components: usize, target: Target) -> Result<()> {
     if components == 4 && target == Target::Planes {
         return Err(unsupported("YCbCr planes of a four-component JPEG"));
     }
-    if components != 4 && target == Target::Cmyk {
+    if components != 4 && target.keeps_inks() {
         return Err(unsupported("ink amounts of a stream without four components"));
     }
     Ok(())

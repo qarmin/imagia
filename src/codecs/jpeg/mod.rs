@@ -4,6 +4,7 @@
 
 mod arith;
 mod arith_enc;
+pub(crate) mod components;
 pub(crate) mod dec;
 pub(crate) mod enc;
 pub(crate) mod enc12;
@@ -209,13 +210,14 @@ fn is_arithmetic(bytes: &[u8]) -> bool {
 
 /// Ink amounts of a four-component 8-bit JPEG (CMYK or YCCK) without the conversion to RGB.
 pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
-    match own_inks(bytes, limits) {
+    match own_inks(bytes, limits, dec::Target::Cmyk) {
         Err(Error::Unsupported { .. }) => wide::decode_cmyk(bytes, limits),
         other => other,
     }
 }
 
-fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
+/// The four components of a stream as the own decoder reads them, as `target` (`Cmyk` or `CmykStored`) asks.
+pub(super) fn own_inks(bytes: &[u8], limits: &crate::Limits, target: dec::Target) -> Result<(usize, usize, Vec<u8>)> {
     let huffman = dec::decode_into(
         bytes,
         crate::Scale::Full,
@@ -223,12 +225,12 @@ fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u
         dec::Damage::Tolerate,
         1,
         None,
-        dec::Target::Cmyk,
+        target,
         Vec::new(),
     );
     let decoded = match huffman {
         Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => {
-            arithmetic_scaled(bytes, crate::Scale::Full, limits, dec::Target::Cmyk)
+            arithmetic_scaled(bytes, crate::Scale::Full, limits, target)
         }
         other => other,
     }?;
@@ -237,7 +239,7 @@ fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u
 
 /// `decode_cmyk` for 8 and 12-bit streams: width, height, precision and the ink amounts.
 pub(crate) fn decode_cmyk16(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, u32, Vec<u16>)> {
-    match own_inks(bytes, limits) {
+    match own_inks(bytes, limits, dec::Target::Cmyk) {
         Ok((w, h, inks)) => Ok((w, h, 8, inks.into_iter().map(u16::from).collect())),
         Err(Error::Unsupported { .. }) => wide::decode_cmyk16(bytes, limits),
         Err(e) => Err(e),

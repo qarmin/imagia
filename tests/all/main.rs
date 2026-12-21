@@ -84,6 +84,7 @@ mod j2k_subsampled;
 mod jpeg_12bit;
 mod jpeg_arithmetic_cmyk;
 mod jpeg_cmyk;
+mod jpeg_components;
 #[cfg(all(feature = "jpeg", feature = "jpeg-lossless", feature = "jpeg-ls"))]
 mod jpeg_damaged_files;
 mod jpeg_hierarchical;
@@ -152,8 +153,8 @@ mod png_info;
 #[cfg(feature = "png")]
 mod png_quantized;
 mod png_raw;
-mod png_text;
 mod png_resync;
+mod png_text;
 #[cfg(feature = "proc")]
 mod proc;
 mod proc_compare;
