@@ -99,12 +99,16 @@ impl Band<'_> {
         let step = h / f64::from(self.height);
         let mut dst = FirImage::from_slice_u8(self.width, rows.end - rows.start, out, self.pt)
             .map_err(|e| Error::InvalidArgument(e.to_string()))?;
-        let options = ResizeOptions::new().resize_alg(self.alg).crop(
-            left,
-            top + step * f64::from(rows.start),
-            w,
-            step * f64::from(rows.end - rows.start),
-        );
+        let band_top = top + step * f64::from(rows.start);
+        // step * height can round past h, and the resizer rejects a crop box that ends a hair below the image
+        let band_bottom = if rows.end == self.height {
+            top + h
+        } else {
+            (top + step * f64::from(rows.end)).min(top + h)
+        };
+        let options = ResizeOptions::new()
+            .resize_alg(self.alg)
+            .crop(left, band_top, w, band_bottom - band_top);
         Resizer::new()
             .resize(self.src, &mut dst, &options)
             .map_err(|e| Error::InvalidArgument(e.to_string()))
@@ -298,6 +302,18 @@ mod tests {
             (Pixels::U8(x), Pixels::U8(y)) => x.iter().zip(y).map(|(p, q)| u32::from(p.abs_diff(*q))).max().unwrap(),
             (Pixels::U16(x), Pixels::U16(y)) => x.iter().zip(y).map(|(p, q)| u32::from(p.abs_diff(*q))).max().unwrap(),
             _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn heights_whose_step_rounds_past_the_source_resize() {
+        // 250 / 229 * 229 is a hair above 250 in f64, which the resizer took for a crop box below the image
+        for (w, h, out_w, out_h) in [(280, 250, 256, 229), (360, 250, 256, 178)] {
+            let image = Image::from_u8(w, h, ColorType::Rgb, vec![100; (w * h * 3) as usize]).unwrap();
+            for threads in [1, 3] {
+                let resized = image.resize_threads(out_w, out_h, Filter::Lanczos3, threads).unwrap();
+                assert_eq!((resized.width(), resized.height()), (out_w, out_h));
+            }
         }
     }
 
