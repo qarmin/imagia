@@ -90,6 +90,46 @@ impl Orientation {
     }
 }
 
+/// Where displayed pixels lie in a stored picture of `width` x `height`, as pixel offsets: the first displayed pixel, one step right and one row down.
+struct Steps {
+    origin: isize,
+    right: isize,
+    down: isize,
+}
+
+impl Steps {
+    fn new(orientation: Orientation, width: usize, height: usize) -> Self {
+        let source = orientation.source(width, height);
+        let offset = |(x, y): (usize, usize)| (y * width + x) as isize;
+        let origin = offset(source(0, 0));
+        let (shown_width, shown_height) = orientation.displayed(width as u32, height as u32);
+        let right = if shown_width > 1 {
+            offset(source(1, 0)) - origin
+        } else {
+            0
+        };
+        let down = if shown_height > 1 {
+            offset(source(0, 1)) - origin
+        } else {
+            0
+        };
+        Self { origin, right, down }
+    }
+}
+
+fn gather_pixels<const N: usize>(pixels: &[u8], steps: &Steps, (width, _): (u32, u32)) -> Vec<u8> {
+    let stored = pixels.as_chunks::<N>().0;
+    let mut out = vec![0; pixels.len()];
+    for (row, shown) in out.as_chunks_mut::<N>().0.chunks_exact_mut(width as usize).enumerate() {
+        let mut at = steps.origin + row as isize * steps.down;
+        for pixel in shown {
+            *pixel = stored[at as usize];
+            at += steps.right;
+        }
+    }
+    out
+}
+
 /// Turns tightly packed 8-bit samples of `width` x `height` with `channels` samples per pixel (any layout: gray, RGB, RGBA, ...) stored with `orientation` into how they are displayed, without building an [`Image`]; returns the displayed width, height and samples.
 pub fn orient_u8(
     width: u32,
@@ -109,12 +149,21 @@ pub fn orient_u8(
         )));
     }
     let (shown_width, shown_height) = orientation.displayed(width, height);
-    let source = orientation.source(width as usize, height as usize);
-    Ok((
-        shown_width,
-        shown_height,
-        gather(pixels, (width as usize, channels), (shown_width, shown_height), source),
-    ))
+    let shown = (shown_width, shown_height);
+    let steps = Steps::new(orientation, width as usize, height as usize);
+    let samples = match channels {
+        1 => gather_pixels::<1>(pixels, &steps, shown),
+        2 => gather_pixels::<2>(pixels, &steps, shown),
+        3 => gather_pixels::<3>(pixels, &steps, shown),
+        4 => gather_pixels::<4>(pixels, &steps, shown),
+        _ => gather(
+            pixels,
+            (width as usize, channels),
+            shown,
+            orientation.source(width as usize, height as usize),
+        ),
+    };
+    Ok((shown_width, shown_height, samples))
 }
 
 impl Image {

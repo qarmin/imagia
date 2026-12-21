@@ -25,8 +25,16 @@ fn samples(width: u32, height: u32, channels: usize) -> Vec<u8> {
 
 #[test]
 fn orient_u8_matches_apply_orientation_for_every_orientation_and_layout() {
-    for (color, channels) in [(ColorType::Gray, 1), (ColorType::Rgb, 3), (ColorType::Rgba, 4)] {
-        let (width, height) = (5, 3);
+    let layouts = [
+        (ColorType::Gray, 1),
+        (ColorType::GrayAlpha, 2),
+        (ColorType::Rgb, 3),
+        (ColorType::Rgba, 4),
+    ];
+    for ((color, channels), (width, height)) in layouts
+        .into_iter()
+        .flat_map(|layout| [(5, 3), (1, 4), (4, 1), (1, 1)].map(|size| (layout, size)))
+    {
         let pixels = samples(width, height, channels);
         let image = Image::from_u8(width, height, color, pixels.clone()).unwrap();
         for orientation in ALL {
@@ -41,6 +49,19 @@ fn orient_u8_matches_apply_orientation_for_every_orientation_and_layout() {
             assert_eq!(shown, expected.as_u8().unwrap(), "{orientation:?} {channels}");
         }
     }
+}
+
+#[test]
+fn orient_u8_takes_any_channel_count() {
+    let pixels = samples(3, 2, 5);
+    let (width, height, shown) = orient_u8(3, 2, 5, &pixels, Orientation::Rotate90).unwrap();
+    assert_eq!((width, height), (2, 3));
+    assert_eq!(
+        &shown[..5],
+        &pixels[15..20],
+        "the first shown pixel is the bottom left one"
+    );
+    assert_eq!(&shown[5..10], &pixels[..5]);
 }
 
 #[test]
