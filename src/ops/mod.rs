@@ -12,6 +12,7 @@ mod filters;
 mod float;
 mod float_adjust;
 mod float_filter;
+mod halve;
 mod pixels;
 pub use pixels::Luma;
 #[cfg(feature = "resize")]
@@ -21,6 +22,7 @@ mod transform;
 
 pub use alpha::{is_opaque_rgba8, premultiply_rgba8, unpremultiply_rgba8};
 pub use convert::{Window, auto_window, to_8bit, window};
+pub use halve::halve_rgba8;
 #[cfg(feature = "resize")]
 pub use resize::Filter;
 pub use tone::ToneMap;

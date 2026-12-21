@@ -1,4 +1,4 @@
-//! Premultiplying and checking the alpha of borrowed 8-bit RGBA buffers.
+//! Premultiplying, checking the alpha of and halving borrowed 8-bit RGBA buffers.
 #![allow(clippy::unwrap_used)]
 
 use imagia::{
@@ -51,4 +51,22 @@ fn opaque_looks_only_at_alpha() {
         assert!(!is_opaque_rgba8(&long), "alpha at {at}");
         long[at] = 255;
     }
+}
+
+#[test]
+fn halving_weights_colour_by_alpha_and_repeats_an_odd_edge() {
+    use imagia::ops::halve_rgba8;
+    let pixels = [255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 255];
+    assert_eq!(
+        halve_rgba8(3, 1, &pixels).unwrap(),
+        (2, 1, vec![255, 0, 0, 128, 0, 0, 255, 255])
+    );
+    let grey: Vec<u8> = [100, 100, 100, 200].repeat(4 * 3);
+    assert_eq!(
+        halve_rgba8(4, 3, &grey).unwrap(),
+        (2, 2, [100, 100, 100, 200].repeat(4))
+    );
+    assert_eq!(halve_rgba8(1, 1, &[1, 2, 3, 4]).unwrap(), (1, 1, vec![1, 2, 3, 4]));
+    halve_rgba8(2, 2, &pixels).unwrap_err();
+    halve_rgba8(0, 3, &[]).unwrap_err();
 }
