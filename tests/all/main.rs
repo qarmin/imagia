@@ -146,6 +146,7 @@ mod par;
 #[cfg(feature = "webp")]
 mod placed_frames;
 #[cfg(feature = "png")]
+mod png_info;
 #[cfg(feature = "png")]
 mod png_quantized;
 mod png_raw;

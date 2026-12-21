@@ -172,6 +172,11 @@ impl<'a> Chunks<'a> {
         })
     }
 
+    /// The type of the chunk `next` returns, from its header alone, so a reader can stop before a body that is cut.
+    fn upcoming_kind(&self) -> Option<[u8; 4]> {
+        self.bytes.get(self.at + 4..self.at + 8)?.try_into().ok()
+    }
+
     pub(crate) fn lenient(mut self, lenient: bool) -> Self {
         self.lenient = lenient;
         self
@@ -431,11 +436,21 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     if !seen_idat {
         return Err(corrupt(if info.is_some() { "no image data" } else { "no IHDR" }));
     }
-    let mut info = match info {
+    let info = match info {
         Some(info) => info,
         None if lenient => guess_header(&idat, !palette.is_empty()).ok_or_else(|| corrupt("no IHDR"))?,
         None => return Err(corrupt("no IHDR")),
     };
+    let info = with_palette(info, palette, trns)?;
+    Ok(Parsed {
+        info,
+        idat,
+        animation_frames,
+        frames,
+    })
+}
+
+fn with_palette(mut info: Info, palette: Vec<[u8; 3]>, trns: Vec<u8>) -> Result<Info> {
     info.trns = match info.kind {
         3 => trns,
         0 if trns.len() >= 2 => trns[..2].to_vec(),
@@ -446,11 +461,44 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     if info.kind == 3 && info.palette.is_empty() {
         return Err(corrupt("palette image without PLTE"));
     }
-    Ok(Parsed {
-        info,
-        idat,
-        animation_frames,
-        frames,
+    Ok(info)
+}
+
+/// What [`decode`] gives (size, bits, colour after the expansion of palette, low depths and `tRNS`), read from the
+/// chunks before the first `IDAT`; the image data itself may be cut.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let mut header: Option<Info> = None;
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    let mut trns: Vec<u8> = Vec::new();
+    let mut chunks = Chunks::new(bytes)?;
+    while chunks.upcoming_kind() != Some(*b"IDAT") {
+        let Some(chunk) = chunks.next() else {
+            return Err(corrupt(if header.is_some() { "no image data" } else { "no IHDR" }));
+        };
+        let (kind, body) = chunk?;
+        match (&kind, header.is_some()) {
+            (b"IHDR", false) => header = Some(parse_header(body)?),
+            (b"IHDR", true) => return Err(corrupt("second IHDR")),
+            (_, false) => return Err(corrupt("IHDR is not first")),
+            (b"PLTE", true) => {
+                if body.len() % 3 != 0 || body.len() > 768 {
+                    return Err(corrupt("bad PLTE"));
+                }
+                palette = body.as_chunks::<3>().0.to_vec();
+            }
+            (b"tRNS", true) => trns = body.to_vec(),
+            (b"IEND", true) => return Err(corrupt("no image data")),
+            _ => {}
+        }
+    }
+    let header = header.ok_or_else(|| corrupt("IHDR is not first"))?;
+    let info = with_palette(header, palette, trns)?;
+    Ok(crate::Info {
+        format: crate::Format::Png,
+        width: info.width,
+        height: info.height,
+        bits: if info.depth == 16 { 16 } else { 8 },
+        channels: info.out_color().channels(),
     })
 }
 

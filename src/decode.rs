@@ -201,6 +201,8 @@ pub fn frame_count(bytes: &[u8]) -> Result<usize> {
     Ok(Decode::new(bytes).frames()?.len())
 }
 
+/// What [`decode`] would return (format, size, bits, channels). JPEG, PNG (the chunks before the first `IDAT`) and SVG
+/// are read without decoding pixels, so a file cut inside its image data still answers; other formats are decoded.
 pub fn info(bytes: &[u8]) -> Result<Info> {
     let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
     codecs::info(format, bytes)

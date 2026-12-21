@@ -1064,6 +1064,10 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
         return jpeg_family_info(format, bytes);
     }
+    #[cfg(feature = "png")]
+    if format == Format::Png {
+        return guard("png", || png::info(bytes));
+    }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
         let (width, height) = guard("svg", || svg::info(bytes, &DecodeOptions::default()))?;
