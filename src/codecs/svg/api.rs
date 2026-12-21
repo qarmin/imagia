@@ -208,18 +208,7 @@ impl SvgTree {
 
     /// Draws the document into a picture of exactly `width` x `height` placed by `fit`.
     pub fn render_fit(&self, width: u32, height: u32, fit: SvgFit) -> Result<Image> {
-        let (w, h) = self.size();
-        let (ratio_x, ratio_y) = (f64::from(width) / w, f64::from(height) / h);
-        let (sx, sy) = match fit {
-            SvgFit::Contain => (ratio_x.min(ratio_y), ratio_x.min(ratio_y)),
-            SvgFit::Cover => (ratio_x.max(ratio_y), ratio_x.max(ratio_y)),
-            SvgFit::Stretch => (ratio_x, ratio_y),
-            SvgFit::Width => (ratio_x, ratio_x),
-            SvgFit::Height => (ratio_y, ratio_y),
-            SvgFit::Zoom(zoom) => (f64::from(zoom), f64::from(zoom)),
-        };
-        let (tx, ty) = ((f64::from(width) - w * sx) / 2.0, (f64::from(height) - h * sy) / 2.0);
-        self.render_with(width, height, [sx as f32, 0.0, 0.0, sy as f32, tx as f32, ty as f32])
+        self.render_turned(width, height, fit, 0.0)
     }
 
     /// The box of the geometry of everything the document draws, without strokes and filter regions (the object bounding box of the root); `None` for an empty document.

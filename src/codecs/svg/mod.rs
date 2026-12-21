@@ -13,6 +13,7 @@ mod css_media;
 mod css_shape;
 mod css_var;
 mod filter;
+mod fit;
 mod font_shorthand;
 mod hit;
 mod image;

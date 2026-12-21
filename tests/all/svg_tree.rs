@@ -485,3 +485,76 @@ fn math_functions_in_properties_are_folded() {
         assert_eq!(rgba(&image, 20, 26)[3], 0, "{width}");
     }
 }
+
+const ARROW: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="2" fill="#00f"/></svg>"##;
+
+#[test]
+fn turned_drawing_turns_about_the_middle() {
+    let tree = Decode::new(ARROW.as_bytes()).svg_tree().unwrap();
+    let flat = tree.render_turned(20, 20, SvgFit::Contain, 0.0).unwrap();
+    assert_eq!(
+        flat.pixels(),
+        tree.render_fit(20, 20, SvgFit::Contain).unwrap().pixels()
+    );
+    assert_eq!(rgba(&flat, 10, 1), [0, 0, 255, 255]);
+    let quarter = tree.render_turned(20, 20, SvgFit::Contain, 90.0).unwrap();
+    assert_eq!(rgba(&quarter, 18, 10), [0, 0, 255, 255]);
+    assert_eq!(rgba(&quarter, 10, 1)[3], 0);
+    let back = tree.render_turned(20, 20, SvgFit::Contain, -270.0).unwrap();
+    assert_eq!(back.pixels(), quarter.pixels());
+    let full = tree.render_turned(20, 20, SvgFit::Contain, 360.0).unwrap();
+    assert_eq!(full.pixels(), flat.pixels());
+}
+
+#[test]
+fn turned_size_holds_the_box() {
+    use imagia::SvgTree;
+    assert_eq!(SvgTree::turned_size(20, 10, 0.0), (20, 10));
+    assert_eq!(SvgTree::turned_size(20, 10, 90.0), (20, 20));
+    assert_eq!(SvgTree::turned_size(20, 10, 180.0), (20, 10));
+    assert_eq!(SvgTree::turned_size(20, 10, 270.0), (20, 20));
+    assert_eq!(SvgTree::turned_size(10, 10, 45.0), (16, 16));
+    assert_eq!(SvgTree::turned_size(10, 10, -45.0), (16, 16));
+}
+
+#[test]
+fn whole_turn_keeps_the_corners() {
+    let tree = Decode::new(ARROW.as_bytes()).svg_tree().unwrap();
+    let cut = tree.render_turned(20, 20, SvgFit::Stretch, 45.0).unwrap();
+    let whole = tree.render_turned_whole(20, 20, SvgFit::Stretch, 45.0).unwrap();
+    assert_eq!((cut.width(), cut.height()), (20, 20));
+    assert_eq!((whole.width(), whole.height()), (30, 30));
+    let alpha = |image: &imagia::Image| -> u32 {
+        (0..image.height())
+            .flat_map(|y| (0..image.width()).map(move |x| (x, y)))
+            .map(|(x, y)| u32::from(rgba(image, x, y)[3]))
+            .sum()
+    };
+    assert!(alpha(&whole) > alpha(&cut));
+}
+
+#[test]
+fn fit_transform_is_what_render_fit_draws_with() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    let transform = tree.fit_transform(41, 40, SvgFit::Contain);
+    assert_eq!(transform, [2.0, 0.0, 0.0, 2.0, 0.0, 10.0]);
+    assert_eq!(
+        tree.render_with(41, 40, transform).unwrap().pixels(),
+        tree.render_fit(41, 40, SvgFit::Contain).unwrap().pixels()
+    );
+}
+
+#[test]
+fn half_turn_is_the_picture_upside_down() {
+    let tree = Decode::new(SVG.as_bytes()).svg_tree().unwrap();
+    let flat = tree.render_turned(41, 20, SvgFit::Contain, 0.0).unwrap();
+    let half = tree.render_turned(41, 20, SvgFit::Contain, 180.0).unwrap();
+    let Pixels::U8(flat) = flat.pixels() else {
+        panic!("not 8-bit")
+    };
+    let Pixels::U8(half) = half.pixels() else {
+        panic!("not 8-bit")
+    };
+    let reversed: Vec<u8> = flat.chunks(4).rev().flatten().copied().collect();
+    assert_eq!(half, &reversed);
+}
