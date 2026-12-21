@@ -153,6 +153,7 @@ mod png_raw;
 mod png_resync;
 #[cfg(feature = "proc")]
 mod proc;
+mod proc_compare;
 mod proc_stats;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]

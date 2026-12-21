@@ -105,7 +105,7 @@ pub fn stretch_contrast_parallel(image: &Image, lower: u16, upper: u16, threads:
     )
 }
 
-fn same_shape(a: &Image, b: &Image) -> Result<()> {
+pub(super) fn same_shape(a: &Image, b: &Image) -> Result<()> {
     if (a.width(), a.height(), a.color(), a.bits()) != (b.width(), b.height(), b.color(), b.bits()) {
         return Err(invalid("the images differ in size, colour type or bit depth"));
     }
