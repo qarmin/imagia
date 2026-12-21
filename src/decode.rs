@@ -320,7 +320,7 @@ impl<'a> Decode<'a> {
         }))
     }
 
-    /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`] ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
+    /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`](crate::ColorType::Cmyk) ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
     pub fn keep_cmyk(mut self, on: bool) -> Self {
         self.keep_cmyk = on;
         self

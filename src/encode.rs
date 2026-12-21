@@ -139,7 +139,7 @@ pub enum Encode {
         chroma: Option<(u8, u8, u8)>,
         progressive: bool,
     },
-    /// JPEG as YCCK (Adobe transform 2) of a [`ColorType::Cmyk`] image, or of any other image converted to CMYK: the inks go through YCbCr plus K, `subsampling` applies to Cb and Cr. Plain CMYK is `Encode::Jpeg` of a CMYK image.
+    /// JPEG as YCCK (Adobe transform 2) of a [`ColorType::Cmyk`](crate::ColorType::Cmyk) image, or of any other image converted to CMYK: the inks go through YCbCr plus K, `subsampling` applies to Cb and Cr. Plain CMYK is `Encode::Jpeg` of a CMYK image.
     JpegYcck {
         quality: u8,
         subsampling: Subsampling,
