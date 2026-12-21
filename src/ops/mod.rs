@@ -1,6 +1,7 @@
-//! Operations on decoded images. Everything here works for every bit depth and colour type.
+//! Operations on decoded images, for every bit depth and colour type, and the `_rgba8` ones on borrowed 8-bit RGBA buffers.
 
 mod adjust;
+mod alpha;
 mod blend;
 mod box_blur;
 mod compose;
@@ -18,6 +19,7 @@ mod resize;
 mod tone;
 mod transform;
 
+pub use alpha::{is_opaque_rgba8, premultiply_rgba8, unpremultiply_rgba8};
 pub use convert::{Window, auto_window, to_8bit, window};
 #[cfg(feature = "resize")]
 pub use resize::Filter;

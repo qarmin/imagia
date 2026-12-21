@@ -138,6 +138,7 @@ mod metadata_write_jxl;
 ))]
 mod modern_damaged_files;
 mod ops_adjust;
+mod ops_alpha;
 mod ops_compose;
 mod ops_filter;
 mod ops_float;
