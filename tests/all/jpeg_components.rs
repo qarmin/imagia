@@ -91,6 +91,7 @@ fn cmyk_and_ycck_keep_the_samples_as_stored() {
         let bytes = imagia::encode_jpeg_cmyk(w, h, &inks(), 95, ycck).unwrap();
         let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Rgb).unwrap();
         assert_eq!((stored.width, stored.height, stored.components), (w, h, 4));
+        assert_eq!(stored.adobe_transform, Some(if ycck { 2 } else { 0 }));
         let (_, _, ink) = imagia::decode_jpeg_cmyk(&bytes).unwrap();
         let black_stored: Vec<u8> = stored.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         let black_ink: Vec<u8> = ink.as_chunks::<4>().0.iter().map(|p| 255 - p[3]).collect();

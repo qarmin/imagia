@@ -15,6 +15,8 @@ pub struct JpegComponents {
     pub height: u32,
     /// Samples per pixel: 1 gray, 3 RGB (or YCbCr left as stored), 4 CMYK or YCCK as stored, or any other count.
     pub components: usize,
+    /// The transform flag of the Adobe marker (0 RGB or CMYK, 1 YCbCr, 2 YCCK), `None` without one.
+    pub adobe_transform: Option<u8>,
     pub data: Vec<u8>,
 }
 
@@ -50,6 +52,7 @@ pub(crate) fn decode(bytes: &[u8], ycc: YccOutput, limits: &Limits) -> Result<Jp
             width,
             height,
             components: channels,
+            adobe_transform: adobe,
             data,
         });
     }
@@ -60,6 +63,7 @@ pub(crate) fn decode(bytes: &[u8], ycc: YccOutput, limits: &Limits) -> Result<Jp
                     width: width as u32,
                     height: height as u32,
                     components,
+                    adobe_transform: adobe,
                     data,
                 });
             }
@@ -77,6 +81,7 @@ pub(crate) fn decode(bytes: &[u8], ycc: YccOutput, limits: &Limits) -> Result<Jp
         width: width as u32,
         height: height as u32,
         components,
+        adobe_transform: adobe,
         data,
     })
 }
