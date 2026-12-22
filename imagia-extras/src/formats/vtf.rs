@@ -3,7 +3,7 @@
 //! largest mip; writes version 7.2 with a single mip level and no thumbnail.
 
 use imagia::{
-    ColorType, Image, Pixels, Result,
+    ColorType, CustomInfo, Image, Pixels, Result,
     bcn::{bc1_block, bc4_block, half_to_unit_u16},
 };
 
@@ -247,6 +247,33 @@ fn faces(flags: u32, minor: u32, first_frame: usize) -> usize {
         _ if minor >= 5 || first_frame == 0xFFFF => 6,
         _ => 7,
     }
+}
+
+/// Size and layout of the picture [`decode`] returns, from the header.
+pub fn info(bytes: &[u8], options: &Options) -> Result<CustomInfo> {
+    if bytes.len() < MIN_HEADER || bytes[..4] != *b"VTF\0" {
+        return Err(corrupt(CODEC, "bad magic or truncated header"));
+    }
+    if u32_at(bytes, 4) != 7 || u32_at(bytes, 8) > 5 {
+        return Err(unsupported(CODEC, "version other than 7.0 to 7.5"));
+    }
+    let (w, h) = (u16_at(bytes, 16), u16_at(bytes, 18));
+    let format =
+        PixelFormat::from_id(u32_at(bytes, 52) as i32).ok_or_else(|| unsupported(CODEC, "unknown image format"))?;
+    if w == 0 || h == 0 || u16_at(bytes, 24) == 0 || bytes[56] == 0 {
+        return Err(corrupt(CODEC, "zero width, height, frame or mip count"));
+    }
+    let color = format.color();
+    let wide = matches!(format, PixelFormat::Rgba16161616 | PixelFormat::Rgba16161616F);
+    options
+        .limits
+        .check(w as u32, h as u32, color.channels(), if wide { 2 } else { 1 })?;
+    Ok(CustomInfo {
+        width: w as u32,
+        height: h as u32,
+        bits: if wide { 16 } else { 8 },
+        channels: color.channels(),
+    })
 }
 
 pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {

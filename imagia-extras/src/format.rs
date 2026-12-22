@@ -1,6 +1,6 @@
 //! The formats of this crate: detection from the first bytes, file name extensions and decoding.
 
-use imagia::{FloatImage, Frame, Image, Result};
+use imagia::{CustomInfo, FloatImage, Frame, Image, Result};
 
 #[allow(
     unused_imports,
@@ -651,6 +651,134 @@ impl Format {
 }
 
 impl Format {
+    /// The lower-case name of the format, as imagia reports it for `Format::Custom` files.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            #[cfg(feature = "ktx")]
+            Self::Ktx => "ktx",
+            #[cfg(feature = "vtf")]
+            Self::Vtf => "vtf",
+            #[cfg(feature = "astc")]
+            Self::Astc => "astc",
+            #[cfg(feature = "pkm")]
+            Self::Pkm => "pkm",
+            #[cfg(feature = "farbfeld")]
+            Self::Farbfeld => "farbfeld",
+            #[cfg(feature = "sun")]
+            Self::Sun => "sun",
+            #[cfg(feature = "fits")]
+            Self::Fits => "fits",
+            #[cfg(feature = "cineon")]
+            Self::Cineon => "cineon",
+            #[cfg(feature = "pgx")]
+            Self::Pgx => "pgx",
+            #[cfg(feature = "pcx")]
+            Self::Dcx => "dcx",
+            #[cfg(feature = "viff")]
+            Self::Viff => "viff",
+            #[cfg(feature = "softimage")]
+            Self::Softimage => "softimage",
+            #[cfg(feature = "gimppat")]
+            Self::GimpPat => "gimppat",
+            #[cfg(feature = "gimpbrush")]
+            Self::GimpBrush => "gimpbrush",
+            #[cfg(feature = "nrrd")]
+            Self::Nrrd => "nrrd",
+            #[cfg(feature = "biorad")]
+            Self::Biorad => "biorad",
+            #[cfg(feature = "fli")]
+            Self::Fli => "fli",
+            #[cfg(feature = "msp")]
+            Self::Msp => "msp",
+            #[cfg(feature = "xcursor")]
+            Self::Xcursor => "xcursor",
+            #[cfg(feature = "utahrle")]
+            Self::UtahRle => "utahrle",
+            #[cfg(feature = "mat")]
+            Self::Mat => "mat",
+            #[cfg(feature = "ilbm")]
+            Self::Ilbm => "ilbm",
+            #[cfg(feature = "miff")]
+            Self::Miff => "miff",
+            #[cfg(feature = "xpm")]
+            Self::Xpm => "xpm",
+            #[cfg(feature = "xwd")]
+            Self::Xwd => "xwd",
+            #[cfg(feature = "xbm")]
+            Self::Xbm => "xbm",
+            #[cfg(feature = "wbmp")]
+            Self::Wbmp => "wbmp",
+            #[cfg(feature = "sgi")]
+            Self::Sgi => "sgi",
+            #[cfg(feature = "pcx")]
+            Self::Pcx => "pcx",
+            #[cfg(feature = "avs")]
+            Self::Avs => "avs",
+            #[cfg(feature = "otb")]
+            Self::Otb => "otb",
+            #[cfg(feature = "cut")]
+            Self::Cut => "cut",
+            #[cfg(feature = "palm")]
+            Self::Palm => "palm",
+            #[cfg(feature = "hrz")]
+            Self::Hrz => "hrz",
+            #[cfg(feature = "mtv")]
+            Self::Mtv => "mtv",
+            #[cfg(feature = "sixel")]
+            Self::Sixel => "sixel",
+            #[cfg(feature = "tim")]
+            Self::Tim => "tim",
+            #[cfg(feature = "koala")]
+            Self::Koala => "koala",
+            #[cfg(feature = "artstudio")]
+            Self::ArtStudio => "artstudio",
+            #[cfg(feature = "doodle")]
+            Self::Doodle => "doodle",
+            #[cfg(feature = "msx")]
+            Self::Msx => "msx",
+            #[cfg(feature = "gem")]
+            Self::Gem => "gem",
+            #[cfg(feature = "neochrome")]
+            Self::Neochrome => "neochrome",
+            #[cfg(feature = "degas")]
+            Self::Degas => "degas",
+            #[cfg(feature = "rla")]
+            Self::Rla => "rla",
+            #[cfg(feature = "pix")]
+            Self::Pix => "pix",
+            #[cfg(feature = "macpaint")]
+            Self::MacPaint => "macpaint",
+            #[cfg(feature = "scr")]
+            Self::Scr => "scr",
+        }
+    }
+
+    /// Size and layout of the picture from the header, without decoding pixels; `None` for the formats that have to be decoded to tell.
+    #[allow(
+        unused_variables,
+        reason = "a build without a format with a cheap header has nothing to read"
+    )]
+    pub fn info(self, bytes: &[u8], options: &Options) -> Option<Result<CustomInfo>> {
+        match self {
+            #[cfg(feature = "pcx")]
+            Self::Pcx => Some(crate::formats::pcx::info(bytes, options)),
+            #[cfg(feature = "sgi")]
+            Self::Sgi => Some(crate::formats::sgi::info(bytes, options)),
+            #[cfg(feature = "astc")]
+            Self::Astc => Some(crate::formats::astc::info(bytes, options)),
+            #[cfg(feature = "vtf")]
+            Self::Vtf => Some(crate::formats::vtf::info(bytes, options)),
+            #[cfg(feature = "ktx")]
+            Self::Ktx => Some(crate::formats::ktx::info(bytes, options)),
+            #[allow(
+                unreachable_patterns,
+                reason = "every format has an arm in a build with all features"
+            )]
+            _ => None,
+        }
+    }
+
     /// Every page, frame or mip level of a file that has several (KTX, DCX, Xcursor); `None` for the formats with one picture.
     #[allow(unused_variables, reason = "a build without a multi page format has nothing to read")]
     pub fn decode_frames(self, bytes: &[u8], options: &Options) -> Option<Result<Vec<Frame>>> {

@@ -5,7 +5,7 @@
 //! partitions with HDR endpoints. The HDR profile (`decode_float`, KTX HDR formats) gives half-float values, NaN for
 //! illegal blocks and for negative void-extent colours, as astcenc does.
 
-use imagia::{ColorType, FloatImage, Image, Result};
+use imagia::{ColorType, CustomInfo, FloatImage, Image, Result};
 
 use crate::Options;
 #[cfg(feature = "astc")]
@@ -980,6 +980,18 @@ fn header(bytes: &[u8], options: &Options, profile: Profile) -> Result<(Footprin
         profile,
     };
     Ok((footprint, w as usize, h as usize))
+}
+
+/// Size and layout of the picture [`decode`] returns: RGBA, 8 bits.
+#[cfg(feature = "astc")]
+pub fn info(bytes: &[u8], options: &Options) -> Result<CustomInfo> {
+    let (_, w, h) = header(bytes, options, Profile::Ldr)?;
+    Ok(CustomInfo {
+        width: w as u32,
+        height: h as u32,
+        bits: 8,
+        channels: 4,
+    })
 }
 
 /// The LDR profile decode (`astcenc -dl`).

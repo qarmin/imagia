@@ -20,9 +20,17 @@ impl CustomDecoder for Extras {
         Some(format.decode(bytes, context))
     }
 
+    fn format_name(&self, bytes: &[u8]) -> Option<String> {
+        known(bytes).map(|format| format.name().to_owned())
+    }
+
     fn info(&self, bytes: &[u8]) -> Option<Result<CustomInfo>> {
         let format = known(bytes)?;
-        Some(format.decode(bytes, &crate::default_options()).map(|image| CustomInfo {
+        let options = crate::default_options();
+        if let Some(info) = format.info(bytes, &options) {
+            return Some(info);
+        }
+        Some(format.decode(bytes, &options).map(|image| CustomInfo {
             width: image.width(),
             height: image.height(),
             bits: image.bits(),

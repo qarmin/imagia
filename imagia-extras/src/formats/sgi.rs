@@ -1,6 +1,6 @@
 //! SGI image files (.sgi, .rgb, .bw): verbatim or RLE, 8 and 16 bits, 1 to 4 channels. Always encodes RLE.
 
-use imagia::{ColorType, Image, Result};
+use imagia::{ColorType, CustomInfo, Image, Result};
 
 use crate::{
     Options,
@@ -19,11 +19,12 @@ fn be32(b: &[u8], at: usize) -> usize {
     u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize
 }
 
-pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
+/// Width, height, channels and bytes per channel of the header, checked against the limits.
+fn header(bytes: &[u8], options: &Options) -> Result<(usize, usize, usize, usize)> {
     if !looks_like_sgi(bytes) {
         return Err(corrupt(CODEC, "missing header"));
     }
-    let (rle, bpc) = (bytes[2] == 1, usize::from(bytes[3]));
+    let bpc = usize::from(bytes[3]);
     let dimension = be16(bytes, 4);
     let (w, mut h, mut z) = (be16(bytes, 6), be16(bytes, 8), be16(bytes, 10));
     if dimension == 1 {
@@ -36,6 +37,23 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
         return Err(corrupt(CODEC, format!("size {w}x{h}x{z}")));
     }
     options.limits.check(w as u32, h as u32, z, bpc)?;
+    Ok((w, h, z, bpc))
+}
+
+/// Size and layout of the picture [`decode`] returns, from the header.
+pub fn info(bytes: &[u8], options: &Options) -> Result<CustomInfo> {
+    let (w, h, z, bpc) = header(bytes, options)?;
+    Ok(CustomInfo {
+        width: w as u32,
+        height: h as u32,
+        bits: if bpc == 2 { 16 } else { 8 },
+        channels: z,
+    })
+}
+
+pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
+    let (w, h, z, bpc) = header(bytes, options)?;
+    let rle = bytes[2] == 1;
     let truncated = || corrupt(CODEC, "truncated data");
     let mut planes = vec![0u8; w * h * z * bpc];
     for c in 0..z {

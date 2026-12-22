@@ -27,6 +27,11 @@ pub trait CustomDecoder: Send + Sync {
 
     fn decode(&self, bytes: &[u8], context: &CustomContext) -> Option<Result<Image>>;
 
+    /// The name of the format of `bytes` (`"pcx"`), which [`crate::custom_format_name`] returns for the files [`crate::info`] reports as [`crate::Format::Custom`]; `None` when the file is not this decoder's.
+    fn format_name(&self, _bytes: &[u8]) -> Option<String> {
+        None
+    }
+
     /// What [`crate::info`] answers for `bytes` without decoding pixels: `None` leaves it to the next decoder. A decoder that does not override this still gets `info` right, because imagia decodes the file with [`CustomDecoder::decode`] and measures the picture.
     fn info(&self, _bytes: &[u8]) -> Option<Result<CustomInfo>> {
         None
@@ -86,6 +91,15 @@ pub fn unregister_decoder(name: &str) -> bool {
     list.retain(|d| d.name() != name);
     ANY_REGISTERED.store(!list.is_empty(), Ordering::Release);
     list.len() != before
+}
+
+/// The name of the format of `bytes` according to the registered decoders.
+pub fn custom_format_name(bytes: &[u8]) -> Option<String> {
+    if !ANY_REGISTERED.load(Ordering::Acquire) {
+        return None;
+    }
+    let list = REGISTERED.read().clone();
+    list.iter().find_map(|d| d.format_name(bytes))
 }
 
 /// The registered decoders' answer to [`crate::info`]: their own `info`, else a decode.

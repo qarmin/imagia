@@ -54,3 +54,23 @@ fn extensions_map_back_to_their_format() {
     assert_eq!(Format::from_extension(".PCX"), Some(Format::Pcx));
     assert_eq!(Format::from_extension("png"), None);
 }
+
+#[test]
+fn every_format_is_unique_and_recognises_its_own_output() {
+    use imagia::{ColorType, Image};
+    let names: std::collections::HashSet<_> = Format::ALL.iter().map(|f| f.name()).collect();
+    assert_eq!(names.len(), Format::ALL.len(), "names are not unique");
+    let all: std::collections::HashSet<_> = Format::ALL.iter().collect();
+    assert_eq!(all.len(), Format::ALL.len(), "a format is listed twice");
+    let samples = (0..61 * 37 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let rgb = Image::from_u8(61, 37, ColorType::Rgb, samples).unwrap();
+    for &format in Format::ALL {
+        for image in [rgb.clone(), rgb.to_color(ColorType::Gray)] {
+            if let Ok(bytes) = format.encode(&image) {
+                let found = Format::detect(&bytes);
+                assert_eq!(found, Some(format), "{format:?} output is detected as {found:?}");
+                break;
+            }
+        }
+    }
+}

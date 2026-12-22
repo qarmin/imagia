@@ -193,7 +193,7 @@ pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
 pub use codecs::{
     SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
 };
-pub use custom::{CustomContext, CustomDecoder, CustomInfo, register_decoder, unregister_decoder};
+pub use custom::{CustomContext, CustomDecoder, CustomInfo, custom_format_name, register_decoder, unregister_decoder};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, frame_count, info};
 #[cfg(feature = "svg")]
 pub use decode::{MAX_SVG_FRAMES, SvgFrames};

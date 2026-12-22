@@ -1,7 +1,7 @@
 //! `ZSoft` PCX: RLE, 1/2/4/8 bits per plane, 1 to 4 planes, 256-colour VGA palette. 8-bit palettes decode to gray when
 //! they are gray, else to RGB; 1-bit images are 1-bit gray. Encodes 1-bit and 8-bit gray (gray palette), RGB and RGBA.
 
-use imagia::{ColorType, Error, Image, Pixels, Result};
+use imagia::{ColorType, CustomInfo, Error, Image, Pixels, Result};
 
 use crate::{
     Options,
@@ -35,6 +35,58 @@ fn rle_decode(bytes: &[u8], wanted: usize) -> Result<Vec<u8>> {
     Ok(scan)
 }
 
+/// The colour table of an indexed file and whether the picture it makes is gray: 256 entries behind the data of an 8-bit file (a gray ramp without them), else the 16 of the header.
+fn palette_of(bytes: &[u8], bits: usize, planes: usize) -> (Vec<[u8; 3]>, bool) {
+    let (palette, header_table): (Vec<[u8; 3]>, bool) = if bits == 8 && planes == 1 {
+        let vga = bytes
+            .len()
+            .checked_sub(769)
+            .filter(|&at| at >= HEADER && bytes[at] == 0x0C)
+            .map(|at| &bytes[at + 1..]);
+        match vga {
+            Some(p) => (p.as_chunks::<3>().0.to_vec(), false),
+            None => ((0..=255).map(|v| [v; 3]).collect(), false),
+        }
+    } else {
+        (bytes[16..64].as_chunks::<3>().0.to_vec(), true)
+    };
+    let gray = !header_table && palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
+    (palette, gray)
+}
+
+/// Size and layout of the picture [`decode`] returns, from the header and the colour table.
+pub fn info(bytes: &[u8], options: &Options) -> Result<CustomInfo> {
+    if !looks_like_pcx(bytes) {
+        return Err(corrupt(CODEC, "missing header"));
+    }
+    let bits = usize::from(bytes[3]);
+    let (x0, y0, x1, y1) = (u16_at(bytes, 4), u16_at(bytes, 6), u16_at(bytes, 8), u16_at(bytes, 10));
+    if x1 < x0 || y1 < y0 {
+        return Err(corrupt(CODEC, "negative size"));
+    }
+    let (w, h) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+    let planes = usize::from(bytes[65]);
+    if planes == 0 || planes > 4 || u16_at(bytes, 66) * 8 < (w as usize) * bits {
+        return Err(corrupt(CODEC, "bad plane layout"));
+    }
+    options.limits.check(w, h, 4, 1)?;
+    let (bits, channels) = if bits == 8 && planes >= 3 {
+        (8, planes)
+    } else if bits == 1 && planes == 1 {
+        (1, 1)
+    } else if palette_of(bytes, bits, planes).1 {
+        (8, 1)
+    } else {
+        (8, 3)
+    };
+    Ok(CustomInfo {
+        width: w,
+        height: h,
+        bits,
+        channels,
+    })
+}
+
 pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
     if !looks_like_pcx(bytes) {
         return Err(corrupt(CODEC, "missing header"));
@@ -62,11 +114,6 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
             _ => (s[x / 8] >> (7 - x % 8)) & 1,
         }
     };
-    let vga = bytes
-        .len()
-        .checked_sub(769)
-        .filter(|&at| at >= HEADER && bytes[at] == 0x0C)
-        .map(|at| &bytes[at + 1..]);
     let (w32, h32) = (w as u32, h as u32);
     if bits == 8 && planes >= 3 {
         let color = if planes == 3 { ColorType::Rgb } else { ColorType::Rgba };
@@ -87,15 +134,7 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
             .collect();
         return Image::new(w32, h32, 1, ColorType::Gray, Pixels::U8(out));
     }
-    let (palette, channels): (Vec<[u8; 3]>, usize) = if bits == 8 && planes == 1 {
-        match vga {
-            Some(p) => (p.as_chunks::<3>().0.to_vec(), 0),
-            None => ((0..=255).map(|v| [v; 3]).collect(), 0),
-        }
-    } else {
-        (bytes[16..64].as_chunks::<3>().0.to_vec(), 3)
-    };
-    let gray = channels == 0 && palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
+    let (palette, gray) = palette_of(bytes, bits, planes);
     let mut out = Vec::with_capacity(w * h * 3);
     for r in 0..h {
         for x in 0..w {

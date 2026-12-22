@@ -182,6 +182,11 @@ impl CustomDecoder for Pages {
         }))
     }
 
+    fn format_name(&self, bytes: &[u8]) -> Option<String> {
+        bytes.strip_prefix(Self::MAGIC)?;
+        Some("pages".into())
+    }
+
     fn decode_float(&self, bytes: &[u8], _: &CustomContext) -> Option<Result<imagia::FloatImage>> {
         bytes.strip_prefix(Self::MAGIC)?;
         Some(imagia::FloatImage::new(1, 1, ColorType::Gray, vec![123.5]))
@@ -198,6 +203,8 @@ fn info_frame_count_frames_and_float_reach_registered_decoders() {
         (imagia::Format::Custom, 2, 3, 8, 1)
     );
     assert_eq!(imagia::frame_count(file).unwrap(), 3);
+    assert_eq!(imagia::custom_format_name(file).as_deref(), Some("pages"));
+    assert_eq!(imagia::custom_format_name(b"other"), None);
     assert_eq!(imagia::decode_float(file).unwrap().data(), [123.5]);
     let frames = Decode::new(file).frames().unwrap();
     assert_eq!((frames.len(), frames[0].delay_ms), (3, 40));

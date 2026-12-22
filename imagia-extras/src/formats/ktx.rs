@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 
-use imagia::{BlockFormat, ColorType, Error, FloatImage, Image, Pixels, Result};
+use imagia::{BlockFormat, ColorType, CustomInfo, Error, FloatImage, Image, Pixels, Result};
 
 use super::{
     astc,
@@ -630,6 +630,22 @@ fn flipped(image: Image) -> Result<Image> {
 
 pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
     decode_texture(&parse(bytes, options, FIRST)?, options)
+}
+
+/// Size and layout of the picture [`decode`] returns: the container is parsed (and a supercompressed level inflated), no block is decoded.
+pub fn info(bytes: &[u8], options: &Options) -> Result<CustomInfo> {
+    let texture = parse(bytes, options, FIRST)?;
+    let (bits, channels) = match texture.payload {
+        Payload::Blocks(block) => (block.bits(), block.color().channels()),
+        Payload::Astc(footprint) => (if footprint.profile == astc::Profile::Hdr { 16 } else { 8 }, 4),
+        Payload::Plain(p) => (if p.sample == Sample::U8 { 8 } else { 16 }, p.color.channels()),
+    };
+    Ok(CustomInfo {
+        width: texture.w as u32,
+        height: texture.h as u32,
+        bits,
+        channels,
+    })
 }
 
 /// Every image of the file: per mip level (largest first) the array elements, then faces, then depth slices.
