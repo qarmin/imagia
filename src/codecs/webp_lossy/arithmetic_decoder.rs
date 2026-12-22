@@ -35,6 +35,18 @@ impl<T: Default> BitResult<T> {
     }
 }
 
+/// The shift that brings a range of 1..=255 back to 128..=255 (libwebp `kVP8Log2Range`): a table load is cheaper
+/// than counting leading zeros on the `x86_64` baseline, which has no `lzcnt`.
+const NORMALIZE_SHIFT: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut range = 1;
+    while range < 256 {
+        table[range] = (range as u8).leading_zeros() as u8;
+        range += 1;
+    }
+    table
+};
+
 #[cfg_attr(test, derive(Debug))]
 pub(crate) struct ArithmeticDecoder {
     chunks: Box<[[u8; 4]]>,
@@ -557,9 +569,9 @@ impl FastDecoder<'_> {
         // Subtract 24 because we only care about leading zeros in the
         // lowest byte of `range` which is a `u32`.
         debug_assert!((1..=254).contains(&range));
-        let shift = range.leading_zeros().saturating_sub(24);
+        let shift = NORMALIZE_SHIFT[(range & 0xFF) as usize];
         range <<= shift;
-        bit_count -= shift as i32;
+        bit_count -= i32::from(shift);
 
         debug_assert!((128..=254).contains(&range));
         self.uncommitted_state = State {
