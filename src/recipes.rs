@@ -99,12 +99,13 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         // only a decode tells the size of this file, so it is decoded once and shrunk, not measured and decoded again
         let image = decode.run()?;
         let (width, height) = (image.width(), image.height());
-        let scale = Scale::fitting_integer(width, height, max_width.min(width), max_height.min(height));
+        let target = fitted((width, height), (max_width, max_height));
+        let scale = Scale::fitting_integer(width, height, target.0, target.1);
         let image = match scale.integer_factor() {
             Some(factor) if factor > 1 => crate::ops::downscale_box(&image, factor),
             _ => image,
         };
-        let mut thumbnail = fit(image, max_width, max_height)?;
+        let mut thumbnail = fit_to(image, target)?;
         thumbnail.original_width = width;
         thumbnail.original_height = height;
         thumbnail.image = in_srgb(thumbnail.image, meta.as_ref());
@@ -116,7 +117,8 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         Some(o) if o.swaps_sides() => (header.height, header.width),
         _ => (header.width, header.height),
     };
-    let (target_width, target_height) = (max_width.min(width), max_height.min(height));
+    // the decode only has to reach the size the thumbnail gets, not the box it must fit in
+    let (target_width, target_height) = fitted((width, height), (max_width, max_height));
     if format == Some(Format::Jpeg)
         && let Some(embedded) = meta
             .as_ref()
@@ -136,7 +138,7 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     // the inks of a CMYK JPEG are gone once the decoder has made RGB of them, so its profile is applied while decoding
     let cmyk_profile = header.channels == CMYK_CHANNELS && meta.as_ref().is_some_and(|m| m.icc.is_some());
     let image = decode.scale(scale).to_srgb(cmyk_profile).run()?;
-    let mut thumbnail = fit(image, max_width, max_height)?;
+    let mut thumbnail = fit_to(image, (target_width, target_height))?;
     thumbnail.original_width = width;
     thumbnail.original_height = height;
     thumbnail.image = in_srgb(thumbnail.image, meta.as_ref());
@@ -198,8 +200,14 @@ fn fitted(size: (u32, u32), max: (u32, u32)) -> (u32, u32) {
 }
 
 fn fit(image: Image, max_width: u32, max_height: u32) -> Result<Thumbnail> {
+    let size = fitted((image.width(), image.height()), (max_width, max_height));
+    fit_to(image, size)
+}
+
+/// `image` resized to exactly `(w, h)`, the size fitted from the original picture (a scaled decode can round its
+/// sides so that fitting it again would give a pixel more or less).
+fn fit_to(image: Image, (w, h): (u32, u32)) -> Result<Thumbnail> {
     let (original_width, original_height) = (image.width(), image.height());
-    let (w, h) = fitted((original_width, original_height), (max_width, max_height));
     let image = if (w, h) == (original_width, original_height) {
         image
     } else {

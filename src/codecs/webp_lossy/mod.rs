@@ -1158,9 +1158,15 @@ impl<R: Read> Vp8Decoder<R> {
     /// Decodes the current frame; with `partial` a truncated or damaged macroblock stream keeps the
     /// macroblocks read so far and fills the rest with mid gray
     pub fn decode_frame(r: R, partial: bool) -> Result<Frame, DecodingError> {
+        Self::decode_frame_with(r, partial, true)
+    }
+
+    /// [`Self::decode_frame`], optionally without the loop filter (libwebp's `bypass_filtering`): it smooths block
+    /// edges that a picture shrunk to an eighth averages away, and costs about a quarter of the decode.
+    pub fn decode_frame_with(r: R, partial: bool, loop_filter: bool) -> Result<Frame, DecodingError> {
         let mut decoder = Self::new(r);
         decoder.partial = partial;
-        decoder.decode_frame_(partial)
+        decoder.decode_frame_(partial, loop_filter)
     }
 
     fn clear_complexity(&mut self, mb: &MacroBlock, mbx: usize) {
@@ -1190,7 +1196,7 @@ impl<R: Read> Vp8Decoder<R> {
         }
     }
 
-    fn decode_frame_(mut self, partial: bool) -> Result<Frame, DecodingError> {
+    fn decode_frame_(mut self, partial: bool, loop_filter: bool) -> Result<Frame, DecodingError> {
         self.read_frame_header()?;
 
         let mut dead = [false; 8];
@@ -1256,7 +1262,7 @@ impl<R: Read> Vp8Decoder<R> {
         }
 
         //do loop filtering
-        for mby in 0..self.mbheight as usize {
+        for mby in 0..if loop_filter { self.mbheight as usize } else { 0 } {
             for mbx in 0..self.mbwidth as usize {
                 let Some(&mb) = self.macroblocks.get(mby * self.mbwidth as usize + mbx) else {
                     break;

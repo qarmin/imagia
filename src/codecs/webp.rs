@@ -113,6 +113,9 @@ fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOption
     Ok((plane, filter))
 }
 
+/// The smallest [`crate::Scale`] divisor at which a lossy picture is decoded without the loop filter.
+const UNFILTERED_MIN_FACTOR: u32 = 8;
+
 fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_ok: bool) -> Result<Bitstream> {
     // the VP8 decoder allocates from the header sizes, so the limits must be applied before it runs
     let head = vp8
@@ -123,7 +126,12 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_o
         u32::from(u16::from_le_bytes([head[2], head[3]]) & 0x3FFF),
     );
     options.limits.check(w, h, 4, 1)?;
-    let frame = Vp8Decoder::decode_frame(vp8, options.partial).map_err(corrupt)?;
+    // the caller averages 8 x 8 blocks, so a 16 x 16 macroblock edge the loop filter would smooth spans 2 pixels
+    let shrunk = options
+        .scale
+        .integer_factor()
+        .is_some_and(|f| f >= UNFILTERED_MIN_FACTOR);
+    let frame = Vp8Decoder::decode_frame_with(vp8, options.partial, !shrunk).map_err(corrupt)?;
     let (width, height) = (u32::from(frame.width), u32::from(frame.height));
     options.limits.check(width, height, 4, 1)?;
     if alpha.is_none() && rgb_ok {

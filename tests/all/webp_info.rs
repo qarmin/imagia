@@ -1,4 +1,4 @@
-//! `info` reads a WebP's size and layout from its headers; it must agree with what the decoder returns.
+//! `info` reads a WebP's size and layout from its headers (it must agree with the decoder), and the scaled lossy decode.
 #![cfg(feature = "webp")]
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
@@ -42,4 +42,39 @@ fn webp_info_from_the_headers_matches_the_decoded_picture() {
         }
     }
     assert!(from_the_start > 20, "{from_the_start} sizes from the first two thirds");
+}
+
+/// At an eighth a lossy picture is decoded without the loop filter; the shrunk result must stay close to the full
+/// decode shrunk (this noise-like picture at quality 30 is a hard case: a photograph at quality 85 differs by at most
+/// 5 levels, 0.24 on average), and a quarter is exact.
+#[test]
+fn a_shrunk_lossy_webp_stays_close_to_the_full_decode_shrunk() {
+    let (width, height) = (320_u32, 200_u32);
+    let samples = (0..width * height)
+        .flat_map(|i| {
+            let (x, y) = (i % width, i / width);
+            [
+                (x * 255 / width) as u8,
+                (y * 255 / height) as u8,
+                ((x ^ y) & 0xFF) as u8,
+            ]
+        })
+        .collect();
+    let image = imagia::Image::from_u8(width, height, imagia::ColorType::Rgb, samples).unwrap();
+    let bytes = image.encode(imagia::Encode::WebpLossy { quality: 30 }).unwrap();
+    let full = imagia::decode(&bytes).unwrap();
+    for (scale, factor) in [(imagia::Scale::Quarter, 4), (imagia::Scale::Eighth, 8)] {
+        let small = imagia::decode_scaled(&bytes, scale).unwrap();
+        let expected = imagia::ops::downscale_box(&full, factor);
+        let (a, b) = (small.samples_u16(), expected.samples_u16());
+        assert_eq!(a.len(), b.len());
+        let diffs: Vec<u16> = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).collect();
+        let worst = diffs.iter().max().copied().unwrap_or(0);
+        let mean = diffs.iter().map(|&d| f64::from(d)).sum::<f64>() / diffs.len() as f64;
+        let (worst_allowed, mean_allowed) = if factor == 8 { (40, 5.0) } else { (0, 0.0) };
+        assert!(
+            worst <= worst_allowed && mean <= mean_allowed,
+            "{scale:?}: worst {worst}, mean {mean:.2}"
+        );
+    }
 }
