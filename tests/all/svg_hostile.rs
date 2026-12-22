@@ -19,10 +19,29 @@ const LIMITS: Limits = Limits {
 #[track_caller]
 fn bounded(name: &str, body: &str) {
     let svg = format!("{SVG_OPEN}{body}</svg>");
-    let started = Instant::now();
-    let _ = Decode::new(svg.as_bytes()).format(Format::Svg).limits(LIMITS).run();
-    let seconds = started.elapsed().as_secs_f64();
+    let (started, cpu_started) = (Instant::now(), thread_cpu_seconds());
+    let _ = Decode::new(svg.as_bytes())
+        .format(Format::Svg)
+        .limits(LIMITS)
+        .threads(1)
+        .run();
+    // CPU time of this thread where the system tells it: a loaded machine stretches the wall clock, not the work
+    let seconds = match (cpu_started, thread_cpu_seconds()) {
+        (Some(before), Some(after)) => after - before,
+        _ => started.elapsed().as_secs_f64(),
+    };
     assert!(seconds < MAX_SECONDS, "{name} took {seconds:.1} s");
+}
+
+/// User plus system time of the calling thread from `/proc/thread-self/stat` (Linux).
+fn thread_cpu_seconds() -> Option<f64> {
+    // USER_HZ, which Linux fixes at 100 for every architecture it reports these fields on
+    const TICKS_PER_SECOND: f64 = 100.0;
+    let stat = std::fs::read_to_string("/proc/thread-self/stat").ok()?;
+    // the fields after the parenthesised name start at the third one: utime and stime are the 14th and 15th
+    let mut fields = stat.get(stat.rfind(')')? + 2..)?.split_whitespace().skip(11);
+    let mut ticks = || fields.next()?.parse::<f64>().ok();
+    Some((ticks()? + ticks()?) / TICKS_PER_SECOND)
 }
 
 fn repeat(open: &str, inner: &str, close: &str, times: usize) -> String {
