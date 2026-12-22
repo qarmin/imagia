@@ -56,10 +56,11 @@ struct Channel {
     depth: u32,
 }
 
-fn component_size(siz: &Siz, c: usize) -> (usize, usize, usize, usize) {
-    let info = &siz.comps[c];
-    let (x0, y0) = (siz.x0.div_ceil(info.dx), siz.y0.div_ceil(info.dy));
-    (x0, y0, siz.x1.div_ceil(info.dx) - x0, siz.y1.div_ceil(info.dy) - y0)
+/// Origin and size of component `c` without its `reduce` finest resolution levels.
+fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, usize) {
+    let (dx, dy) = (siz.comps[c].dx << reduce, siz.comps[c].dy << reduce);
+    let (x0, y0) = (siz.x0.div_ceil(dx), siz.y0.div_ceil(dy));
+    (x0, y0, siz.x1.div_ceil(dx) - x0, siz.y1.div_ceil(dy) - y0)
 }
 
 fn round_to_i32(v: f32) -> i32 {
@@ -98,22 +99,109 @@ fn inverse_mct(planes: &mut Planes) -> Result<()> {
     Ok(())
 }
 
+/// What `decode_planes` decodes.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Request {
+    /// Leave out the finest resolution levels while the image stays at least this large (as far as the levels allow).
+    pub fit: Option<(u32, u32)>,
+    /// Map the palette of a JP2 file and apply its channel definitions; otherwise the codestream components come out.
+    pub resolve_palette: bool,
+    /// Refuse images with more channels before decoding them.
+    pub max_channels: Option<usize>,
+}
+
+/// Full-size planes of one precision in channel order, with what the colour conversion needs.
+pub(super) struct Decoded {
+    pub width: usize,
+    pub height: usize,
+    pub precision: u32,
+    pub planes: Vec<Vec<u16>>,
+    pub jp2: jp2::Jp2,
+    /// Three channels whose second one is subsampled while the first is not stretched.
+    pub subsampled_chroma: bool,
+    /// A palette was left unmapped: the planes are its indices.
+    pub palette_left: bool,
+}
+
+/// How many resolution levels can be left out while the image stays at least `fit` large, as `hayro-jpeg2000` counts.
+fn levels_to_skip(stream: &codestream::Codestream, fit: Option<(u32, u32)>) -> usize {
+    let Some((fit_w, fit_h)) = fit else {
+        return 0;
+    };
+    let siz = &stream.siz;
+    let skip = |size: usize, fit: u32| {
+        size.checked_div(fit as usize)
+            .and_then(usize::checked_ilog2)
+            .unwrap_or(0)
+    };
+    let wanted = skip(siz.x1 - siz.x0, fit_w).min(skip(siz.y1 - siz.y0, fit_h)) as usize;
+    let available = stream
+        .tiles
+        .iter()
+        .flatten()
+        .flat_map(|tile| tile.params.coding.iter().map(|c| c.levels))
+        .min()
+        .unwrap_or(0);
+    wanted.min(available)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let request = Request {
+        fit: None,
+        resolve_palette: true,
+        max_channels: Some(4),
+    };
+    let Decoded {
+        width,
+        height,
+        precision,
+        planes,
+        jp2,
+        subsampled_chroma,
+        ..
+    } = decode_planes(bytes, options, request)?;
+    let color = match planes.len() {
+        1 => ColorType::Gray,
+        2 => ColorType::GrayAlpha,
+        3 => ColorType::Rgb,
+        _ => ColorType::Rgba,
+    };
+    let max = (1i32 << precision) - 1;
+    let has_alpha_definition = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
+    if jp2.enumerated_colourspace == Some(ENUMCS_CMYK) && planes.len() == 4 && !has_alpha_definition {
+        let rgb = cmyk_to_rgb_planes(&planes, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
+    }
+    if jp2.enumerated_colourspace == Some(ENUMCS_YCCK) && planes.len() == 4 && !has_alpha_definition {
+        let cmyk = ycck_to_cmyk_planes(&planes, precision, max);
+        let rgb = cmyk_to_rgb_planes(&cmyk, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
+    }
+    if planes.len() == 3 && (jp2.enumerated_colourspace == Some(ENUMCS_SYCC) || subsampled_chroma) {
+        let rgb = sycc_to_rgb_planes(&planes, precision, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
+    }
+    Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}
+
+pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Request) -> Result<Decoded> {
     let stream = codestream::parse(codestream_bytes(bytes)?, options.partial)?;
     let siz = &stream.siz;
-    let jp2 = jp2::parse(bytes)?;
+    let mut jp2 = jp2::parse(bytes)?;
+    let palette_left = !request.resolve_palette && jp2.palette.is_some();
+    if palette_left {
+        jp2.palette = None;
+        jp2.map.clear();
+        jp2.definitions.clear();
+    }
     let channel_count = if jp2.palette.is_some() {
         jp2.map.len()
     } else {
         siz.comps.len()
     };
-    let color = match channel_count {
-        1 => ColorType::Gray,
-        2 => ColorType::GrayAlpha,
-        3 => ColorType::Rgb,
-        4 => ColorType::Rgba,
-        n => return Err(unsupported(format!("{n} components"))),
-    };
+    if channel_count == 0 || request.max_channels.is_some_and(|max| channel_count > max) {
+        return Err(unsupported(format!("{channel_count} components")));
+    }
     let palette_precision = jp2
         .palette
         .as_ref()
@@ -122,16 +210,18 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(1..=16).contains(&precision) {
         return Err(unsupported(format!("{precision}-bit samples")));
     }
-    let (width, height) = (siz.x1 - siz.x0, siz.y1 - siz.y0);
+    let reduce = levels_to_skip(&stream, request.fit);
+    let reduced = |v: usize| v.div_ceil(1 << reduce);
+    let (width, height) = (reduced(siz.x1) - reduced(siz.x0), reduced(siz.y1) - reduced(siz.y0));
     options.limits.check(
         width as u32,
         height as u32,
-        color.channels(),
+        channel_count,
         if precision <= 8 { 1 } else { 2 },
     )?;
     let mut comps: Vec<Component> = (0..siz.comps.len())
         .map(|c| {
-            let (_, _, w, h) = component_size(siz, c);
+            let (_, _, w, h) = component_size(siz, c, reduce);
             let fill = if options.partial && !siz.comps[c].signed {
                 1i32 << siz.comps[c].precision.saturating_sub(1)
             } else {
@@ -167,6 +257,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 &tile.data,
                 tile.packed.as_deref(),
                 tile.truncated || options.partial,
+                reduce,
                 inner_threads,
             )?;
             let array = tile.params.global.mct == Mct::Array && tile.params.multi.has_stages();
@@ -189,12 +280,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             };
             for (c, info) in siz.comps.iter().enumerate() {
                 let rect = (
-                    decoded.rect.0.div_ceil(info.dx),
-                    decoded.rect.1.div_ceil(info.dy),
-                    decoded.rect.2.div_ceil(info.dx),
-                    decoded.rect.3.div_ceil(info.dy),
+                    decoded.rect.0.div_ceil(info.dx << reduce),
+                    decoded.rect.1.div_ceil(info.dy << reduce),
+                    decoded.rect.2.div_ceil(info.dx << reduce),
+                    decoded.rect.3.div_ceil(info.dy << reduce),
                 );
-                let (ox, oy, _, _) = component_size(siz, c);
+                let (ox, oy, _, _) = component_size(siz, c, reduce);
                 let tw = rect.2 - rect.0;
                 let shift = if info.signed || array {
                     0
@@ -225,7 +316,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         && let Some(first) = bad_tiles.iter().position(|&bad| bad)
     {
         let tile_top = siz.tile_y0 + first / siz.tiles_across() * siz.tile_h;
-        crate::report::record_rows(tile_top.max(siz.y0) - siz.y0, height);
+        crate::report::record_rows(reduced(tile_top.max(siz.y0)) - reduced(siz.y0), height);
     }
     let max = (1i32 << precision) - 1;
     let mut channels: Vec<Channel> = comps
@@ -318,27 +409,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     })
     .into_iter()
     .collect::<Result<Vec<Vec<u16>>>>()?;
-    let has_alpha_definition = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
-    if jp2.enumerated_colourspace == Some(ENUMCS_CMYK) && planes.len() == 4 && !has_alpha_definition {
-        let rgb = cmyk_to_rgb_planes(&planes, max);
-        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
-    }
-    if jp2.enumerated_colourspace == Some(ENUMCS_YCCK) && planes.len() == 4 && !has_alpha_definition {
-        let mut cmyk = sycc_to_rgb_planes(&planes[..3], precision, max);
-        for plane in &mut cmyk {
-            for v in plane.iter_mut() {
-                *v = (max - i32::from(*v)) as u16;
-            }
-        }
-        cmyk.push(planes[3].clone());
-        let rgb = cmyk_to_rgb_planes(&cmyk, max);
-        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
-    }
-    if planes.len() == 3 && (jp2.enumerated_colourspace == Some(ENUMCS_SYCC) || chroma_subsampled(&channels)) {
-        let rgb = sycc_to_rgb_planes(&planes, precision, max);
-        return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
-    }
-    Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+    Ok(Decoded {
+        width,
+        height,
+        precision,
+        subsampled_chroma: chroma_subsampled(&channels),
+        planes,
+        jp2,
+        palette_left,
+    })
 }
 
 /// `opj_decompress` treats three components with subsampled chroma as sYCC whatever the colour specification says.
@@ -346,9 +425,9 @@ fn chroma_subsampled(channels: &[Channel]) -> bool {
     channels.len() == 3 && channels[0].dx == channels[0].dy && channels[1].dx != 1
 }
 
-const ENUMCS_SYCC: u32 = 18;
-const ENUMCS_YCCK: u32 = 13;
-const ENUMCS_CMYK: u32 = 12;
+pub(super) const ENUMCS_SYCC: u32 = 18;
+pub(super) const ENUMCS_YCCK: u32 = 13;
+pub(super) const ENUMCS_CMYK: u32 = 12;
 
 /// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion `OpenJPEG`'s `opj_decompress` applies to CMYK files.
 fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
@@ -362,8 +441,20 @@ fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
         .collect()
 }
 
+/// YCbCr of the first three channels to inks (the sYCC conversion inverted), K kept.
+pub(super) fn ycck_to_cmyk_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
+    let mut cmyk = sycc_to_rgb_planes(&planes[..3], precision, max);
+    for plane in &mut cmyk {
+        for v in plane.iter_mut() {
+            *v = (max - i32::from(*v)) as u16;
+        }
+    }
+    cmyk.push(planes[3].clone());
+    cmyk
+}
+
 /// Full-range YCbCr (JFIF matrix) to RGB with the truncation of `OpenJPEG`'s `sycc_to_rgb`.
-fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
+pub(super) fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
     let offset = 1i32 << (precision - 1);
     let mut out: Vec<Vec<u16>> = (0..3).map(|_| Vec::with_capacity(planes[0].len())).collect();
     for ((&y, &cb), &cr) in planes[0].iter().zip(&planes[1]).zip(&planes[2]) {

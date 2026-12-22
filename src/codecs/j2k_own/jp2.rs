@@ -32,7 +32,13 @@ pub(super) struct Jp2 {
     pub definitions: Vec<ChannelDefinition>,
     /// `EnumCS` of the first colour specification box with method 1 (12 is CMYK).
     pub enumerated_colourspace: Option<u32>,
+    /// Colour space signature (`RGB `, `GRAY`, `CMYK`, ...) of the ICC profile of the first colour specification box
+    /// with method 2 or 3; `Some([0; 4])` when the profile is too short to have one.
+    pub icc_colour_space: Option<[u8; 4]>,
 }
+
+/// Offset of the data colour space signature in an ICC profile header.
+const ICC_COLOUR_SPACE: usize = 16;
 
 fn boxes(data: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
     let mut out = Vec::new();
@@ -172,6 +178,10 @@ impl Jp2 {
             b"cdef" if in_header || self.definitions.is_empty() => self.definitions = parse_definitions(data)?,
             b"colr" if self.enumerated_colourspace.is_none() && data.len() >= 7 && data[0] == 1 => {
                 self.enumerated_colourspace = Some(be(&data[3..7]));
+            }
+            b"colr" if self.icc_colour_space.is_none() && matches!(data.first(), Some(2 | 3)) => {
+                let signature = data.get(3 + ICC_COLOUR_SPACE..3 + ICC_COLOUR_SPACE + 4);
+                self.icc_colour_space = Some(signature.map_or([0; 4], |s| [s[0], s[1], s[2], s[3]]));
             }
             _ => {}
         }

@@ -97,6 +97,8 @@ pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
 pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>, u32) {
     codecs::j2k_own::ht_enc::encode_block(coefficients, w, h)
 }
+#[cfg(feature = "jpeg2000")]
+pub use codecs::j2k_own::components::{Jpeg2000Colour, Jpeg2000Components, Jpeg2000Request};
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k_own::ht_dec::decode_block_half as ht_decode_block_half;
@@ -181,6 +183,14 @@ pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 #[cfg(feature = "jpeg")]
 pub fn decode_jpeg_components(bytes: &[u8], ycc: YccOutput) -> Result<JpegComponents> {
     codecs::jpeg::components::decode(bytes, ycc, &Limits::default())
+}
+
+/// The planes of a JPEG 2000 file or bare codestream as a PDF reader's `JPXDecode` filter needs them: each channel at the
+/// precision of the image, with the colour space and alpha the JP2 boxes or `request` name, optionally at a reduced
+/// resolution or with palette indices left unmapped. `decode` gives the same image as RGB or gray instead.
+#[cfg(feature = "jpeg2000")]
+pub fn decode_jpeg2000_components(bytes: &[u8], request: Jpeg2000Request) -> Result<Jpeg2000Components> {
+    codecs::j2k_own::components::decode(bytes, request, &Limits::default())
 }
 
 /// Width, height, precision (8 or 12) and interleaved C, M, Y, K ink amounts (0 none, `2^bits - 1` full) of a CMYK or

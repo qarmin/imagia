@@ -74,6 +74,8 @@ mod htj2k_openjph;
 mod icc;
 mod icc_convert;
 #[cfg(feature = "jpeg2000")]
+mod j2k_components;
+#[cfg(feature = "jpeg2000")]
 mod j2k_part2;
 mod j2k_partial;
 mod j2k_precincts;
