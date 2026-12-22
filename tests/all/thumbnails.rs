@@ -152,33 +152,65 @@ fn a_big_enough_exif_thumbnail_of_the_same_shape_is_used_upright() {
     assert!(!is_blue(&padded.image), "a thumbnail of another shape has bars");
 }
 
-#[test]
-fn a_thumbnail_of_a_wide_gamut_photo_is_converted_to_srgb() {
+/// The centre of a thumbnail of `encoded` (a flat picture) with and without the wide gamut profile embedded, and the
+/// untagged one converted by hand.
+fn tagged_and_untagged_centres(encoded: &[u8]) -> [Vec<u8>; 3] {
     let wide = crate::icc::rgb_profile(
         [0.6097, 0.3111, 0.0195],
         [0.2053, 0.6257, 0.0609],
         [0.1492, 0.0632, 0.7446],
         &|| crate::icc::gamma(2.2),
     );
-    let flat = Image::from_u8(128, 128, ColorType::Rgb, [40u8, 160, 60].repeat(128 * 128)).unwrap();
-    let plain = flat
-        .encode(Encode::Jpeg {
-            quality: 95,
-            subsampling: Subsampling::S444,
-        })
-        .unwrap();
     let tagged = imagia::embed_metadata(
-        &plain,
+        encoded,
         &imagia::Metadata {
             icc: Some(wide.clone()),
             ..Default::default()
         },
     )
     .unwrap();
-    let untouched = imagia::thumbnail_image(&plain, 32, 32).unwrap().image;
-    let converted = imagia::thumbnail_image(&tagged, 32, 32).unwrap().image;
+    let untouched = imagia::thumbnail_image(encoded, 32, 32)
+        .unwrap()
+        .image
+        .to_color(ColorType::Rgb);
+    let converted = imagia::thumbnail_image(&tagged, 32, 32)
+        .unwrap()
+        .image
+        .to_color(ColorType::Rgb);
     let expected = imagia::to_srgb(&untouched, &wide).unwrap();
     let centre = |image: &Image| image.as_u8().unwrap()[(16 * 32 + 16) * 3..][..3].to_vec();
-    assert_eq!(centre(&converted), centre(&expected));
-    assert_ne!(centre(&converted), centre(&untouched));
+    [centre(&converted), centre(&expected), centre(&untouched)]
+}
+
+fn flat_picture() -> Image {
+    Image::from_u8(128, 128, ColorType::Rgb, [40u8, 160, 60].repeat(128 * 128)).unwrap()
+}
+
+#[test]
+fn a_thumbnail_of_a_wide_gamut_photo_is_converted_to_srgb() {
+    let plain = flat_picture()
+        .encode(Encode::Jpeg {
+            quality: 95,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let [converted, expected, untouched] = tagged_and_untagged_centres(&plain);
+    assert_eq!(converted, expected);
+    assert_ne!(converted, untouched);
+}
+
+#[cfg(all(feature = "avif", feature = "avif-encode"))]
+#[test]
+fn an_avif_thumbnail_is_converted_too() {
+    let plain = flat_picture()
+        .encode(Encode::Avif {
+            quality: 90,
+            speed: 10,
+            alpha_quality: 90,
+            bits: 8,
+        })
+        .unwrap();
+    let [converted, expected, untouched] = tagged_and_untagged_centres(&plain);
+    assert_eq!(converted, expected);
+    assert_ne!(converted, untouched);
 }

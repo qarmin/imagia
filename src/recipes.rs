@@ -93,8 +93,10 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     }
     let header = info(bytes)?;
     let exif_orients = matches!(format, Some(Format::Jpeg | Format::Png | Format::Webp | Format::Tiff));
-    let meta = exif_orients.then(|| crate::metadata(bytes).ok()).flatten();
-    let orientation = meta.as_ref().and_then(|m| m.orientation);
+    // decoders of these formats leave the pixels in the colour space of the embedded profile
+    let profile_applies = exif_orients || matches!(format, Some(Format::Heif | Format::Avif));
+    let meta = profile_applies.then(|| crate::metadata(bytes).ok()).flatten();
+    let orientation = meta.as_ref().filter(|_| exif_orients).and_then(|m| m.orientation);
     let (width, height) = match orientation {
         Some(o) if o.swaps_sides() => (header.height, header.width),
         _ => (header.width, header.height),
