@@ -13,6 +13,13 @@ pub(crate) fn idct4x4(block: &mut [i32]) {
     // Perform one length check up front to avoid subsequent bounds checks in this function
     assert!(block.len() >= 16);
 
+    // a block with only its DC coefficient (most blocks of a smooth picture) comes out flat, exactly as below
+    if block[1..16].iter().all(|&c| c == 0) {
+        let flat = ((i64::from(block[0]) + 4) >> 3) as i32;
+        block[..16].fill(flat);
+        return;
+    }
+
     for i in 0usize..4 {
         let a1 = fetch(block, i) + fetch(block, 8 + i);
         let b1 = fetch(block, i) - fetch(block, 8 + i);
