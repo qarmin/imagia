@@ -105,3 +105,42 @@ fn lab_white_black_and_middle_gray_land_on_srgb() {
     assert!(close(&rgb[6..9], [119; 3], 2), "{:?}", &rgb[6..9]);
     assert!(rgb[9] > 230 && rgb[10] < 40 && rgb[11] < 40, "{:?}", &rgb[9..]);
 }
+
+#[test]
+fn a_large_eight_bit_image_goes_through_the_tables_and_keeps_its_alpha() {
+    const SIDE: u32 = 300;
+    let icc = rgb_profile(
+        [0.6097, 0.3111, 0.0195],
+        [0.2053, 0.6257, 0.0609],
+        [0.1492, 0.0632, 0.7446],
+        &|| gamma(2.2),
+    );
+    let rgba: Vec<u8> = (0..SIDE * SIDE * 4)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8)
+        .collect();
+    let image = Image::from_u8(SIDE, SIDE, ColorType::Rgba, rgba.clone()).unwrap();
+    let fast = to_srgb(&image, &icc).unwrap();
+    let wide = Image::from_samples(
+        SIDE,
+        SIDE,
+        16,
+        ColorType::Rgba,
+        rgba.iter().map(|&v| u16::from(v) * 257).collect(),
+    )
+    .unwrap();
+    let exact = to_srgb(&wide, &icc).unwrap().samples_u16();
+    let fast = fast.as_u8().unwrap();
+    for ((got, want), source) in fast
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(exact.as_chunks::<4>().0)
+        .zip(rgba.as_chunks::<4>().0)
+    {
+        assert_eq!(got[3], source[3]);
+        for c in 0..3 {
+            let want = (u32::from(want[c]) + 128) / 257;
+            assert!(u32::from(got[c]).abs_diff(want) <= 1, "{got:?} {want}");
+        }
+    }
+}
