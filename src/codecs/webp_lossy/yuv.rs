@@ -27,6 +27,7 @@
 //! The edges are mirrored, so for the pixel 1 down and 0 from the left it uses (9*u0 + 3*u2 + 3*u0 + u2 + 8) / 16
 
 /// `_mm_mulhi_epu16` emulation
+#[inline(always)]
 fn mulhi(v: u8, coeff: u16) -> i32 {
     ((u32::from(v) * u32::from(coeff)) >> 8) as i32
 }
@@ -50,6 +51,7 @@ fn mulhi(v: u8, coeff: u16) -> i32 {
 /// ```
 // Clippy suggests the clamp method, but it seems to optimize worse as of rustc 1.82.0 nightly.
 #[allow(clippy::manual_clamp)]
+#[inline(always)]
 fn clip(v: i32) -> u8 {
     const YUV_FIX2: i32 = 6;
     (v >> YUV_FIX2).max(0).min(255) as u8
@@ -150,12 +152,14 @@ fn fill_row_fancy_with_2_uv_rows<const BPP: usize>(
     let (u_values, v_values) = scratch.split_at_mut(width);
     upsample_fancy(u_values, u_row_1, u_row_2);
     upsample_fancy(v_values, v_row_1, v_row_2);
-    for (rgb, (&y, (&u, &v))) in row_buffer
-        .chunks_exact_mut(BPP)
-        .zip(y_row.iter().zip(u_values.iter().zip(v_values.iter())))
-    {
-        set_pixel(rgb, y, u, v);
-    }
+    crate::avx2::with_avx2(|| {
+        for (rgb, (&y, (&u, &v))) in row_buffer
+            .chunks_exact_mut(BPP)
+            .zip(y_row.iter().zip(u_values.iter().zip(v_values.iter())))
+        {
+            set_pixel(rgb, y, u, v);
+        }
+    });
 }
 
 /// One row of chroma at full width from the two nearest rows at half width: each pixel weighs its own sample 9, the
@@ -236,7 +240,7 @@ fn get_fancy_chroma_value(main: u8, secondary1: u8, secondary2: u8, tertiary: u8
     ((9 * val0 + 3 * val1 + 3 * val2 + val3 + 8) / 16) as u8
 }
 
-#[inline]
+#[inline(always)]
 fn set_pixel(rgb: &mut [u8], y: u8, u: u8, v: u8) {
     rgb[0] = yuv_to_r(y, v);
     rgb[1] = yuv_to_g(y, u, v);
