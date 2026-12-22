@@ -479,9 +479,9 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]); files without a
-    /// profile, with a profile this crate cannot apply (lookup tables, other colour spaces) or whose pixels are not
-    /// described by it come out unchanged.
+    /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]; CMYK JPEGs through
+    /// [`crate::cmyk_to_srgb`], also with [`Decode::scale`]); files without a profile, with a profile this crate
+    /// cannot read or whose pixels are not described by it come out unchanged.
     #[allow(clippy::wrong_self_convention)]
     pub fn to_srgb(mut self, srgb: bool) -> Self {
         self.srgb = srgb;
