@@ -153,6 +153,7 @@ mod par;
 mod placed_frames;
 #[cfg(feature = "png")]
 mod png_info;
+mod simple_info;
 #[cfg(feature = "png")]
 mod png_quantized;
 mod png_raw;

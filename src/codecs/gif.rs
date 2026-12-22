@@ -227,6 +227,81 @@ fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions
     Image::from_u8(w as u32, h as u32, ColorType::Rgb, fill.repeat(w * h))
 }
 
+/// A screen of size zero takes the size of the first frame.
+fn screen_or_frame(screen: (usize, usize), (left, top, w, h): (usize, usize, usize, usize)) -> (usize, usize) {
+    if screen.0 == 0 || screen.1 == 0 {
+        (left + w, top + h)
+    } else {
+        screen
+    }
+}
+
+/// RGBA when the first frame is transparent or does not cover the screen, gray for a gray palette, RGB otherwise.
+fn first_frame_channels(
+    (screen_w, screen_h): (usize, usize),
+    (left, top, w, h): (usize, usize, usize, usize),
+    palette: &[[u8; 3]],
+    transparent: Option<u8>,
+) -> usize {
+    let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
+    if transparent.is_some() || !covers {
+        4
+    } else if palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]) {
+        1
+    } else {
+        3
+    }
+}
+
+/// Size and layout of the first frame from the blocks before its pixels, the same as [`decode`] gives; `None` where
+/// the decoder would have to repair the file.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return None;
+    }
+    let mut r = Reader { b: bytes, at: 6 };
+    let screen = (r.u16().ok()?, r.u16().ok()?);
+    let packed = r.u8().ok()?;
+    r.take(2).ok()?;
+    let global = if packed & 0x80 != 0 {
+        r.palette(packed, false).ok()?
+    } else {
+        Vec::new()
+    };
+    let mut transparent = None;
+    loop {
+        match r.u8().ok()? {
+            0x21 => {
+                let label = r.u8().ok()?;
+                let data = r.blocks().ok()?;
+                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
+                    transparent = Some(data[3]);
+                }
+            }
+            0x2C => break,
+            _ => return None,
+        }
+    }
+    let frame = (r.u16().ok()?, r.u16().ok()?, r.u16().ok()?, r.u16().ok()?);
+    if frame.2 == 0 || frame.3 == 0 {
+        return None;
+    }
+    let local_packed = r.u8().ok()?;
+    let palette = if local_packed & 0x80 != 0 {
+        r.palette(local_packed, false).ok()?
+    } else {
+        global
+    };
+    let (width, height) = screen_or_frame(screen, frame);
+    Some(crate::Info {
+        format: crate::Format::Gif,
+        width: u32::try_from(width).ok()?,
+        height: u32::try_from(height).ok()?,
+        bits: 8,
+        channels: first_frame_channels((width, height), frame, &palette, transparent),
+    })
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
@@ -273,11 +348,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         global
     };
     let (left, top, w, h) = repaired_frame(options.partial, (screen_w, screen_h), (left, top, w, h));
-    let (screen_w, screen_h) = if screen_w == 0 || screen_h == 0 {
-        (left + w, top + h)
-    } else {
-        (screen_w, screen_h)
-    };
+    let (screen_w, screen_h) = screen_or_frame((screen_w, screen_h), (left, top, w, h));
     if w == 0 || h == 0 {
         return Err(corrupt("empty frame"));
     }
@@ -289,14 +360,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let min_code = repaired_palette_and_code(options.partial, &mut palette, min_code);
     let data = r.image_blocks(options.partial)?;
     let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
-    let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
-    let gray = palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
-    let alpha = transparent.is_some() || !covers;
-    let channels = match (alpha, gray) {
-        (true, _) => 4,
-        (false, true) => 1,
-        (false, false) => 3,
-    };
+    let channels = first_frame_channels((screen_w, screen_h), (left, top, w, h), &palette, transparent);
     let mut out = vec![0u8; screen_w * screen_h * channels];
     let rows: Vec<usize> = if local_packed & 0x40 != 0 {
         [(0, 8), (4, 8), (2, 4), (1, 2)]

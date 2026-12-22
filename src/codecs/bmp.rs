@@ -153,6 +153,40 @@ fn read_info(bytes: &[u8]) -> Result<Info> {
     })
 }
 
+impl Info {
+    fn gray(&self) -> bool {
+        self.palette.iter().all(|c| c[0] == c[1] && c[1] == c[2])
+    }
+
+    fn one_bit(&self) -> bool {
+        self.gray() && self.bpp == 1 && self.palette.iter().all(|c| c[0] == 0 || c[0] == 255)
+    }
+}
+
+/// Size and layout from the headers alone, the same as [`decode`] gives; `None` for bare DIBs, embedded JPEG/PNG and
+/// a plain 32-bit file cut before its last pixel (whether it has alpha depends on every pixel).
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let info = read_info(bytes).ok()?;
+    let (bits, channels) = if info.bpp <= 8 {
+        (if info.one_bit() { 1 } else { 8 }, if info.gray() { 1 } else { 3 })
+    } else if info.masks[3].bits == 0 {
+        (8, 3)
+    } else if info.alpha_optional {
+        let len = info.width.checked_mul(info.height)?.checked_mul(4)?;
+        let pixels = bytes.get(info.data..)?.get(..len)?;
+        (8, if pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0) { 4 } else { 3 })
+    } else {
+        (8, 4)
+    };
+    Some(crate::Info {
+        format: Format::Bmp,
+        width: u32::try_from(info.width).ok()?,
+        height: u32::try_from(info.height).ok()?,
+        bits,
+        channels,
+    })
+}
+
 fn rle_indices(info: &Info, data: &[u8], partial: bool) -> Result<Vec<u8>> {
     let mut out = vec![0u8; info.width * info.height];
     let mut row = 0;
@@ -370,8 +404,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
         v
     };
     let color_of = |i: u8| info.palette.get(usize::from(i)).copied().unwrap_or([0; 3]);
-    let gray = info.palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
-    let one_bit = gray && bpp == 1 && info.palette.iter().all(|c| c[0] == 0 || c[0] == 255);
+    let (gray, one_bit) = (info.gray(), info.one_bit());
     let channels = if gray { 1 } else { 3 };
     let mut out = vec![0u8; w * h * channels];
     for r in 0..h {

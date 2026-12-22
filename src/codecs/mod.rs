@@ -1081,6 +1081,24 @@ pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> 
     {
         return Some(Ok(info));
     }
+    #[cfg(feature = "gif")]
+    if format == Format::Gif
+        && let Some(info) = gif::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "bmp")]
+    if format == Format::Bmp
+        && let Some(info) = bmp::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "qoi")]
+    if format == Format::Qoi
+        && let Some(info) = qoi::info(bytes)
+    {
+        return Some(Ok(info));
+    }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
         return Some(
