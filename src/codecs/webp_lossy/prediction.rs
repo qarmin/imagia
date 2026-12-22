@@ -160,7 +160,7 @@ pub(crate) fn predict_4x4(ws: &mut [u8], stride: usize, modes: &[IntraMode], res
             }
 
             let rb: &[i32; 16] = resdata[i * 16..][..16].try_into().unwrap();
-            add_residue(ws, rb, y0, x0, stride);
+            super::transform::add_transformed(ws, rb, y0, x0, stride);
         }
     }
 }

@@ -1,6 +1,6 @@
 //! VP8 key frame decoder and encoder, vendored from image-webp 0.2.5 (MIT OR Apache-2.0, Copyright the image-rs contributors;
 //! licences in `LICENSE_THIRD_PARTY` (image-webp)). Changes: `support.rs` replaces the crate-level error types and byteorder-lite, the
-//! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix, `idct4x4` fills a block with only a DC coefficient directly, the fancy upsampling of a row computes its chroma before converting, and `decode_frame_with` can skip the loop filter, and the tokens of a block are read in one loop on one copy of the bit reader state like libwebp's `GetCoeffs`, and the normal loop filter and the inverse DCT have SSE2 versions (`loop_filter_sse2.rs`, `transform_sse2.rs`). See LICENSE_THIRD_PARTY.
+//! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix, `idct4x4` fills a block with only a DC coefficient directly, the fancy upsampling of a row computes its chroma before converting, and `decode_frame_with` can skip the loop filter, and the tokens of a block are read in one loop on one copy of the bit reader state like libwebp's `GetCoeffs`, and the normal loop filter and the inverse DCT have SSE2 versions (`loop_filter_sse2.rs`, `transform_sse2.rs`), the inverse DCT added straight to the prediction like libwebp's `TransformAdd`. See LICENSE_THIRD_PARTY.
 #![allow(
     dead_code,
     unused,
@@ -724,12 +724,12 @@ impl<R: Read> Vp8Decoder<R> {
             for y in 0usize..4 {
                 for x in 0usize..4 {
                     let i = x + y * 4;
-                    // Create a reference to a [i32; 16] array for add_residue (slices of size 16 do not work).
+                    // Create a reference to a [i32; 16] array (slices of size 16 do not work).
                     let rb: &[i32; 16] = resdata[i * 16..][..16].try_into().unwrap();
                     let y0 = 1 + y * 4;
                     let x0 = 1 + x * 4;
 
-                    add_residue(&mut ws, rb, y0, x0, stride);
+                    transform::add_transformed(&mut ws, rb, y0, x0, stride);
                 }
             }
         }
@@ -792,11 +792,11 @@ impl<R: Read> Vp8Decoder<R> {
 
                 let y0 = 1 + y * 4;
                 let x0 = 1 + x * 4;
-                add_residue(&mut uws, urb, y0, x0, stride);
+                transform::add_transformed(&mut uws, urb, y0, x0, stride);
 
                 let vrb: &[i32; 16] = resdata[20 * 16 + i * 16..][..16].try_into().unwrap();
 
-                add_residue(&mut vws, vrb, y0, x0, stride);
+                transform::add_transformed(&mut vws, vrb, y0, x0, stride);
             }
         }
 
@@ -957,7 +957,6 @@ impl<R: Read> Vp8Decoder<R> {
 
                 if block[0] != 0 || n {
                     mb.non_zero_dct = true;
-                    transform::idct4x4(block);
                 }
 
                 left = if n { 1 } else { 0 };
@@ -985,7 +984,6 @@ impl<R: Read> Vp8Decoder<R> {
                     let n = self.read_coefficients(block, p, plane, complexity as usize, dcq, acq)?;
                     if block[0] != 0 || n {
                         mb.non_zero_dct = true;
-                        transform::idct4x4(block);
                     }
 
                     left = if n { 1 } else { 0 };

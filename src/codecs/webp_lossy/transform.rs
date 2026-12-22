@@ -28,6 +28,25 @@ pub(crate) fn idct4x4(block: &mut [i32]) {
     idct4x4_scalar(block);
 }
 
+/// Adds the inverse transform of `block` (dequantised coefficients) to the 4x4 pixels at `y0, x0`, clamped to
+/// 0..=255, without storing the transformed block (libwebp's `TransformAdd`).
+pub(crate) fn add_transformed(pixels: &mut [u8], block: &[i32; 16], y0: usize, x0: usize, stride: usize) {
+    #[cfg(target_arch = "x86_64")]
+    if super::transform_sse2::add_transformed(pixels, block, y0, x0, stride) {
+        return;
+    }
+    if block[1..].iter().all(|&c| c == 0) {
+        if block[0] != 0 {
+            let flat = ((i64::from(block[0]) + 4) >> 3) as i32;
+            super::prediction::add_residue(pixels, &[flat; 16], y0, x0, stride);
+        }
+        return;
+    }
+    let mut residue = *block;
+    idct4x4_scalar(&mut residue);
+    super::prediction::add_residue(pixels, &residue, y0, x0, stride);
+}
+
 /// The transform in 64-bit arithmetic: right for any coefficients.
 pub(crate) fn idct4x4_scalar(block: &mut [i32]) {
     fn fetch(block: &[i32], idx: usize) -> i64 {
