@@ -100,7 +100,7 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         let image = decode.run()?;
         let (width, height) = (image.width(), image.height());
         let target = fitted((width, height), (max_width, max_height));
-        let scale = Scale::fitting_integer(width, height, target.0, target.1);
+        let scale = box_scale((width, height), target);
         let image = match scale.integer_factor() {
             Some(factor) if factor > 1 => crate::ops::downscale_box(&image, factor),
             _ => image,
@@ -133,7 +133,7 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     let scale = if format == Some(Format::Jpeg) {
         Scale::fitting(width, height, target_width, target_height)
     } else {
-        Scale::fitting_integer(width, height, target_width, target_height)
+        box_scale((width, height), (target_width, target_height))
     };
     // the inks of a CMYK JPEG are gone once the decoder has made RGB of them, so its profile is applied while decoding
     let cmyk_profile = header.channels == CMYK_CHANNELS && meta.as_ref().is_some_and(|m| m.icc.is_some());
@@ -197,6 +197,16 @@ fn fitted(size: (u32, u32), max: (u32, u32)) -> (u32, u32) {
     }
     let side = |s: u32| ((f64::from(s) * scale).round() as u32).max(1);
     (side(size.0), side(size.1))
+}
+
+/// How much larger than the thumbnail a box-averaged decode stays, so that Lanczos makes the last step of at least
+/// this factor (Pillow's `reducing_gap` default); box averaging alone is softer and aliases more.
+const REDUCING_GAP: u32 = 2;
+
+/// The integer scale for formats that shrink by averaging blocks (all but JPEG, whose DCT scaling filters well).
+fn box_scale((width, height): (u32, u32), (target_width, target_height): (u32, u32)) -> Scale {
+    let gap = |side: u32| side.saturating_mul(REDUCING_GAP);
+    Scale::fitting_integer(width, height, gap(target_width), gap(target_height))
 }
 
 fn fit(image: Image, max_width: u32, max_height: u32) -> Result<Thumbnail> {
