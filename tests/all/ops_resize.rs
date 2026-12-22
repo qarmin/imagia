@@ -126,3 +126,52 @@ fn float_cmyk_and_alpha_edges_resize_once_premultiplied() {
         "{px:?}"
     );
 }
+
+/// The mean of each block by the definition: every sample of the block summed, rounded half up.
+fn box_reference(image: &Image, factor: usize) -> Vec<u16> {
+    let (w, h, c) = (image.width() as usize, image.height() as usize, image.channels());
+    let samples = image.samples_u16();
+    let mut out = Vec::new();
+    for oy in 0..h.div_ceil(factor) {
+        for ox in 0..w.div_ceil(factor) {
+            for k in 0..c {
+                let (mut sum, mut n) = (0_u64, 0_u64);
+                for y in oy * factor..((oy + 1) * factor).min(h) {
+                    for x in ox * factor..((ox + 1) * factor).min(w) {
+                        sum += u64::from(samples[(y * w + x) * c + k]);
+                        n += 1;
+                    }
+                }
+                out.push(((sum + n / 2) / n) as u16);
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn downscale_box_averages_every_block_and_cuts_the_edge_blocks() {
+    let noise = |i: usize| (i.wrapping_mul(2_654_435_761) >> 7) as u16;
+    let rgb = Image::from_u8(
+        37,
+        23,
+        ColorType::Rgb,
+        (0..37 * 23 * 3).map(|i| noise(i) as u8).collect(),
+    )
+    .unwrap();
+    let gray_alpha =
+        Image::from_samples(19, 30, 16, ColorType::GrayAlpha, (0..19 * 30 * 2).map(noise).collect()).unwrap();
+    for image in [&rgb, &gray_alpha] {
+        for factor in [2, 3, 8, 40] {
+            let small = imagia::ops::downscale_box(image, factor);
+            assert_eq!(small.width(), image.width().div_ceil(factor));
+            assert_eq!(small.height(), image.height().div_ceil(factor));
+            assert_eq!((small.color(), small.bits()), (image.color(), image.bits()));
+            assert_eq!(
+                small.samples_u16(),
+                box_reference(image, factor as usize),
+                "factor {factor}"
+            );
+        }
+    }
+}
