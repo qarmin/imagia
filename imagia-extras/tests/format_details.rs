@@ -1,5 +1,12 @@
 //! Format details checked on hand-built files and encoder outputs: PGX byte orders and signed samples, XWD masks and colour maps, MIFF compressions it must refuse, XPM names and transparency, PCX and SGI runs.
-#![cfg(all(feature = "pgx", feature = "xwd", feature = "miff", feature = "xpm", feature = "pcx", feature = "sgi"))]
+#![cfg(all(
+    feature = "pgx",
+    feature = "xwd",
+    feature = "miff",
+    feature = "xpm",
+    feature = "pcx",
+    feature = "sgi"
+))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -48,7 +55,6 @@ fn pgx_reads_both_byte_orders_and_shifts_signed_samples() {
     ));
 }
 
-
 #[test]
 fn xwd_masks_and_colormaps() {
     fn dump(w: u32, bpp: u32, class: u32, masks: [u32; 3], colors: &[[u16; 3]], data: &[u8]) -> Vec<u8> {
@@ -94,10 +100,7 @@ fn xwd_masks_and_colormaps() {
         out
     }
     let rgb565 = dump(2, 16, 4, [0xF800, 0x07E0, 0x001F], &[], &[0x1F, 0x00, 0xE0, 0x07]);
-    assert_eq!(
-        try_decode(&rgb565).unwrap().as_u8().unwrap(),
-        [0, 0, 255, 0, 255, 0]
-    );
+    assert_eq!(try_decode(&rgb565).unwrap().as_u8().unwrap(), [0, 0, 255, 0, 255, 0]);
     let palette = dump(3, 8, 3, [0; 3], &[[0, 0, 0], [65535, 0, 0], [0, 0, 65535]], &[2, 1, 0]);
     assert_eq!(
         try_decode(&palette).unwrap().as_u8().unwrap(),
@@ -107,7 +110,6 @@ fn xwd_masks_and_colormaps() {
     let decoded = try_decode(&gray).unwrap();
     assert_eq!((decoded.channels(), decoded.as_u8().unwrap()), (1, &[255u8, 0][..]));
 }
-
 
 #[test]
 fn miff_reads_uncompressed_direct_class_only() {
@@ -139,7 +141,6 @@ fn miff_reads_uncompressed_direct_class_only() {
         Err(imagia::Error::Corrupt { .. })
     ));
 }
-
 
 #[test]
 fn flat_images_use_sgi_and_pcx_runs() {
