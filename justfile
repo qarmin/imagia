@@ -131,7 +131,8 @@ publish:
     cargo nextest run --cargo-profile release-checked --all-features --no-fail-fast
     cargo test --profile release-checked --all-features --doc
     cargo nextest run --release --manifest-path verify/Cargo.toml --no-fail-fast
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo nextest run --release -p imagia-extras --no-fail-fast
+    cargo clippy --all-targets --all-features -p imagia -p imagia-extras -p imagia-cli -- -D warnings
     echo "== dry run: imagia $version"
     cargo publish --dry-run -p imagia
     echo "== package listing: imagia-extras and imagia-cli"

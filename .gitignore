@@ -18,3 +18,4 @@ fuzz/svg_only/corpus
 fuzz/svg_only/artifacts
 fuzz/svg_only/Cargo.lock
 verify/tmp/
+imagia-extras/tmp

@@ -122,7 +122,7 @@ fn ktx2_writer_file_for_external_readers() {
     use crate::common::legacy::{Encode, XEncode};
     let rgb: Vec<u8> = (0..16 * 9 * 3).map(|i| (i * 7 % 256) as u8).collect();
     let image = Image::from_u8(16, 9, ColorType::Rgb, rgb).unwrap();
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(format!("{dir}/stored.ktx2"), image.xencode(Encode::Ktx2).unwrap()).unwrap();
     std::fs::write(format!("{dir}/zlib.ktx2"), image.xencode(Encode::Ktx2Zlib).unwrap()).unwrap();
@@ -310,7 +310,7 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
             );
         }
     }
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     let bytes = image
         .xencode(Encode::Ktx2Block {
@@ -390,7 +390,7 @@ fn ktx2_etc2_blocks_are_no_worse_than_the_pkm_etc1_encoder() {
         let levels = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
         assert_eq!(levels, if mips { 4 } else { 1 });
     }
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         format!("{dir}/etc1.ktx2"),
@@ -445,7 +445,7 @@ fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
             );
         }
     }
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     let file = image
         .xencode(Encode::Ktx2Astc {
@@ -600,7 +600,7 @@ fn ktx2_etc2_rgba_blocks_keep_alpha() {
         }
         assert!(worst <= 12, "alpha error {worst}");
     }
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     let file = image
         .xencode(Encode::Ktx2Etc1 {
@@ -662,7 +662,7 @@ fn ktx2_etc2_punch_through_blocks_keep_the_cutout() {
         }
         assert!(worst <= 40, "colour error {worst}");
     }
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     let file = image
         .xencode(Encode::Ktx2Etc2A1 {
@@ -728,7 +728,7 @@ fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
             "error {worst} of 65535 two={two_channels} signed={signed}"
         );
     }
-    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     let file = image
         .xencode(Encode::Ktx2Eac {

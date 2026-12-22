@@ -2,7 +2,7 @@
 name = "imagia-extras"
 description = "Decoders and encoders of rare image formats (PCX, SGI, Sun, XPM, FITS, NRRD, retro computer formats and more) for imagia, pure Rust"
 readme = "README.md"
-exclude = ["/tests/corpus"]
+exclude = ["/tests/corpus", "/tmp"]
 keywords = ["image", "decoder", "pcx", "fits", "imagia"]
 categories = ["multimedia::images", "multimedia::encoding"]
 version = "0.1.0"
