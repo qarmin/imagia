@@ -63,8 +63,16 @@ fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, u
     (x0, y0, siz.x1.div_ceil(dx) - x0, siz.y1.div_ceil(dy) - y0)
 }
 
+/// `round_ties_even` without the `rintf` call it compiles to on baseline x86-64: adding 1.5 * 2^23 leaves no fraction
+/// bits, so the FPU's round-to-nearest-even does the rounding (exact for magnitudes below 2^22).
 fn round_to_i32(v: f32) -> i32 {
-    v.round_ties_even() as i32
+    const SHIFT: f32 = 12_582_912.0;
+    const EXACT_BELOW: f32 = 4_194_304.0;
+    if v.abs() < EXACT_BELOW {
+        ((v + SHIFT) - SHIFT) as i32
+    } else {
+        v.round_ties_even() as i32
+    }
 }
 
 fn inverse_mct(planes: &mut Planes) -> Result<()> {
