@@ -1107,6 +1107,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagia-extras"
+version = "0.1.0"
+dependencies = [
+ "imagia",
+ "miniz_oxide 0.9.1",
+]
+
+[[package]]
 name = "imgref"
 version = "1.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

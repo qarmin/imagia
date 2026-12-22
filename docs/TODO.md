@@ -66,6 +66,13 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imagia bench` on a real armv7 board (only run under `qemu-arm` so far).
 
+## imagia-extras (`imagia-extras/`)
+- Texture formats removed in 0.3 are not moved yet: KTX and KTX2 (with Zstandard supercompression), VTF, ASTC and PKM/ETC. They need the BCn, ETC and ASTC block decoders and encoders and the zstd code of imagia (`src/codecs/bcn*.rs`, `zstd*`), which are private to it: either copy them into the crate or export them from imagia. Sources are in git history before `3b7b7030` (`src/codecs/{ktx,vtf,astc,pkm,etc,texture}.rs`, tests `ktx_files`, `vtf_files`, `pkm_etc`, `astc_files`, `astc_encode`, data in `tests/data/{ktx,vtf,astc,pkm_etc}`).
+- The old round trip and option tests of `tests/all/simple_formats.rs` (3000 lines, written against `Encode::*` and `Decode`) are replaced by `tests/round_trip.rs` and `tests/corpus.rs`; port the format specific checks (palette choices, RLE variants, damaged input) and the damaged file corpus (`tests/corpus_broken`).
+- `imagia::info`, `frame_count` and `decode_float` do not see the formats of `imagia-extras` (custom decoders apply to `decode`, `Decode::run` and `frames` only); only `CustomContext::strict` and `partial` reach the decoders, and few read them.
+- CI of the workspace does not build `imagia-extras` with every single feature alone; add a feature matrix job (`cargo check -p imagia-extras --no-default-features --features <name>` per format).
+- Fuzz targets for the formats of `imagia-extras` (`fuzz/`) and a damaged file corpus.
+
 ## Damaged files (recovery for tools like czkawka)
 
 Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that uses this crate instead of the `image` crate's decoders, reading as much of a damaged file as possible.

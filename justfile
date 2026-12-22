@@ -23,6 +23,7 @@ test:
     cargo nextest run --cargo-profile rdebug --all-features --no-fail-fast
     cargo test --profile rdebug --all-features --doc
     cargo nextest run --cargo-profile rdebug -p imagia-cli --no-fail-fast
+    cargo nextest run --cargo-profile rdebug -p imagia-extras --no-fail-fast
 
 # differential tests against other implementations (separate crate `verify/` with its own Cargo.lock)
 [group('test')]
@@ -63,6 +64,7 @@ test-differential:
 clippy:
     cargo clippy --all-targets --all-features
     cargo clippy -p imagia-cli --all-targets
+    cargo clippy -p imagia-extras --all-targets
     cargo clippy --manifest-path verify/Cargo.toml --all-targets
 
 # Own raw decoder against LibRaw and rawler over every tmp/raw_samples/<ext> folder (fetch the samples with scripts/fetch_raw_samples.py)
@@ -132,14 +134,16 @@ publish:
     cargo clippy --all-targets --all-features -- -D warnings
     echo "== dry run: imagia $version"
     cargo publish --dry-run -p imagia
-    echo "== package listing: imagia-cli"
+    echo "== package listing: imagia-extras and imagia-cli"
+    cargo package -p imagia-extras --list
     cargo package -p imagia-cli --list
-    read -r -p "Publish imagia $version and then imagia-cli to crates.io? Type Y to confirm: " answer
+    read -r -p "Publish imagia $version, then imagia-extras and imagia-cli to crates.io? Type Y to confirm: " answer
     if [ "$answer" != "Y" ]; then
         echo "Not published."
         exit 1
     fi
     cargo publish -p imagia
+    cargo publish -p imagia-extras
     cargo publish -p imagia-cli
 
 ## corpus

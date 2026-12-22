@@ -176,6 +176,14 @@ The decoder is licensed with the rest of the crate and must not be a derivative 
 - Per-camera data (colour matrices, black and white levels, crops) is not copied from other projects' tables. For DNG the file carries it; for other makers it comes from the files themselves or from tables released under a compatible licence (CC0 samples with their metadata), recorded in `LICENSE_THIRD_PARTY` when added.
 - Test inputs are CC0 samples from https://raw.pixls.us/ (`scripts/fetch_raw_samples.py`); https://rawdb.dnglab.org/ (the dnglab project's sample database) is a second source for cameras missing there, but its page is script driven, `fetch_raw_samples.py` does not read it, and the licence of each file has to be checked before use (do not assume CC0; keep such files in `tmp/raw_samples/` only, never commit them), files made by this crate's encoders, or hand-built files in `tests/all/raw_own.rs`. Nothing downloaded is committed.
 
+## imagia-extras
+
+- The rare formats removed from imagia in 0.3 live in `imagia-extras/`, a separate crate with one cargo feature and one module per format, so imagia stays small and a program pays only for the formats it reads. It depends on imagia's public API only (`Image`, `Limits`, `CustomDecoder`).
+- Decoding is plugged in through `register_decoder` (`imagia_extras::register_all`, or `Decode::decoder` per call); encoders are plain functions (`pcx::encode`, `Format::encode`), so imagia needs no encoder registry and its `Encode` enum stays closed.
+- imagia asks custom decoders before its own formats, so `Extras` returns `None` for anything `imagia::Format::detect` knows; the formats without a signature (WBMP, HRZ, SCR, Koala and the like) are matched by size and layout, after the ones with a magic number.
+- A multi page or animated file gives its first page or frame through the registry; the other pages and the float images are separate functions of the module.
+- The decompressors of MIFF, NRRD and MAT (`compress/`: gzip over `miniz_oxide`, lzma, bzip2) are copies of imagia's own, because the originals are private to it.
+
 ## Published crate
 
 The published package leaves out `bench/`, `fuzz/`, `verify/`, `corpuss/`, `tmp/`, `scripts/`, the generated `tests/corpus/` and two fuzz fixtures derived from third-party samples (`exclude` in `Cargo.toml`). The reference implementations (`zune-jpeg`, `openjp2`, `jxl-oxide`, `png`, `tiff`, `rawler` and others) are dependencies of `verify/`, a separate crate with its own `Cargo.lock`; the library has no dev-dependencies.

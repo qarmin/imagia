@@ -1,0 +1,5 @@
+All test data written for this project, in tests/ (photographs, generated pictures, files converted or encoded from them, reference outputs and fuzz or regression inputs), is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+
+Copyright (c) 2026 Rafał Mikrut
+
+Covered: everything under `tests/` that is not Rust code, except the files named in `LICENSE_THIRD_PARTY`.
