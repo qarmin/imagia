@@ -12,3 +12,4 @@ pub fn try_decode(bytes: &[u8]) -> Result<Image> {
 pub fn decode(bytes: &[u8]) -> Image {
     try_decode(bytes).unwrap()
 }
+pub mod legacy;

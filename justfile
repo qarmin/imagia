@@ -249,6 +249,11 @@ fuzz-seeds:
 check-no-std:
     bash scripts/check_no_std.sh
 
+# every format of imagia-extras builds alone without warnings
+[group('test')]
+check-extras-features:
+    bash scripts/check_extras_features.sh
+
 # the library must never pull C/C++ code: no *-sys, cc, cmake, nasm or bindgen in its tree
 [group('test')]
 check-no-c:

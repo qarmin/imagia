@@ -181,8 +181,9 @@ The decoder is licensed with the rest of the crate and must not be a derivative 
 - The rare formats removed from imagia in 0.3 live in `imagia-extras/`, a separate crate with one cargo feature and one module per format, so imagia stays small and a program pays only for the formats it reads. It depends on imagia's public API only (`Image`, `Limits`, `CustomDecoder`).
 - Decoding is plugged in through `register_decoder` (`imagia_extras::register_all`, or `Decode::decoder` per call); encoders are plain functions (`pcx::encode`, `Format::encode`), so imagia needs no encoder registry and its `Encode` enum stays closed.
 - imagia asks custom decoders before its own formats, so `Extras` returns `None` for anything `imagia::Format::detect` knows; the formats without a signature (WBMP, HRZ, SCR, Koala and the like) are matched by size and layout, after the ones with a magic number.
-- A multi page or animated file gives its first page or frame through the registry; the other pages and the float images are separate functions of the module.
-- The decompressors of MIFF, NRRD and MAT (`compress/`: gzip over `miniz_oxide`, lzma, bzip2) are copies of imagia's own, because the originals are private to it.
+- `CustomDecoder` has optional methods `info`, `frame_count`, `frames` and `decode_float`; without them imagia decodes with `decode` and measures, counts one frame or converts to 0..1. `imagia::info` reports `Format::Custom` for such files (the closed `Format` enum cannot name them; `Format::Custom` is not in `Format::ALL`).
+- The BCn block codecs (`imagia::bcn`, feature `dds`) and Zstandard (`imagia::zstd`, features `tiff` or `zstd`) are public because the texture containers moved out of imagia need them; `imagia-extras` depends on `imagia` with `dds` and `zstd` only for its `ktx` feature.
+- The decompressors of MIFF and NRRD (`compress/`: gzip over `miniz_oxide`, lzma, bzip2) are copies of imagia's own, because the originals are private to it. ETC1/2 and EAC (`etc`), ASTC and the KTX/VTF/PKM containers live in the crate; `etc` is public because KTX and PKM share it.
 
 ## Published crate
 

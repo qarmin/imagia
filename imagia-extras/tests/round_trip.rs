@@ -64,3 +64,45 @@ fn every_format_round_trips_some_picture() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Formats whose encoder loses samples by design: block compression (ASTC, PKM), 6-bit samples (HRZ), 5-6-5 colour (Palm), a fixed palette (Sixel) and premultiplied alpha (Xcursor).
+const LOSSY: [Format; 6] = [
+    Format::Astc,
+    Format::Pkm,
+    Format::Hrz,
+    Format::Palm,
+    Format::Sixel,
+    Format::Xcursor,
+];
+
+const COMPARED_SIDES: [(u32, u32); 4] = [(61, 37), (256, 192), (320, 200), (576, 720)];
+
+#[test]
+fn lossless_formats_return_the_same_samples() {
+    let mut differences = Vec::new();
+    let mut compared = 0;
+    for &format in Format::ALL.iter().filter(|f| !LOSSY.contains(f)) {
+        for (width, height) in COMPARED_SIDES {
+            for (color, bits) in [
+                (ColorType::Rgb, 8),
+                (ColorType::Gray, 8),
+                (ColorType::Gray, 1),
+                (ColorType::Rgba, 8),
+            ] {
+                let image = picture(width, height, color, bits, false);
+                let Ok(bytes) = format.encode(&image) else { continue };
+                let Ok(back) = format.decode(&bytes, &default_options()) else {
+                    continue;
+                };
+                if back.color() == color && back.bits() == bits && back.width() == width && back.height() == height {
+                    compared += 1;
+                    if back != image {
+                        differences.push(format!("{format:?} {width}x{height} {color:?} {bits} bit"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(compared > 100, "{compared} comparisons");
+    assert!(differences.is_empty(), "{differences:#?}");
+}

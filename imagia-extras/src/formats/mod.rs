@@ -2,6 +2,8 @@
 
 #[cfg(feature = "artstudio")]
 pub mod artstudio;
+#[cfg(feature = "astc")]
+pub mod astc;
 #[cfg(feature = "avs")]
 pub mod avs;
 #[cfg(feature = "biorad")]
@@ -32,6 +34,8 @@ pub mod hrz;
 pub mod ilbm;
 #[cfg(feature = "koala")]
 pub mod koala;
+#[cfg(feature = "ktx")]
+pub mod ktx;
 #[cfg(feature = "macpaint")]
 pub mod macpaint;
 #[cfg(feature = "mat")]
@@ -58,6 +62,8 @@ pub mod pcx;
 pub mod pgx;
 #[cfg(feature = "pix")]
 pub mod pix;
+#[cfg(feature = "pkm")]
+pub mod pkm;
 #[cfg(feature = "rla")]
 pub mod rla;
 #[cfg(feature = "scr")]
@@ -76,6 +82,8 @@ pub mod tim;
 pub mod utahrle;
 #[cfg(feature = "viff")]
 pub mod viff;
+#[cfg(feature = "vtf")]
+pub mod vtf;
 #[cfg(feature = "wbmp")]
 pub mod wbmp;
 #[cfg(feature = "xbm")]
@@ -86,3 +94,8 @@ pub mod xcursor;
 pub mod xpm;
 #[cfg(feature = "xwd")]
 pub mod xwd;
+
+#[cfg(any(feature = "ktx", feature = "pkm"))]
+pub mod etc;
+#[cfg(feature = "ktx")]
+mod texture;

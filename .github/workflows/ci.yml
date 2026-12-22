@@ -94,6 +94,9 @@ jobs:
         run: rustup default stable
       - name: Build every no_std capable format without std, refuse the std-only features
         run: bash scripts/check_no_std.sh
+
+      - name: Build every format of imagia-extras alone
+        run: bash scripts/check_extras_features.sh
       - uses: taiki-e/install-action@nextest
       - name: Run the no_std round trips (libm, hashbrown, spin and cpuid detection instead of std)
         run: cargo nextest run --cargo-profile release-checked --no-default-features --features alloc,jpeg,png,gif,webp,tiff,bmp,qoi --test no_std --no-fail-fast

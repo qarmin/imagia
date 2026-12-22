@@ -1,13 +1,25 @@
 //! The formats of this crate: detection from the first bytes, file name extensions and decoding.
 
-use imagia::{Image, Result};
+use imagia::{FloatImage, Frame, Image, Result};
 
+#[allow(
+    unused_imports,
+    reason = "which header checks the formats use depends on the enabled features"
+)]
 use crate::{Options, detect};
 
 /// A format this crate decodes; only the variants of the enabled features exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Format {
+    #[cfg(feature = "ktx")]
+    Ktx,
+    #[cfg(feature = "vtf")]
+    Vtf,
+    #[cfg(feature = "astc")]
+    Astc,
+    #[cfg(feature = "pkm")]
+    Pkm,
     #[cfg(feature = "farbfeld")]
     Farbfeld,
     #[cfg(feature = "sun")]
@@ -100,6 +112,14 @@ pub enum Format {
 
 /// Detection order: the first match wins, so specific signatures come before the size based ones.
 const ORDER: &[Format] = &[
+    #[cfg(feature = "ktx")]
+    Format::Ktx,
+    #[cfg(feature = "vtf")]
+    Format::Vtf,
+    #[cfg(feature = "astc")]
+    Format::Astc,
+    #[cfg(feature = "pkm")]
+    Format::Pkm,
     #[cfg(feature = "farbfeld")]
     Format::Farbfeld,
     #[cfg(feature = "sun")]
@@ -200,8 +220,21 @@ impl Format {
         Self::ALL.iter().copied().find(|format| format.matches(bytes))
     }
 
+    #[allow(unused_variables, reason = "a build without any format has nothing to match")]
     fn matches(self, bytes: &[u8]) -> bool {
         match self {
+            #[cfg(feature = "ktx")]
+            Self::Ktx => {
+                bytes.len() >= 64
+                    && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' '])
+                    && matches!(&bytes[5..12], b"11\xBB\r\n\x1A\n" | b"20\xBB\r\n\x1A\n")
+            }
+            #[cfg(feature = "vtf")]
+            Self::Vtf => bytes.len() >= 64 && bytes.starts_with(b"VTF\0"),
+            #[cfg(feature = "astc")]
+            Self::Astc => bytes.len() >= 16 && bytes.starts_with(&[0x13, 0xAB, 0xA1, 0x5C]),
+            #[cfg(feature = "pkm")]
+            Self::Pkm => bytes.len() >= 16 && bytes.starts_with(b"PKM ") && matches!(&bytes[4..6], b"10" | b"20"),
             #[cfg(feature = "farbfeld")]
             Self::Farbfeld => bytes.starts_with(b"farbfeld"),
             #[cfg(feature = "sun")]
@@ -301,6 +334,14 @@ impl Format {
     #[must_use]
     pub const fn extensions(self) -> &'static [&'static str] {
         match self {
+            #[cfg(feature = "ktx")]
+            Self::Ktx => &["ktx", "ktx2"],
+            #[cfg(feature = "vtf")]
+            Self::Vtf => &["vtf"],
+            #[cfg(feature = "astc")]
+            Self::Astc => &["astc"],
+            #[cfg(feature = "pkm")]
+            Self::Pkm => &["pkm"],
             #[cfg(feature = "farbfeld")]
             Self::Farbfeld => &["ff"],
             #[cfg(feature = "sun")]
@@ -403,8 +444,17 @@ impl Format {
     }
 
     /// Decodes `bytes` as this format (the first frame of an animation or the first page of a multi page file).
+    #[allow(unused_variables, reason = "a build without any format has nothing to read")]
     pub fn decode(self, bytes: &[u8], options: &Options) -> Result<Image> {
         match self {
+            #[cfg(feature = "ktx")]
+            Self::Ktx => crate::formats::ktx::decode(bytes, options),
+            #[cfg(feature = "vtf")]
+            Self::Vtf => crate::formats::vtf::decode(bytes, options),
+            #[cfg(feature = "astc")]
+            Self::Astc => crate::formats::astc::decode(bytes, options),
+            #[cfg(feature = "pkm")]
+            Self::Pkm => crate::formats::pkm::decode(bytes, options),
             #[cfg(feature = "farbfeld")]
             Self::Farbfeld => crate::formats::farbfeld::decode(bytes, options),
             #[cfg(feature = "sun")]
@@ -497,8 +547,17 @@ impl Format {
     }
 
     /// Encodes `image` in this format (the first image of a multi page one); formats limited to some colour types or sizes return `Error::Unsupported` for the others.
+    #[allow(unused_variables, reason = "a build without any format has nothing to write")]
     pub fn encode(self, image: &Image) -> Result<Vec<u8>> {
         match self {
+            #[cfg(feature = "ktx")]
+            Self::Ktx => crate::formats::ktx::encode(image),
+            #[cfg(feature = "vtf")]
+            Self::Vtf => crate::formats::vtf::encode(image),
+            #[cfg(feature = "astc")]
+            Self::Astc => crate::formats::astc::encode(image, 4, 4, 0),
+            #[cfg(feature = "pkm")]
+            Self::Pkm => crate::formats::pkm::encode(image),
             #[cfg(feature = "farbfeld")]
             Self::Farbfeld => crate::formats::farbfeld::encode(image),
             #[cfg(feature = "sun")]
@@ -587,6 +646,54 @@ impl Format {
             Self::MacPaint => crate::formats::macpaint::encode(image),
             #[cfg(feature = "scr")]
             Self::Scr => crate::formats::scr::encode(image),
+        }
+    }
+}
+
+impl Format {
+    /// Every page, frame or mip level of a file that has several (KTX, DCX, Xcursor); `None` for the formats with one picture.
+    #[allow(unused_variables, reason = "a build without a multi page format has nothing to read")]
+    pub fn decode_frames(self, bytes: &[u8], options: &Options) -> Option<Result<Vec<Frame>>> {
+        let still = |image| Frame { image, delay_ms: 0 };
+        match self {
+            #[cfg(feature = "ktx")]
+            Self::Ktx => Some(
+                crate::formats::ktx::decode_pages(bytes, options).map(|pages| pages.into_iter().map(still).collect()),
+            ),
+            #[cfg(feature = "pcx")]
+            Self::Dcx => Some(
+                crate::formats::pcx::decode_dcx_pages(bytes, options)
+                    .map(|pages| pages.into_iter().map(still).collect()),
+            ),
+            #[cfg(feature = "xcursor")]
+            Self::Xcursor => Some(crate::formats::xcursor::decode_frames(bytes, options)),
+            #[allow(
+                unreachable_patterns,
+                reason = "every format has an arm in a build with all features"
+            )]
+            _ => None,
+        }
+    }
+
+    /// The samples of a format with floating point data unclamped; `None` for the others.
+    #[allow(unused_variables, reason = "a build without a float format has nothing to read")]
+    pub fn decode_float(self, bytes: &[u8], options: &Options) -> Option<Result<FloatImage>> {
+        match self {
+            #[cfg(feature = "fits")]
+            Self::Fits => Some(crate::formats::fits::decode_float(bytes, options)),
+            #[cfg(feature = "nrrd")]
+            Self::Nrrd => Some(crate::formats::nrrd::decode_float(bytes, options)),
+            #[cfg(feature = "rla")]
+            Self::Rla => Some(crate::formats::rla::decode_float(bytes, options)),
+            #[cfg(feature = "ktx")]
+            Self::Ktx => Some(crate::formats::ktx::decode_float(bytes, options)),
+            #[cfg(feature = "astc")]
+            Self::Astc => Some(crate::formats::astc::decode_float(bytes, options)),
+            #[allow(
+                unreachable_patterns,
+                reason = "every format has an arm in a build with all features"
+            )]
+            _ => None,
         }
     }
 }

@@ -13,8 +13,9 @@ repository = "https://github.com/qarmin/imagia"
 rust-version = "1.96"
 
 [features]
-default = ["artstudio", "avs", "biorad", "cineon", "cut", "degas", "doodle", "farbfeld", "fits", "fli", "gem", "gimpbrush", "gimppat", "hrz", "ilbm", "koala", "macpaint", "mat", "miff", "msp", "msx", "mtv", "neochrome", "nrrd", "otb", "palm", "pcx", "pgx", "pix", "rla", "scr", "sgi", "sixel", "softimage", "sun", "tim", "utahrle", "viff", "wbmp", "xbm", "xcursor", "xpm", "xwd"]
+default = ["artstudio", "astc", "avs", "biorad", "cineon", "cut", "degas", "doodle", "farbfeld", "fits", "fli", "gem", "gimpbrush", "gimppat", "hrz", "ilbm", "koala", "ktx", "macpaint", "mat", "miff", "msp", "msx", "mtv", "neochrome", "nrrd", "otb", "palm", "pcx", "pgx", "pix", "pkm", "rla", "scr", "sgi", "sixel", "softimage", "sun", "tim", "utahrle", "viff", "vtf", "wbmp", "xbm", "xcursor", "xpm", "xwd"]
 artstudio = []
+astc = []
 avs = []
 biorad = []
 cineon = []
@@ -30,6 +31,7 @@ gimppat = []
 hrz = []
 ilbm = []
 koala = []
+ktx = ["astc", "imagia/dds", "imagia/zstd"]
 macpaint = []
 mat = []
 miff = []
@@ -43,6 +45,7 @@ palm = []
 pcx = []
 pgx = []
 pix = []
+pkm = []
 rla = []
 scr = []
 sgi = []
@@ -52,6 +55,7 @@ sun = []
 tim = []
 utahrle = []
 viff = []
+vtf = ["imagia/dds"]
 wbmp = []
 xbm = []
 xcursor = []
@@ -59,8 +63,11 @@ xpm = []
 xwd = []
 
 [dependencies]
-imagia = { path = "..", version = "0.3.0" }
+imagia = { path = "..", version = "0.3.0", default-features = false, features = ["std"] }
 miniz_oxide = "0.9.1"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+imagia = { path = "..", features = ["png", "dds"] }
