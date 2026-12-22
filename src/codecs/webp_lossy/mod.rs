@@ -31,6 +31,8 @@ mod arithmetic_encoder;
 mod common;
 pub(crate) mod encoder;
 mod loop_filter;
+#[cfg(target_arch = "x86_64")]
+mod loop_filter_sse2;
 mod prediction;
 mod support;
 mod transform;
@@ -1023,11 +1025,10 @@ impl<R: Read> Vp8Decoder<R> {
                         );
                     }
                 } else {
-                    let kind = loop_filter::EdgeKind::Macroblock;
-                    loop_filter::filter_vertical_edge::<16>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Macroblock, hev_threshold, interior_limit, edge_limit: mbedge_limit };
+                    loop_filter::vertical_edge_luma(limits, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
                     let at = mby * 8 * chroma_w + mbx * 8;
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::vertical_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
 
@@ -1046,13 +1047,12 @@ impl<R: Read> Vp8Decoder<R> {
                         }
                     }
                 } else {
-                    let kind = loop_filter::EdgeKind::Subblock;
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Subblock, hev_threshold, interior_limit, edge_limit: sub_bedge_limit };
                     for x in (4usize..16 - 3).step_by(4) {
-                        loop_filter::filter_vertical_edge::<16>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16 + x, luma_w);
+                        loop_filter::vertical_edge_luma(limits, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16 + x, luma_w);
                     }
                     let at = mby * 8 * chroma_w + mbx * 8 + 4;
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::vertical_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
 
@@ -1072,11 +1072,10 @@ impl<R: Read> Vp8Decoder<R> {
                     }
                 } else {
                     //if bottom macroblock, can only filter if there is 3 pixels below
-                    let kind = loop_filter::EdgeKind::Macroblock;
-                    loop_filter::filter_horizontal_edge::<16>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Macroblock, hev_threshold, interior_limit, edge_limit: mbedge_limit };
+                    loop_filter::horizontal_edge_luma(limits, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
                     let at = mby * 8 * chroma_w + mbx * 8;
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::horizontal_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
 
@@ -1097,13 +1096,12 @@ impl<R: Read> Vp8Decoder<R> {
                         }
                     }
                 } else {
-                    let kind = loop_filter::EdgeKind::Subblock;
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Subblock, hev_threshold, interior_limit, edge_limit: sub_bedge_limit };
                     for y in (4usize..16 - 3).step_by(4) {
-                        loop_filter::filter_horizontal_edge::<16>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ybuf, (mby * 16 + y) * luma_w + mbx * 16, luma_w);
+                        loop_filter::horizontal_edge_luma(limits, &mut self.frame.ybuf, (mby * 16 + y) * luma_w + mbx * 16, luma_w);
                     }
                     let at = (mby * 8 + 4) * chroma_w + mbx * 8;
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::horizontal_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
         }
