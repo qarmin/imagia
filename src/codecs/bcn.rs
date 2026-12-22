@@ -12,7 +12,7 @@ fn expand565(v: u16) -> [u8; 3] {
     ]
 }
 
-pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
+pub fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
     let (c0, c1) = (
         u16::from_le_bytes([block[0], block[1]]),
         u16::from_le_bytes([block[2], block[3]]),
@@ -50,7 +50,7 @@ pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], boo
     (out, punch)
 }
 
-pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
+pub fn bc4_block(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
     let palette: [u8; 8] = if a0 > a1 {
         core::array::from_fn(|i| match i {
@@ -72,7 +72,7 @@ pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
 }
 
 /// Signed BC4 (SNORM) block with the -1..1 range mapped to 0..255 (-127 is 0, 127 is 255).
-pub(crate) fn bc4_block_signed(block: &[u8]) -> [u8; 16] {
+pub fn bc4_block_signed(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (
         f32::from(block[0] as i8).max(-127.0),
         f32::from(block[1] as i8).max(-127.0),
@@ -299,7 +299,7 @@ fn lerp(a: u32, b: u32, w: u32) -> u8 {
 }
 
 /// Decodes one BC7 block to RGBA, row-major. A reserved mode yields transparent black.
-pub(super) fn bc7_block(block: &[u8]) -> [[u8; 4]; 16] {
+pub fn bc7_block(block: &[u8]) -> [[u8; 4]; 16] {
     let first = block[0];
     if first == 0 {
         return [[0; 4]; 16];
@@ -569,7 +569,7 @@ pub(super) fn to_half(v: i32, signed: bool) -> u16 {
 }
 
 /// Decodes one BC6H block to half-float bit patterns (RGB, row-major). A reserved mode yields zeros.
-pub(super) fn bc6h_block(block: &[u8], signed: bool) -> [[u16; 3]; 16] {
+pub fn bc6h_block(block: &[u8], signed: bool) -> [[u16; 3]; 16] {
     let Some((mode, mode_bits)) = bc6h_mode(block[0]) else {
         return [[0; 3]; 16];
     };
@@ -633,7 +633,7 @@ pub(super) fn bc6h_block(block: &[u8], signed: bool) -> [[u16; 3]; 16] {
 }
 
 /// A half float clamped to [0, 1] as a 16-bit sample.
-pub(super) fn half_to_unit_u16(h: u16) -> u16 {
+pub fn half_to_unit_u16(h: u16) -> u16 {
     let (sign, exp, mant) = (h >> 15, i32::from((h >> 10) & 31), f32::from(h & 0x3FF));
     let value = match exp {
         _ if sign == 1 => 0.0,
@@ -646,7 +646,7 @@ pub(super) fn half_to_unit_u16(h: u16) -> u16 {
 }
 
 /// A half float (finite, infinite or NaN) as `f32`.
-pub(super) fn half_to_f32(h: u16) -> f32 {
+pub fn half_to_f32(h: u16) -> f32 {
     let sign = if h >> 15 == 1 { -1.0 } else { 1.0 };
     let (exp, mant) = (i32::from((h >> 10) & 31), f32::from(h & 0x3FF));
     match exp {

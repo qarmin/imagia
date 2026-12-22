@@ -93,6 +93,19 @@ pub mod ops;
 mod prelude;
 #[cfg(feature = "proc")]
 pub mod proc;
+#[cfg(feature = "dds")]
+pub mod bcn {
+    //! BC1 to BC7 block decoders and the block encoders of the DDS codec, for other texture containers (KTX, VTF and the like). Decoders take the bytes of one 4x4 block; encoders take a whole image.
+    pub use crate::codecs::{
+        bcn::{bc1_block, bc4_block, bc4_block_signed, bc6h_block, bc7_block, half_to_f32, half_to_unit_u16},
+        bcn_enc::{block_bytes, encode_bc6h_blocks, encode_blocks},
+    };
+}
+#[cfg(any(feature = "tiff", feature = "zstd"))]
+pub mod zstd {
+    //! Zstandard (RFC 8878) without dictionaries: the decompressor of the TIFF codec and the compressor of its `Zstd` mode.
+    pub use crate::codecs::zstd::{compress, decompress_partial, decompress_to_vec as decompress};
+}
 #[cfg(feature = "png")]
 pub mod png_raw {
     //! PNG scanlines in the file's own layout (palette indices, low bit depths) plus the chunks before `IDAT`: for tools that repair or rewrite a PNG without changing its colour model.
@@ -180,7 +193,7 @@ pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
 pub use codecs::{
     SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
 };
-pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
+pub use custom::{CustomContext, CustomDecoder, CustomInfo, register_decoder, unregister_decoder};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, frame_count, info};
 #[cfg(feature = "svg")]
 pub use decode::{MAX_SVG_FRAMES, SvgFrames};

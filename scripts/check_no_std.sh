@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-NO_STD_FEATURES="jpeg png gif webp tiff bmp ico tga qoi pnm hdr exr dds icns jpeg-lossless jpeg-ls jpeg2000 htj2k rle dpx psd metadata"
+NO_STD_FEATURES="jpeg png gif webp tiff bmp ico tga qoi pnm hdr exr dds icns jpeg-lossless jpeg-ls jpeg2000 htj2k rle dpx psd metadata zstd"
 NEEDS_STD_FEATURES="rayon catch-panics svg avif avif-encode heif jxl resize raw dicom-rs dicom-object proc"
 BARE_TARGET=aarch64-unknown-none
 all=$(echo "$NO_STD_FEATURES" | tr ' ' ',')

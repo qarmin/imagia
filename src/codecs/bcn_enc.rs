@@ -376,7 +376,7 @@ fn bc7_refine(rgba: &[[u8; 4]; 16], ends: &mut [[f32; 4]; 2]) -> (u64, Bc7Ends) 
     best
 }
 
-pub(crate) const fn block_bytes(format: BlockFormat) -> usize {
+pub const fn block_bytes(format: BlockFormat) -> usize {
     match format {
         BlockFormat::Bc1 | BlockFormat::Bc4 => 8,
         BlockFormat::Bc2 | BlockFormat::Bc3 | BlockFormat::Bc5 | BlockFormat::Bc7 => 16,
@@ -421,7 +421,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
 }
 
 /// The compressed 4x4 blocks in row-major order, without any container.
-pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) -> Result<Vec<u8>> {
+pub fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
     };
@@ -485,7 +485,7 @@ pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) 
 }
 
 /// The BC6H blocks in row-major order, without any container.
-pub(crate) fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
+pub fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let data = image.data();

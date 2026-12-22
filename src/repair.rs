@@ -51,9 +51,14 @@ fn same_format(format: Format) -> (Encode, bool) {
         Format::Hdr => (Encode::Hdr, true),
         Format::Dpx => (Encode::Dpx, true),
         Format::Heif => (Encode::HeifUncompressed, true),
-        Format::Gif | Format::Ico | Format::Icns | Format::Avif | Format::Svg | Format::Raw | Format::Rle => {
-            (Encode::Png, false)
-        }
+        Format::Gif
+        | Format::Ico
+        | Format::Icns
+        | Format::Avif
+        | Format::Svg
+        | Format::Raw
+        | Format::Rle
+        | Format::Custom => (Encode::Png, false),
     }
 }
 

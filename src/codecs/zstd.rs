@@ -12,7 +12,7 @@ const HUF_MAX_BITS: u32 = 11;
 mod enc;
 mod huff;
 mod xxh;
-pub(crate) use enc::compress;
+pub use enc::compress;
 
 use crate::codecs::fail::Fail;
 
@@ -406,6 +406,19 @@ pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
     let mut out = Vec::new();
     decompress_into(data, limit, &mut out)?;
     Ok(out)
+}
+
+/// [`decompress`] with the error of the crate.
+pub fn decompress_to_vec(data: &[u8], limit: usize) -> crate::Result<Vec<u8>> {
+    decompress(data, limit).map_err(|fail| fail.into_error("zstd"))
+}
+
+/// What a damaged or cut stream gives before it fails, at most `limit` bytes.
+pub fn decompress_partial(data: &[u8], limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = decompress_into(data, limit, &mut out);
+    out.truncate(limit);
+    out
 }
 
 fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), Fail> {

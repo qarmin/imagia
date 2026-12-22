@@ -198,6 +198,9 @@ const RGBA_CHANNELS: usize = 4;
 
 /// Number of images [`Decode::frames`] returns (animation frames, pages, mip levels); GIF, PNG and WebP are counted from the container without decoding, other formats decode every frame.
 pub fn frame_count(bytes: &[u8]) -> Result<usize> {
+    if let Some(count) = crate::custom::registered_frame_count(bytes) {
+        return count;
+    }
     if let Some(count) = Format::detect(bytes).and_then(|f| crate::frame_count::quick_frame_count(f, bytes)) {
         return Ok(count);
     }
@@ -209,6 +212,9 @@ pub fn frame_count(bytes: &[u8]) -> Result<usize> {
 /// still answers; other formats, and TIFF layouts whose output only the decode settles (JPEG or `SGILog` compression,
 /// CMYK, `CIELab`), are decoded.
 pub fn info(bytes: &[u8]) -> Result<Info> {
+    if let Some(info) = crate::custom::registered_info(bytes) {
+        return info;
+    }
     let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
     codecs::info(format, bytes)
 }
@@ -299,16 +305,20 @@ impl<'a> Decode<'a> {
         self
     }
 
-    fn custom_decode(&self) -> Option<Result<Image>> {
-        if self.format.is_some() {
-            return None;
-        }
-        let context = crate::CustomContext {
+    fn custom_context(&self) -> crate::CustomContext {
+        crate::CustomContext {
             limits: self.limits,
             threads: self.threads,
             strict: self.strict,
             partial: self.partial,
-        };
+        }
+    }
+
+    fn custom_decode(&self) -> Option<Result<Image>> {
+        if self.format.is_some() {
+            return None;
+        }
+        let context = self.custom_context();
         let image = self.custom.decode(self.bytes, &context)?;
         Some(image.and_then(|image| {
             self.limits.check(
@@ -500,6 +510,11 @@ impl<'a> Decode<'a> {
     /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
+        if self.format.is_none()
+            && let Some(frames) = self.custom.frames(self.bytes, &self.custom_context())
+        {
+            return frames;
+        }
         if let Some(result) = self.clone().scale(Scale::Full).custom_decode() {
             return Ok(vec![crate::Frame {
                 image: result?,
@@ -532,6 +547,11 @@ impl<'a> Decode<'a> {
     }
 
     pub fn run_float(self) -> Result<crate::FloatImage> {
+        if self.format.is_none()
+            && let Some(result) = self.custom.decode_float(self.bytes, &self.custom_context())
+        {
+            return result;
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,

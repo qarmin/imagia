@@ -80,6 +80,8 @@ pnm = []
 hdr = []
 exr = ["dep:miniz_oxide", "dep:simd-adler32"]
 dds = []
+# Zstandard compressor and decompressor (`imagia::zstd`), always present with `tiff`
+zstd = []
 jxl = ["dep:brotli-decompressor"]
 # professional: medical, scientific, cinema and print imaging
 jpeg-lossless = []

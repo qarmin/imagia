@@ -6,6 +6,8 @@ macro_rules! formats {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum Format {
             $($(#[$meta])* $variant,)*
+            /// A format read by a decoder registered with [`crate::register_decoder`]; only [`crate::info`] returns it, and it is not in [`Format::ALL`].
+            Custom,
         }
 
         impl Format {
@@ -66,6 +68,8 @@ pub enum FormatGroup {
     Common,
     Professional,
     CameraRaw,
+    /// Formats of registered decoders.
+    Custom,
 }
 
 impl Format {
@@ -98,6 +102,7 @@ impl Format {
             Self::Dpx => cfg!(feature = "dpx"),
             Self::Dds => cfg!(feature = "dds"),
             Self::Psd => cfg!(feature = "psd"),
+            Self::Custom => true,
         }
     }
 
@@ -131,6 +136,7 @@ impl Format {
                 FormatGroup::Professional
             }
             Self::Raw => FormatGroup::CameraRaw,
+            Self::Custom => FormatGroup::Custom,
         }
     }
 
@@ -163,6 +169,7 @@ impl Format {
             Self::Dpx => "dpx",
             Self::Dds => "dds",
             Self::Psd => "psd",
+            Self::Custom => "",
         }
     }
 
@@ -196,6 +203,7 @@ impl Format {
             Self::Dpx => &["dpx"],
             Self::Dds => &["dds"],
             Self::Psd => &["psd", "psb"],
+            Self::Custom => &[],
             Self::Exr => &["exr"],
             Self::Hdr => &["hdr", "rgbe", "xyze"],
         }
@@ -236,7 +244,7 @@ impl Format {
             Self::Psd => "image/vnd.adobe.photoshop",
             Self::Exr => "image/aces",
             Self::Hdr => "image/vnd.radiance",
-            Self::Rle | Self::Dpx => "application/octet-stream",
+            Self::Rle | Self::Dpx | Self::Custom => "application/octet-stream",
         }
     }
 

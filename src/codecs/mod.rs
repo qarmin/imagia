@@ -10,9 +10,9 @@ use crate::prelude::*;
 #[cfg(feature = "avif")]
 pub mod avif;
 #[cfg(feature = "dds")]
-mod bcn;
+pub(crate) mod bcn;
 #[cfg(feature = "dds")]
-mod bcn_enc;
+pub(crate) mod bcn_enc;
 #[cfg(feature = "dds")]
 mod bcn_enc_alpha;
 #[cfg(feature = "dds")]
@@ -29,7 +29,7 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
-#[cfg(feature = "tiff")]
+#[cfg(any(feature = "tiff", feature = "zstd"))]
 mod fail;
 #[cfg(feature = "gif")]
 mod gif;
@@ -108,8 +108,8 @@ mod vp8l_parse;
 mod webp;
 #[cfg(feature = "webp")]
 mod webp_placed;
-#[cfg(feature = "tiff")]
-mod zstd;
+#[cfg(any(feature = "tiff", feature = "zstd"))]
+pub(crate) mod zstd;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;

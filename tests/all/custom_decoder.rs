@@ -137,3 +137,78 @@ fn registered_decoders_work_across_calls_and_can_be_removed() {
     assert!(!imagia::unregister_decoder("registered-test"));
     assert!(matches!(imagia::decode(b"REGTEST\x03\x05"), Err(Error::UnknownFormat)));
 }
+
+struct Pages;
+
+impl Pages {
+    const MAGIC: &'static [u8] = b"PAGES!";
+}
+
+impl CustomDecoder for Pages {
+    fn name(&self) -> &'static str {
+        "pages-test"
+    }
+
+    fn decode(&self, bytes: &[u8], _: &CustomContext) -> Option<Result<Image>> {
+        bytes.strip_prefix(Self::MAGIC)?;
+        Some(Image::from_u8(2, 3, ColorType::Gray, vec![7; 6]))
+    }
+
+    fn info(&self, bytes: &[u8]) -> Option<Result<imagia::CustomInfo>> {
+        bytes.strip_prefix(Self::MAGIC)?;
+        Some(Ok(imagia::CustomInfo {
+            width: 2,
+            height: 3,
+            bits: 8,
+            channels: 1,
+        }))
+    }
+
+    fn frame_count(&self, bytes: &[u8]) -> Option<Result<usize>> {
+        bytes.strip_prefix(Self::MAGIC)?;
+        Some(Ok(bytes[Self::MAGIC.len()].into()))
+    }
+
+    fn frames(&self, bytes: &[u8], context: &CustomContext) -> Option<Result<Vec<imagia::Frame>>> {
+        let count = usize::from(bytes.strip_prefix(Self::MAGIC)?[0]);
+        let image = self.decode(bytes, context)?;
+        Some(image.map(|image| {
+            (0..count)
+                .map(|_| imagia::Frame {
+                    image: image.clone(),
+                    delay_ms: 40,
+                })
+                .collect()
+        }))
+    }
+
+    fn decode_float(&self, bytes: &[u8], _: &CustomContext) -> Option<Result<imagia::FloatImage>> {
+        bytes.strip_prefix(Self::MAGIC)?;
+        Some(imagia::FloatImage::new(1, 1, ColorType::Gray, vec![123.5]))
+    }
+}
+
+#[test]
+fn info_frame_count_frames_and_float_reach_registered_decoders() {
+    imagia::register_decoder(Arc::new(Pages));
+    let file = b"PAGES!\x03";
+    let info = imagia::info(file).unwrap();
+    assert_eq!(
+        (info.format, info.width, info.height, info.bits, info.channels),
+        (imagia::Format::Custom, 2, 3, 8, 1)
+    );
+    assert_eq!(imagia::frame_count(file).unwrap(), 3);
+    assert_eq!(imagia::decode_float(file).unwrap().data(), [123.5]);
+    let frames = Decode::new(file).frames().unwrap();
+    assert_eq!((frames.len(), frames[0].delay_ms), (3, 40));
+    imagia::unregister_decoder("pages-test");
+}
+
+#[test]
+fn info_of_a_decoder_without_info_measures_its_picture() {
+    imagia::register_decoder(Magic::new("info-by-decode", b"INFODEC", false));
+    let info = imagia::info(b"INFODEC\x05\x01").unwrap();
+    assert_eq!((info.format, info.width, info.height), (imagia::Format::Custom, 5, 5));
+    assert_eq!(imagia::frame_count(b"INFODEC\x05\x01").unwrap(), 1);
+    imagia::unregister_decoder("info-by-decode");
+}

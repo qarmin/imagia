@@ -472,7 +472,7 @@ fn compressed_block(
     Some((body, State { tables, huffman, reps }))
 }
 
-pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
+pub fn compress(data: &[u8]) -> Vec<u8> {
     let mut out = MAGIC.to_le_bytes().to_vec();
     let window_byte = ((WINDOW_LOG - 10) << 3) as u8;
     if u32::try_from(data.len()).is_ok() {
