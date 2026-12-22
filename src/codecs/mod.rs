@@ -1060,30 +1060,45 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
     })
 }
 
-pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
+/// The size and layout from the headers, when the format allows it without decoding the picture (`None` otherwise).
+pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> {
     if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
-        return jpeg_family_info(format, bytes);
+        return Some(jpeg_family_info(format, bytes));
     }
     #[cfg(feature = "png")]
     if format == Format::Png {
-        return guard("png", || png::info(bytes));
+        return Some(guard("png", || png::info(bytes)));
     }
     #[cfg(feature = "tiff")]
     if format == Format::Tiff
         && let Some(info) = tiff::info(bytes)
     {
-        return Ok(info);
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "webp")]
+    if format == Format::Webp
+        && let Some(info) = webp::info(bytes)
+    {
+        return Some(Ok(info));
     }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
-        let (width, height) = guard("svg", || svg::info(bytes, &DecodeOptions::default()))?;
-        return Ok(Info {
-            format,
-            width,
-            height,
-            bits: 8,
-            channels: 4,
-        });
+        return Some(
+            guard("svg", || svg::info(bytes, &DecodeOptions::default())).map(|(width, height)| Info {
+                format,
+                width,
+                height,
+                bits: 8,
+                channels: 4,
+            }),
+        );
+    }
+    None
+}
+
+pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
+    if let Some(info) = header_info(format, bytes) {
+        return info;
     }
     let options = DecodeOptions {
         scale: Scale::Full,

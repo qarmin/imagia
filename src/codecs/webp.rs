@@ -224,6 +224,42 @@ fn frame_bounds(bodies: &[&[u8]], options: &DecodeOptions) -> (usize, usize) {
     })
 }
 
+/// Size and layout of a still picture from its headers alone, the same as [`decode`] gives; `None` for animated or
+/// irregular files, which the caller decodes instead.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    const VP8_START_CODE: [u8; 3] = [0x9D, 0x01, 0x2A];
+    const VP8L_SIGNATURE: u8 = 0x2F;
+    let chunks = riff_chunks(bytes, false).ok()?;
+    if animated(&chunks, false) {
+        return None;
+    }
+    let find = |kind: &[u8; 4]| chunks.iter().find(|c| &c.0 == kind).map(|c| c.1);
+    let (width, height, bitstream_alpha) = if let Some(lossless) = find(b"VP8L") {
+        let head = lossless.get(..5).filter(|head| head[0] == VP8L_SIGNATURE)?;
+        let bits = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
+        if bits >> 29 != 0 {
+            return None;
+        }
+        ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1, bits >> 28 & 1 == 1)
+    } else {
+        let head = find(b"VP8 ")?.get(..10).filter(|head| head[3..6] == VP8_START_CODE)?;
+        let side = |at: usize| u32::from(u16::from_le_bytes([head[at], head[at + 1]]) & 0x3FFF);
+        (side(6), side(8), find(b"ALPH").is_some())
+    };
+    let extended_alpha = match chunks.first() {
+        Some((kind, body)) if kind == b"VP8X" && body.len() >= 10 => Some(body[0] & 0x10 != 0),
+        _ => None,
+    };
+    let alpha = extended_alpha.unwrap_or(bitstream_alpha);
+    Some(crate::Info {
+        format: crate::Format::Webp,
+        width,
+        height,
+        bits: 8,
+        channels: if alpha { 4 } else { 3 },
+    })
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let chunks = riff_chunks(bytes, options.partial)?;
     if animated(&chunks, options.partial) {

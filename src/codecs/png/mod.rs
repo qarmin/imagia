@@ -897,14 +897,14 @@ fn decode_streaming(info: &Info, size: (usize, usize), zdata: &[u8]) -> Option<P
         let mut out = vec![0u16; row_len * hu];
         let mut rows = out.chunks_exact_mut(row_len.max(1));
         stream_rows(info, size, zdata, |_, store| {
-            store(&mut [], rows.next().unwrap_or_default())
+            store(&mut [], rows.next().unwrap_or_default());
         })?;
         Some(Pixels::U16(out))
     } else {
         let mut out = vec![0u8; row_len * hu];
         let mut rows = out.chunks_exact_mut(row_len.max(1));
         stream_rows(info, size, zdata, |_, store| {
-            store(rows.next().unwrap_or_default(), &mut [])
+            store(rows.next().unwrap_or_default(), &mut []);
         })?;
         Some(Pixels::U8(out))
     }
@@ -960,7 +960,7 @@ fn stream_rows(
             return None;
         }
         each(&cur, &mut |dst8, dst16| {
-            store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch)
+            store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch);
         });
         std::mem::swap(&mut cur, &mut prev);
     }

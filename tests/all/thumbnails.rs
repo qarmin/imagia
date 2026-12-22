@@ -245,3 +245,27 @@ fn a_cmyk_jpeg_thumbnail_goes_through_its_profile() {
     );
     assert_ne!(converted, centre(&plain));
 }
+
+/// Formats whose size is known only after decoding are decoded once and shrunk; the thumbnail must still fit and
+/// report the picture's size.
+#[cfg(all(feature = "gif", feature = "bmp", feature = "qoi", feature = "webp"))]
+#[test]
+fn formats_without_a_size_header_are_shrunk_from_one_decode() {
+    let samples = (0..300 * 200 * 3).map(|i| (i % 253) as u8).collect();
+    let image = Image::from_u8(300, 200, ColorType::Rgb, samples).unwrap();
+    let frame = imagia::Frame {
+        image: image.clone(),
+        delay_ms: 100,
+    };
+    let animated = imagia::encode_frames(&[frame.clone(), frame], Encode::Webp, 0).unwrap();
+    for bytes in [
+        image.encode(Encode::Gif).unwrap(),
+        image.encode(Encode::Bmp).unwrap(),
+        image.encode(Encode::Qoi).unwrap(),
+        animated,
+    ] {
+        let thumb = imagia::thumbnail_image(&bytes, 64, 64).unwrap();
+        assert_eq!((thumb.image.width(), thumb.image.height()), (64, 43));
+        assert_eq!((thumb.original_width, thumb.original_height), (300, 200));
+    }
+}

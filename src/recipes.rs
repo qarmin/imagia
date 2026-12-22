@@ -91,11 +91,26 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         let image = decode.run()?;
         return fit(image, max_width, max_height);
     }
-    let header = info(bytes)?;
     let exif_orients = matches!(format, Some(Format::Jpeg | Format::Png | Format::Webp | Format::Tiff));
     // decoders of these formats leave the pixels in the colour space of the embedded profile
     let profile_applies = exif_orients || matches!(format, Some(Format::Heif | Format::Avif));
     let meta = profile_applies.then(|| crate::metadata(bytes).ok()).flatten();
+    let Some(header) = format.and_then(|format| crate::codecs::header_info(format, bytes)) else {
+        // only a decode tells the size of this file, so it is decoded once and shrunk, not measured and decoded again
+        let image = decode.run()?;
+        let (width, height) = (image.width(), image.height());
+        let scale = Scale::fitting_integer(width, height, max_width.min(width), max_height.min(height));
+        let image = match scale.integer_factor() {
+            Some(factor) if factor > 1 => crate::ops::downscale_box(&image, factor),
+            _ => image,
+        };
+        let mut thumbnail = fit(image, max_width, max_height)?;
+        thumbnail.original_width = width;
+        thumbnail.original_height = height;
+        thumbnail.image = in_srgb(thumbnail.image, meta.as_ref());
+        return Ok(thumbnail);
+    };
+    let header = header?;
     let orientation = meta.as_ref().filter(|_| exif_orients).and_then(|m| m.orientation);
     let (width, height) = match orientation {
         Some(o) if o.swaps_sides() => (header.height, header.width),
