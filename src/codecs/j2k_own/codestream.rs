@@ -1,14 +1,14 @@
 //! JPEG 2000 codestream markers (T.800 annex A): SIZ, COD/COC, QCD/QCC and the tile-parts, collected per tile.
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jpeg2000";
 
-pub(super) fn corrupt(m: impl std::fmt::Display) -> Error {
+pub(super) fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-pub(super) fn unsupported(m: impl std::fmt::Display) -> Error {
+pub(super) fn unsupported(m: impl core::fmt::Display) -> Error {
     Error::unsupported(CODEC, m)
 }
 
@@ -285,7 +285,7 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
             let coding = parse_coding(&mut r, scod & 1 != 0)?;
             params.global = Global {
                 progression,
-                poc: std::mem::take(&mut params.global.poc),
+                poc: core::mem::take(&mut params.global.poc),
                 poc_in_tile: params.global.poc_in_tile,
                 layers,
                 mct: match mct {
@@ -377,7 +377,7 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
 }
 
 /// Markers 0xFF30 to 0xFF3F are reserved and have no length field (T.800 table A.2).
-const RESERVED_WITHOUT_SEGMENT: std::ops::RangeInclusive<u8> = 0x30..=0x3F;
+const RESERVED_WITHOUT_SEGMENT: core::ops::RangeInclusive<u8> = 0x30..=0x3F;
 
 /// With `partial`, a damaged marker segment or tile-part after the main header ends the walk and keeps the tiles read so far.
 pub(super) fn parse(data: &[u8], partial: bool) -> Result<Codestream> {

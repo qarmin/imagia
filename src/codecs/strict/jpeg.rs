@@ -1,5 +1,5 @@
 use super::broken;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 /// Walks the markers: the entropy-coded data of every scan ends at a marker and the last marker is EOI; bytes after EOI are reported.
 #[allow(dead_code, reason = "unused when only JPEG-LS is enabled")]

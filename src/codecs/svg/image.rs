@@ -1,6 +1,6 @@
 //! The `image` element: raster pictures and nested SVG documents from `data:` URLs.
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -9,7 +9,7 @@ use super::{
     build::{Builder, Scope, XLINK_NS},
     raster::{FillRule, Filter, PathBuilder, Pixmap, Rect, Transform},
     refs::Slot,
-    tree::{self, Fill, Group, ImagePaint, Paint, PathNode},
+    tree::{self, Fill, Group, Hit, ImagePaint, Paint, PathNode},
     units::{Axis, Viewport},
     viewbox,
 };
@@ -22,7 +22,7 @@ const BASE64_PAD: u8 = b'=';
 
 /// One decoded picture: its size and either pixels or a vector tree.
 enum Source {
-    Raster(Rc<Pixmap>),
+    Raster(Arc<Pixmap>),
     Vector(Box<tree::Tree>),
 }
 
@@ -136,7 +136,15 @@ impl<'a> Builder<'a> {
     }
 
     fn href_bytes(&self, href: &str) -> Option<Vec<u8>> {
-        decode_data_url(href).or_else(|| self.base_dir.and_then(|base| super::resources::load(base, href)))
+        decode_data_url(href)
+            .or_else(|| {
+                self.metrics
+                    .options
+                    .image_resolver
+                    .as_ref()
+                    .and_then(|r| r.resolve(href))
+            })
+            .or_else(|| self.base_dir.and_then(|base| super::resources::load(base, href)))
     }
 
     fn load(&self, bytes: &[u8]) -> Option<Source> {
@@ -148,7 +156,7 @@ impl<'a> Builder<'a> {
                 .ok()
                 .map(|t| Source::Vector(Box::new(t)));
         }
-        decode_raster(bytes).map(|pixmap| Source::Raster(Rc::new(pixmap)))
+        decode_raster(bytes).map(|pixmap| Source::Raster(Arc::new(pixmap)))
     }
 }
 
@@ -199,7 +207,7 @@ fn place(
             inner.children.push(tree::Node::Path(PathNode {
                 path: PathBuilder::from_rect(rect),
                 fill: Some(Fill {
-                    paint: Paint::Image(Rc::new(ImagePaint { pixmap, filter })),
+                    paint: Paint::Image(Arc::new(ImagePaint { pixmap, filter })),
                     opacity: 1.0,
                     rule: FillRule::Winding,
                 }),
@@ -207,16 +215,17 @@ fn place(
                 anti_alias: true,
                 stroke_first: false,
                 paint_box: None,
+                pointer: Hit::default(),
             }));
         }
         Source::Vector(tree) => {
-            inner.clip = Some(Rc::new(viewbox::rect_clip(0.0, 0.0, iw, ih)));
+            inner.clip = Some(Arc::new(viewbox::rect_clip(0.0, 0.0, iw, ih)));
             inner.children.push(tree::Node::Group(tree.root));
         }
     }
     if aspect.slice && !raster {
         let mut outer = Group::new(Transform::identity());
-        outer.clip = Some(Rc::new(viewbox::rect_clip(x, y, width, height)));
+        outer.clip = Some(Arc::new(viewbox::rect_clip(x, y, width, height)));
         outer.children.push(tree::Node::Group(inner));
         outer.bounds = Some(tree::Rect {
             x: x as f32,
@@ -263,7 +272,7 @@ fn raw_href<'a>(node: Node<'a, 'a>) -> Option<&'a str> {
     find(None).or_else(|| find(Some(XLINK_NS))).map(str::trim)
 }
 
-fn decode_data_url(url: &str) -> Option<Vec<u8>> {
+pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
     let head = url.get(..DATA_SCHEME.len())?;
     if !head.eq_ignore_ascii_case(DATA_SCHEME) {
         return None;

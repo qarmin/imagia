@@ -1,6 +1,6 @@
 //! Thumbnails and auxiliary pictures (depth maps, gain maps, ...) stored next to the primary image of a HEIC or AVIF file.
 
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Result, prelude::*};
 
 /// An auxiliary picture and the URN of its `auxC` property (for example `urn:mpeg:mpegB:cicp:systems:auxiliary:depth`).
 #[derive(Debug, Clone)]

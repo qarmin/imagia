@@ -74,7 +74,7 @@ impl Scanner<'_> {
         const UNITS: [(&str, f64); 4] = [
             ("deg", 1.0),
             ("grad", 0.9),
-            ("rad", 180.0 / std::f64::consts::PI),
+            ("rad", 180.0 / core::f64::consts::PI),
             ("turn", 360.0),
         ];
         for (suffix, factor) in UNITS {
@@ -114,7 +114,7 @@ pub(crate) fn parse_angle(text: &str) -> Option<f64> {
 /// The items of a length list; the iteration stops at the first invalid item.
 pub(crate) fn length_list(text: &str) -> impl Iterator<Item = Option<Length>> + '_ {
     let mut scanner = Scanner::new(text);
-    std::iter::from_fn(move || {
+    core::iter::from_fn(move || {
         if scanner.at_end() {
             return None;
         }

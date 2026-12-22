@@ -234,7 +234,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         .and_then(pattern)
         .ok_or_else(|| unsupported("RW2 colour pattern"))?;
     let [dy, dx] = [active[0], active[1]].map(|v| v as usize % 2);
-    let pattern: Pattern = std::array::from_fn(|i| stored_pattern[((i / 2 + dy) % 2) * 2 + (i % 2 + dx) % 2]);
+    let pattern: Pattern = core::array::from_fn(|i| stored_pattern[((i / 2 + dy) % 2) * 2 + (i % 2 + dx) % 2]);
     let black = match BLACK_RGB.map(|t| tag(tiff, &ifd, t)) {
         [Some(r), Some(g), Some(b)] => {
             let margin = if format == 4 { BLACK_MARGIN } else { 0.0 };

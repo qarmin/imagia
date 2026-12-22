@@ -1,4 +1,4 @@
-use crate::{Error, FloatImage, Image, Pixels, Result, TiffCompression};
+use crate::{Error, FloatImage, Image, Pixels, Result, TiffCompression, prelude::*};
 
 const STRIP_TARGET: usize = 1 << 16;
 
@@ -56,7 +56,7 @@ impl BitWriter {
 
 /// TIFF LZW, the same code stream libtiff writes (width grows one code early, clear code when the table holds 4093 entries).
 fn lzw_encode(data: &[u8]) -> Vec<u8> {
-    use std::collections::HashMap;
+    use crate::collections::HashMap;
     let mut w = BitWriter {
         out: Vec::new(),
         acc: 0,

@@ -1,5 +1,7 @@
 //! Does loop filtering on webp lossy images
 
+use crate::prelude::*;
+
 #[inline]
 fn c(val: i32) -> i32 {
     val.clamp(-128, 127)
@@ -119,7 +121,7 @@ fn to_unsigned(v: i16) -> i16 {
 fn macroblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_limit: u8, v: &mut Lanes<N>) {
     let (hev_t, interior, edge) = (i16::from(hev_threshold), i16::from(interior_limit), i16::from(edge_limit));
     for i in 0..N {
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = std::array::from_fn(|k| v[k][i]);
+        let [p3, p2, p1, p0, q0, q1, q2, q3] = core::array::from_fn(|k| v[k][i]);
         let ok = (p0 - q0).abs() * 2 + (p1 - q1).abs() / 2 <= edge
             && (p3 - p2).abs() <= interior
             && (p2 - p1).abs() <= interior
@@ -150,7 +152,7 @@ fn macroblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_
 fn subblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_limit: u8, v: &mut Lanes<N>) {
     let (hev_t, interior, edge) = (i16::from(hev_threshold), i16::from(interior_limit), i16::from(edge_limit));
     for i in 0..N {
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = std::array::from_fn(|k| v[k][i]);
+        let [p3, p2, p1, p0, q0, q1, q2, q3] = core::array::from_fn(|k| v[k][i]);
         let ok = (p0 - q0).abs() * 2 + (p1 - q1).abs() / 2 <= edge
             && (p3 - p2).abs() <= interior
             && (p2 - p1).abs() <= interior
@@ -173,8 +175,17 @@ fn subblock_lanes<const N: usize>(hev_threshold: u8, interior_limit: u8, edge_li
     }
 }
 
-/// Which of the two edge filters to run.
+/// The thresholds of one edge.
 #[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub(crate) kind: EdgeKind,
+    pub(crate) hev_threshold: u8,
+    pub(crate) interior_limit: u8,
+    pub(crate) edge_limit: u8,
+}
+
+/// Which of the two edge filters to run.
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum EdgeKind {
     Macroblock,
     Subblock,
@@ -188,6 +199,7 @@ fn run_lanes<const N: usize>(kind: EdgeKind, hev_threshold: u8, interior_limit: 
     }
 }
 
+#[cfg(any(not(target_arch = "x86_64"), test))]
 /// Filters `N` neighbouring pixels along a horizontal edge: `point` is the first pixel below the edge, rows are `stride` apart.
 pub(crate) fn filter_horizontal_edge<const N: usize>(
     kind: EdgeKind,
@@ -214,6 +226,7 @@ pub(crate) fn filter_horizontal_edge<const N: usize>(
     }
 }
 
+#[cfg(any(not(target_arch = "x86_64"), test))]
 /// Filters `N` rows across a vertical edge: `point` is the index of the first pixel right of the edge in the first row.
 pub(crate) fn filter_vertical_edge<const N: usize>(
     kind: EdgeKind,
@@ -237,5 +250,41 @@ pub(crate) fn filter_vertical_edge<const N: usize>(
         for k in 1..7 {
             row[k] = v[k][i] as u8;
         }
+    }
+}
+
+/// 16 pixels of luma along a horizontal edge: `point` is the first pixel below it, rows `stride` apart.
+pub(crate) fn horizontal_edge_luma(limits: Limits, px: &mut [u8], point: usize, stride: usize) {
+    #[cfg(target_arch = "x86_64")]
+    super::loop_filter_sse2::horizontal_edge_luma(limits, px, point, stride);
+    #[cfg(not(target_arch = "x86_64"))]
+    filter_horizontal_edge::<16>(limits.kind, limits.hev_threshold, limits.interior_limit, limits.edge_limit, px, point, stride);
+}
+
+/// 8 pixels of U and of V along a horizontal edge at the same place of both planes.
+pub(crate) fn horizontal_edge_chroma(limits: Limits, u: &mut [u8], v: &mut [u8], point: usize, stride: usize) {
+    #[cfg(target_arch = "x86_64")]
+    super::loop_filter_sse2::horizontal_edge_chroma(limits, u, v, point, stride);
+    #[cfg(not(target_arch = "x86_64"))]
+    for plane in [u, v] {
+        filter_horizontal_edge::<8>(limits.kind, limits.hev_threshold, limits.interior_limit, limits.edge_limit, plane, point, stride);
+    }
+}
+
+/// 16 rows of luma across a vertical edge: `point` is the first pixel right of it in the first row.
+pub(crate) fn vertical_edge_luma(limits: Limits, px: &mut [u8], point: usize, stride: usize) {
+    #[cfg(target_arch = "x86_64")]
+    super::loop_filter_sse2::vertical_edge_luma(limits, px, point, stride);
+    #[cfg(not(target_arch = "x86_64"))]
+    filter_vertical_edge::<16>(limits.kind, limits.hev_threshold, limits.interior_limit, limits.edge_limit, px, point, stride);
+}
+
+/// 8 rows of U and of V across a vertical edge at the same place of both planes.
+pub(crate) fn vertical_edge_chroma(limits: Limits, u: &mut [u8], v: &mut [u8], point: usize, stride: usize) {
+    #[cfg(target_arch = "x86_64")]
+    super::loop_filter_sse2::vertical_edge_chroma(limits, u, v, point, stride);
+    #[cfg(not(target_arch = "x86_64"))]
+    for plane in [u, v] {
+        filter_vertical_edge::<8>(limits.kind, limits.hev_threshold, limits.interior_limit, limits.edge_limit, plane, point, stride);
     }
 }

@@ -190,7 +190,7 @@ fn epf_step(
     let border_sad_mul = params.border_sad_mul;
     const PAD: usize = 3;
     let (pw, ph) = (width + 2 * PAD, height + 2 * PAD);
-    let padded: [Vec<f32>; 3] = std::array::from_fn(|c| {
+    let padded: [Vec<f32>; 3] = core::array::from_fn(|c| {
         let mut data = Vec::with_capacity(pw * ph);
         for py in 0..ph {
             let row = mirror(py as isize - PAD as isize, height) * src[c].width;
@@ -203,7 +203,7 @@ fn epf_step(
     let stride = pw as isize;
     let kernel_offsets: Vec<isize> = kernel.iter().map(|&(kx, ky)| ky * stride + kx).collect();
     let dist_deltas: Vec<isize> = dist_offsets.iter().map(|&(ix, iy)| iy * stride + ix).collect();
-    let mut dst: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane {
+    let mut dst: [SamplePlane; 3] = core::array::from_fn(|c| SamplePlane {
         width: src[c].width,
         height: src[c].height,
         data: src[c].data.clone(),
@@ -226,7 +226,7 @@ fn epf_step(
                 let mut dist = vec![0f32; width];
                 let mut acc = vec![0f32; width];
                 let mut neg_inv_sigma = vec![0f32; width];
-                let mut sums: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0f32; width]);
+                let mut sums: [Vec<f32>; 3] = core::array::from_fn(|_| vec![0f32; width]);
                 for (y, out) in band {
                     let y = *y;
                     let is_y_border = (y + 1) & 0b110 == 0;
@@ -244,7 +244,7 @@ fn epf_step(
                             } else {
                                 step_multiplier
                             };
-                            6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
+                            6.6 * (core::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
                         };
                     }
                     if neg_inv_sigma.iter().all(|&v| v == 0.0) {
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn gaborish_spreads_an_impulse_normalised() {
         let mut planes: [SamplePlane; 3] =
-            std::array::from_fn(|_| plane(5, 5, |x, y| if (x, y) == (2, 2) { 1.0 } else { 0.0 }));
+            core::array::from_fn(|_| plane(5, 5, |x, y| if (x, y) == (2, 2) { 1.0 } else { 0.0 }));
         gaborish(&mut planes, &[[0.1, 0.05]; 3], 5, 5, 1);
         let norm = 1.0 / 1.6;
         assert!((planes[0].data[2 * 5 + 2] - norm).abs() < 1e-6);
@@ -371,7 +371,7 @@ mod tests {
             up4_weights: None,
             up8_weights: None,
         };
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| plane(2, 2, |_, _| 0.0));
+        let mut planes: [SamplePlane; 3] = core::array::from_fn(|_| plane(2, 2, |_, _| 0.0));
         xyb_to_linear_rgb(&mut planes, &transform, 255.0, 1).unwrap();
         assert!(planes.iter().all(|p| p.data.iter().all(|&v| v.abs() < 1e-6)));
     }
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn epf_keeps_a_flat_plane() {
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|c| plane(9, 9, |_, _| c as f32 + 0.5));
+        let mut planes: [SamplePlane; 3] = core::array::from_fn(|c| plane(9, 9, |_, _| c as f32 + 0.5));
         let sigma = vec![1.0; 4];
         epf(&mut planes, &params(3), &sigma, 2, 9, 9, 1);
         for (c, p) in planes.iter().enumerate() {
@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn epf_with_tiny_sigma_copies_the_input() {
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| plane(8, 8, |x, y| (x * 3 + y) as f32));
+        let mut planes: [SamplePlane; 3] = core::array::from_fn(|_| plane(8, 8, |x, y| (x * 3 + y) as f32));
         let before = planes[0].data.clone();
         epf(&mut planes, &params(2), &[0.1], 1, 8, 8, 2);
         assert_eq!(planes[0].data, before);

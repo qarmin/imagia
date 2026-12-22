@@ -150,7 +150,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         out.extend_from_slice(&e.count.to_le_bytes());
         if e.data.len() <= 4 {
             out.extend_from_slice(&e.data);
-            out.extend(std::iter::repeat_n(0, 4 - e.data.len()));
+            out.extend(core::iter::repeat_n(0, 4 - e.data.len()));
         } else {
             out.extend_from_slice(&((8 + ifd_len + extra.len()) as u32).to_le_bytes());
             extra.extend_from_slice(&e.data);

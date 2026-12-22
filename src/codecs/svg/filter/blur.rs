@@ -1,7 +1,7 @@
 //! `feGaussianBlur` on premultiplied RGBA8: an exact kernel for small deviations, three box blurs (the
 //! approximation of the SVG specification) for large ones.
 
-use std::ops::Range;
+use core::ops::Range;
 
 use super::{Area, scratch::Scratch};
 

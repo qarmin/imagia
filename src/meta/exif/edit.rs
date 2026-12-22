@@ -2,7 +2,7 @@ use super::{
     EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, Table, Tag, Value, corrupt, pointer_tag_id,
     tags::{self, TagInfo},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const MAKER_NOTE: u16 = 0x927C;
 
@@ -60,7 +60,7 @@ fn pointer_tag(ifd: Ifd) -> Option<u16> {
 }
 
 impl Exif {
-    fn zero(&mut self, range: std::ops::Range<usize>) {
+    fn zero(&mut self, range: core::ops::Range<usize>) {
         if let Some(bytes) = self.data.get_mut(range) {
             bytes.fill(0);
         }

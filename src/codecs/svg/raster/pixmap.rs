@@ -1,6 +1,6 @@
 //! Premultiplied RGBA8 pictures and 8-bit masks.
 
-use std::cell::RefCell;
+use core::cell::RefCell;
 
 use super::{blend::BlendMode, geom::IRect};
 
@@ -50,13 +50,13 @@ fn keep_buffer(buffer: Vec<u8>) {
 
 impl Drop for Pixmap {
     fn drop(&mut self) {
-        keep_buffer(std::mem::take(&mut self.data));
+        keep_buffer(core::mem::take(&mut self.data));
     }
 }
 
 impl Drop for Mask {
     fn drop(&mut self) {
-        keep_buffer(std::mem::take(&mut self.data));
+        keep_buffer(core::mem::take(&mut self.data));
     }
 }
 
@@ -98,6 +98,32 @@ impl Pixmap {
         }
     }
 
+    /// Composites the picture over an opaque or translucent backdrop of straight RGBA `color`.
+    pub fn put_over(&mut self, color: [u8; 4]) {
+        let alpha = u32::from(color[3]);
+        let backdrop = [0, 1, 2].map(|i| u32::from(color[i]) * alpha / 255);
+        for p in self.data.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
+            let rest = 255 - u32::from(p[3]);
+            for i in 0..3 {
+                p[i] = (u32::from(p[i]) + (backdrop[i] * rest + 127) / 255).min(255) as u8;
+            }
+            p[3] = (u32::from(p[3]) + (alpha * rest + 127) / 255).min(255) as u8;
+        }
+    }
+
+    /// Like [`Pixmap::put_over`] but the picture is blended onto the backdrop with `blend`.
+    pub fn put_blended(&mut self, color: [u8; 4], blend: BlendMode) {
+        if blend == BlendMode::Normal {
+            return self.put_over(color);
+        }
+        let Some(mut backdrop) = Self::new(self.width, self.height) else {
+            return;
+        };
+        backdrop.put_over(color);
+        backdrop.draw_pixmap(0, 0, self, 1.0, None, blend);
+        self.data.copy_from_slice(backdrop.data());
+    }
+
     pub fn data(&self) -> &[u8] {
         &self.data
     }
@@ -129,7 +155,7 @@ impl Pixmap {
                 }
             }
         }
-        std::mem::take(&mut self.data)
+        core::mem::take(&mut self.data)
     }
 
     /// `src` placed at (`x`, `y`) and blended, scaled by `opacity` and by the mask (same size as `src`).
@@ -185,7 +211,7 @@ impl Pixmap {
                     }
                     let inverse = 1.0 - sa;
                     let mixed: [f32; BYTES_PER_PIXEL] =
-                        std::array::from_fn(|c| f32::from(s[c]) * k + f32::from(d[c]) * inverse + 0.5);
+                        core::array::from_fn(|c| f32::from(s[c]) * k + f32::from(d[c]) * inverse + 0.5);
                     *d = mixed.map(|v| v.min(255.0) as u8);
                     continue;
                 }
@@ -259,7 +285,7 @@ impl Mask {
         let data = match kind {
             MaskType::Alpha => p.data.as_chunks::<4>().0.iter().map(|px| px[3]).collect(),
             MaskType::Luminance => {
-                let unit: [f32; 256] = std::array::from_fn(|c| c as f32 / 255.0);
+                let unit: [f32; 256] = core::array::from_fn(|c| c as f32 / 255.0);
                 let mut previous = ([0u8; 4], 0u8);
                 p.data
                     .as_chunks::<4>()

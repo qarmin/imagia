@@ -1,18 +1,18 @@
 //! WebP: own container parser, VP8L codec (`vp8l.rs`, `vp8l_enc.rs`) and the vendored VP8 decoder (`webp_lossy`); stills and animation (composed frames).
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     DecodeOptions,
     webp_lossy::{ColorType as EncoderColor, UpsamplingMethod, Vp8Decoder, encoder::encode_frame_lossy},
 };
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "webp";
 
 type Chunks<'a> = Vec<([u8; 4], &'a [u8])>;
 
-fn corrupt(message: impl std::fmt::Display) -> Error {
+fn corrupt(message: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, message)
 }
 
@@ -113,6 +113,9 @@ fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOption
     Ok((plane, filter))
 }
 
+/// The smallest [`crate::Scale`] divisor at which a lossy picture is decoded without the loop filter.
+const UNFILTERED_MIN_FACTOR: u32 = 8;
+
 fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_ok: bool) -> Result<Bitstream> {
     // the VP8 decoder allocates from the header sizes, so the limits must be applied before it runs
     let head = vp8
@@ -123,7 +126,12 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_o
         u32::from(u16::from_le_bytes([head[2], head[3]]) & 0x3FFF),
     );
     options.limits.check(w, h, 4, 1)?;
-    let frame = Vp8Decoder::decode_frame(vp8, options.partial).map_err(corrupt)?;
+    // the caller averages 8 x 8 blocks, so a 16 x 16 macroblock edge the loop filter would smooth spans 2 pixels
+    let shrunk = options
+        .scale
+        .integer_factor()
+        .is_some_and(|f| f >= UNFILTERED_MIN_FACTOR);
+    let frame = Vp8Decoder::decode_frame_with(vp8, options.partial, !shrunk).map_err(corrupt)?;
     let (width, height) = (u32::from(frame.width), u32::from(frame.height));
     options.limits.check(width, height, 4, 1)?;
     if alpha.is_none() && rgb_ok {
@@ -221,6 +229,42 @@ fn frame_bounds(bodies: &[&[u8]], options: &DecodeOptions) -> (usize, usize) {
             return (w, h);
         }
         (w.max(x), h.max(y))
+    })
+}
+
+/// Size and layout of a still picture from its headers alone, the same as [`decode`] gives; `None` for animated or
+/// irregular files, which the caller decodes instead.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    const VP8_START_CODE: [u8; 3] = [0x9D, 0x01, 0x2A];
+    const VP8L_SIGNATURE: u8 = 0x2F;
+    let chunks = riff_chunks(bytes, false).ok()?;
+    if animated(&chunks, false) {
+        return None;
+    }
+    let find = |kind: &[u8; 4]| chunks.iter().find(|c| &c.0 == kind).map(|c| c.1);
+    let (width, height, bitstream_alpha) = if let Some(lossless) = find(b"VP8L") {
+        let head = lossless.get(..5).filter(|head| head[0] == VP8L_SIGNATURE)?;
+        let bits = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
+        if bits >> 29 != 0 {
+            return None;
+        }
+        ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1, bits >> 28 & 1 == 1)
+    } else {
+        let head = find(b"VP8 ")?.get(..10).filter(|head| head[3..6] == VP8_START_CODE)?;
+        let side = |at: usize| u32::from(u16::from_le_bytes([head[at], head[at + 1]]) & 0x3FFF);
+        (side(6), side(8), find(b"ALPH").is_some())
+    };
+    let extended_alpha = match chunks.first() {
+        Some((kind, body)) if kind == b"VP8X" && body.len() >= 10 => Some(body[0] & 0x10 != 0),
+        _ => None,
+    };
+    let alpha = extended_alpha.unwrap_or(bitstream_alpha);
+    Some(crate::Info {
+        format: crate::Format::Webp,
+        width,
+        height,
+        bits: 8,
+        channels: if alpha { 4 } else { 3 },
     })
 }
 
@@ -358,15 +402,15 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result
 
 type Rect4 = (usize, usize, usize, usize);
 
-fn baseline_canvas(previous: &[u32], width: usize, disposed: Option<Rect4>) -> std::borrow::Cow<'_, [u32]> {
+fn baseline_canvas(previous: &[u32], width: usize, disposed: Option<Rect4>) -> alloc::borrow::Cow<'_, [u32]> {
     let Some((x0, y0, x1, y1)) = disposed else {
-        return std::borrow::Cow::Borrowed(previous);
+        return alloc::borrow::Cow::Borrowed(previous);
     };
     let mut cleared = previous.to_vec();
     for y in y0..y1 {
         cleared[y * width + x0..y * width + x1].fill(0);
     }
-    std::borrow::Cow::Owned(cleared)
+    alloc::borrow::Cow::Owned(cleared)
 }
 
 fn changed_rect(width: usize, height: usize, before: &[u32], canvas: &[u32]) -> Rect4 {
@@ -557,7 +601,7 @@ fn blend_pixel(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
 /// Frames of an animated WebP composed one per call; a non-animated file gives its still picture.
 pub(crate) struct Frames {
     bytes: Arc<[u8]>,
-    bodies: std::vec::IntoIter<(usize, usize)>,
+    bodies: alloc::vec::IntoIter<(usize, usize)>,
     options: DecodeOptions,
     width: usize,
     height: usize,

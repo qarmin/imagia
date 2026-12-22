@@ -1,14 +1,12 @@
 //! JPEG 2000 encoder (5/3 or 9/7 wavelet, MQ or HT block coder, tiles, layers, progression orders, precincts). Shares the
 //! geometry conventions of `tile.rs` (precinct size 2^15 unless asked, blocks aligned to the origin).
 
-use std::sync::{Mutex, PoisonError};
-
 use super::{
     dwt, ht_enc,
     t1::{self, Orientation},
     tile::{ComponentGrid, Rect, ResolutionGrid, volume_order},
 };
-use crate::{Error, Result, TilePartSplit};
+use crate::{Error, Result, TilePartSplit, prelude::*, sync::Mutex};
 
 mod bits;
 mod packet;
@@ -63,7 +61,7 @@ impl BandBlocks {
         for by in by0..by1 {
             for bx in bx0..bx1 {
                 let at = (by - grid_y) * self.across + (bx - grid_x);
-                part.blocks.push(std::mem::take(&mut self.blocks[at]));
+                part.blocks.push(core::mem::take(&mut self.blocks[at]));
             }
         }
         part
@@ -323,7 +321,7 @@ pub(crate) fn encode_with(
     }
     let shift = 1i32 << (precision - 1);
     let mct = planes.len() >= 3;
-    let gains: Vec<u32> = std::iter::once(0).chain((0..levels).flat_map(|_| [1, 1, 2])).collect();
+    let gains: Vec<u32> = core::iter::once(0).chain((0..levels).flat_map(|_| [1, 1, 2])).collect();
     let steps: Vec<(u32, u32)> = match step {
         Some(step) => gains.iter().map(|&g| step_parameters(precision, g, step)).collect(),
         None => gains.iter().map(|&g| (u32::from(precision) + g + 1, 0)).collect(),
@@ -358,7 +356,7 @@ pub(crate) fn encode_with(
             }
             let work: Vec<Mutex<Vec<i32>>> = work.into_iter().map(Mutex::new).collect();
             crate::threading::map_parallel(&work, threads, |cell| {
-                let mut guard = cell.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut guard = cell.lock();
                 let plane = &mut *guard;
                 {
                     let (mut cw, mut ch) = (w, h);
@@ -376,7 +374,7 @@ pub(crate) fn encode_with(
                         dwt::Band {
                             w: cw,
                             h: ch,
-                            data: std::mem::take(plane),
+                            data: core::mem::take(plane),
                         },
                         details,
                     )
@@ -406,7 +404,7 @@ pub(crate) fn encode_with(
             };
             let work: Vec<Mutex<Vec<f32>>> = work.into_iter().map(Mutex::new).collect();
             crate::threading::map_parallel(&work, threads, |cell| {
-                let mut guard = cell.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut guard = cell.lock();
                 let plane = &mut *guard;
                 {
                     let (mut cw, mut ch) = (w, h);
@@ -424,7 +422,7 @@ pub(crate) fn encode_with(
                     let ll = dwt::Band {
                         w: cw,
                         h: ch,
-                        data: std::mem::take(plane),
+                        data: core::mem::take(plane),
                     };
                     (quantise(ll, 0), details)
                 }
@@ -594,7 +592,7 @@ pub(crate) fn encode_with(
             .collect();
         let mut parts = Vec::with_capacity(cuts.len() + 1);
         let mut start = 0;
-        for end in cuts.into_iter().chain(std::iter::once(packets.len())) {
+        for end in cuts.into_iter().chain(core::iter::once(packets.len())) {
             parts.push(packets[start..end].concat());
             start = end;
         }

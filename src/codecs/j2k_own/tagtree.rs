@@ -1,5 +1,7 @@
 //! Tag trees of JPEG 2000 packet headers (T.800 B.10.2), and the bit reader of those headers (bit stuffing after 0xFF).
 
+use crate::prelude::*;
+
 /// Bits of a packet header: after a 0xFF byte the next byte carries only seven bits.
 pub(crate) struct HeaderBits<'a> {
     data: &'a [u8],

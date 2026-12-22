@@ -1,8 +1,9 @@
 //! VP8 key frame decoder and encoder, vendored from image-webp 0.2.5 (MIT OR Apache-2.0, Copyright the image-rs contributors;
 //! licences in `LICENSE_THIRD_PARTY` (image-webp)). Changes: `support.rs` replaces the crate-level error types and byteorder-lite, the
-//! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix. See LICENSE_THIRD_PARTY.
+//! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix, `idct4x4` fills a block with only a DC coefficient directly, the fancy upsampling of a row computes its chroma before converting, and `decode_frame_with` can skip the loop filter, and the tokens of a block are read in one loop on one copy of the bit reader state like libwebp's `GetCoeffs`, and the normal loop filter and the inverse DCT have SSE2 versions (`loop_filter_sse2.rs`, `transform_sse2.rs`), the inverse DCT added straight to the prediction like libwebp's `TransformAdd`. See LICENSE_THIRD_PARTY.
 #![allow(
     dead_code,
+
     unused,
     missing_docs,
     clippy::all,
@@ -10,9 +11,10 @@
     clippy::nursery,
     clippy::restriction
 )]
+use crate::prelude::*;
 
-use std::default::Default;
-use std::io::Read;
+use core::default::Default;
+use support::Read;
 
 use arithmetic_decoder::ArithmeticDecoder;
 use common::*;
@@ -31,9 +33,13 @@ mod arithmetic_encoder;
 mod common;
 pub(crate) mod encoder;
 mod loop_filter;
+#[cfg(target_arch = "x86_64")]
+mod loop_filter_sse2;
 mod prediction;
 mod support;
 mod transform;
+#[cfg(target_arch = "x86_64")]
+mod transform_sse2;
 mod yuv;
 
 #[derive(Clone, Copy)]
@@ -720,12 +726,12 @@ impl<R: Read> Vp8Decoder<R> {
             for y in 0usize..4 {
                 for x in 0usize..4 {
                     let i = x + y * 4;
-                    // Create a reference to a [i32; 16] array for add_residue (slices of size 16 do not work).
+                    // Create a reference to a [i32; 16] array (slices of size 16 do not work).
                     let rb: &[i32; 16] = resdata[i * 16..][..16].try_into().unwrap();
                     let y0 = 1 + y * 4;
                     let x0 = 1 + x * 4;
 
-                    add_residue(&mut ws, rb, y0, x0, stride);
+                    transform::add_transformed(&mut ws, rb, y0, x0, stride);
                 }
             }
         }
@@ -788,11 +794,11 @@ impl<R: Read> Vp8Decoder<R> {
 
                 let y0 = 1 + y * 4;
                 let x0 = 1 + x * 4;
-                add_residue(&mut uws, urb, y0, x0, stride);
+                transform::add_transformed(&mut uws, urb, y0, x0, stride);
 
                 let vrb: &[i32; 16] = resdata[20 * 16 + i * 16..][..16].try_into().unwrap();
 
-                add_residue(&mut vws, vrb, y0, x0, stride);
+                transform::add_transformed(&mut vws, vrb, y0, x0, stride);
             }
         }
 
@@ -831,6 +837,16 @@ impl<R: Read> Vp8Decoder<R> {
         let first_coeff = if plane == Plane::YCoeff1 { 1usize } else { 0usize };
         let probs = &self.token_probs[plane as usize];
         let decoder = &mut self.partitions[p];
+        if let Some(coded) = decoder.read_block(
+            probs,
+            first_coeff,
+            complexity,
+            [i32::from(dcq), i32::from(acq)],
+            block,
+        ) {
+            return Ok(coded);
+        }
+        block.fill(0);
 
         let mut res = decoder.start_accumulated_result();
 
@@ -943,7 +959,6 @@ impl<R: Read> Vp8Decoder<R> {
 
                 if block[0] != 0 || n {
                     mb.non_zero_dct = true;
-                    transform::idct4x4(block);
                 }
 
                 left = if n { 1 } else { 0 };
@@ -971,7 +986,6 @@ impl<R: Read> Vp8Decoder<R> {
                     let n = self.read_coefficients(block, p, plane, complexity as usize, dcq, acq)?;
                     if block[0] != 0 || n {
                         mb.non_zero_dct = true;
-                        transform::idct4x4(block);
                     }
 
                     left = if n { 1 } else { 0 };
@@ -1013,11 +1027,10 @@ impl<R: Read> Vp8Decoder<R> {
                         );
                     }
                 } else {
-                    let kind = loop_filter::EdgeKind::Macroblock;
-                    loop_filter::filter_vertical_edge::<16>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Macroblock, hev_threshold, interior_limit, edge_limit: mbedge_limit };
+                    loop_filter::vertical_edge_luma(limits, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
                     let at = mby * 8 * chroma_w + mbx * 8;
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::vertical_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
 
@@ -1036,13 +1049,12 @@ impl<R: Read> Vp8Decoder<R> {
                         }
                     }
                 } else {
-                    let kind = loop_filter::EdgeKind::Subblock;
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Subblock, hev_threshold, interior_limit, edge_limit: sub_bedge_limit };
                     for x in (4usize..16 - 3).step_by(4) {
-                        loop_filter::filter_vertical_edge::<16>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16 + x, luma_w);
+                        loop_filter::vertical_edge_luma(limits, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16 + x, luma_w);
                     }
                     let at = mby * 8 * chroma_w + mbx * 8 + 4;
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_vertical_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::vertical_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
 
@@ -1062,11 +1074,10 @@ impl<R: Read> Vp8Decoder<R> {
                     }
                 } else {
                     //if bottom macroblock, can only filter if there is 3 pixels below
-                    let kind = loop_filter::EdgeKind::Macroblock;
-                    loop_filter::filter_horizontal_edge::<16>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Macroblock, hev_threshold, interior_limit, edge_limit: mbedge_limit };
+                    loop_filter::horizontal_edge_luma(limits, &mut self.frame.ybuf, mby * 16 * luma_w + mbx * 16, luma_w);
                     let at = mby * 8 * chroma_w + mbx * 8;
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, mbedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::horizontal_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
 
@@ -1087,13 +1098,12 @@ impl<R: Read> Vp8Decoder<R> {
                         }
                     }
                 } else {
-                    let kind = loop_filter::EdgeKind::Subblock;
+                    let limits = loop_filter::Limits { kind: loop_filter::EdgeKind::Subblock, hev_threshold, interior_limit, edge_limit: sub_bedge_limit };
                     for y in (4usize..16 - 3).step_by(4) {
-                        loop_filter::filter_horizontal_edge::<16>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ybuf, (mby * 16 + y) * luma_w + mbx * 16, luma_w);
+                        loop_filter::horizontal_edge_luma(limits, &mut self.frame.ybuf, (mby * 16 + y) * luma_w + mbx * 16, luma_w);
                     }
                     let at = (mby * 8 + 4) * chroma_w + mbx * 8;
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.ubuf, at, chroma_w);
-                    loop_filter::filter_horizontal_edge::<8>(kind, hev_threshold, interior_limit, sub_bedge_limit, &mut self.frame.vbuf, at, chroma_w);
+                    loop_filter::horizontal_edge_chroma(limits, &mut self.frame.ubuf, &mut self.frame.vbuf, at, chroma_w);
                 }
             }
         }
@@ -1158,9 +1168,15 @@ impl<R: Read> Vp8Decoder<R> {
     /// Decodes the current frame; with `partial` a truncated or damaged macroblock stream keeps the
     /// macroblocks read so far and fills the rest with mid gray
     pub fn decode_frame(r: R, partial: bool) -> Result<Frame, DecodingError> {
+        Self::decode_frame_with(r, partial, true)
+    }
+
+    /// [`Self::decode_frame`], optionally without the loop filter (libwebp's `bypass_filtering`): it smooths block
+    /// edges that a picture shrunk to an eighth averages away, and costs about a quarter of the decode.
+    pub fn decode_frame_with(r: R, partial: bool, loop_filter: bool) -> Result<Frame, DecodingError> {
         let mut decoder = Self::new(r);
         decoder.partial = partial;
-        decoder.decode_frame_(partial)
+        decoder.decode_frame_(partial, loop_filter)
     }
 
     fn clear_complexity(&mut self, mb: &MacroBlock, mbx: usize) {
@@ -1190,7 +1206,7 @@ impl<R: Read> Vp8Decoder<R> {
         }
     }
 
-    fn decode_frame_(mut self, partial: bool) -> Result<Frame, DecodingError> {
+    fn decode_frame_(mut self, partial: bool, loop_filter: bool) -> Result<Frame, DecodingError> {
         self.read_frame_header()?;
 
         let mut dead = [false; 8];
@@ -1256,7 +1272,7 @@ impl<R: Read> Vp8Decoder<R> {
         }
 
         //do loop filtering
-        for mby in 0..self.mbheight as usize {
+        for mby in 0..if loop_filter { self.mbheight as usize } else { 0 } {
             for mbx in 0..self.mbwidth as usize {
                 let Some(&mb) = self.macroblocks.get(mby * self.mbwidth as usize + mbx) else {
                     break;

@@ -2,7 +2,7 @@
 //! planes that keep the sampling of the file.
 
 use super::{Component, Scratch, upsample_row, ycc_to_rgb};
-use crate::{ColorType, Image};
+use crate::{ColorType, Image, prelude::*};
 
 const CMYK_CHANNELS: usize = 4;
 
@@ -17,6 +17,14 @@ pub(crate) enum Target {
     Planes,
     /// Interleaved C, M, Y, K ink amounts (0 none, 255 full) of a four-component stream.
     Cmyk,
+    /// The four components of a stream interleaved as stored: no YCCK conversion, the Adobe inversion kept.
+    CmykStored,
+}
+
+impl Target {
+    pub(super) fn keeps_inks(self) -> bool {
+        matches!(self, Self::Cmyk | Self::CmykStored)
+    }
 }
 
 /// How a four-component stream stores its inks.
@@ -112,7 +120,7 @@ impl Output {
     }
 
     /// A copy that owns the output of the MCU rows `mcu_rows` only.
-    pub(super) fn band(&self, mcu_rows: std::ops::Range<usize>) -> Self {
+    pub(super) fn band(&self, mcu_rows: core::ops::Range<usize>) -> Self {
         let rows_of =
             |strip: usize, height: usize| (mcu_rows.end * strip).min(height) - (mcu_rows.start * strip).min(height);
         let mut planes = Vec::with_capacity(self.planes.len());
@@ -261,7 +269,7 @@ impl Output {
     /// Ink amounts as RGB (or opaque RGBA), `(255 - ink) * (255 - black) / 255` as the other CMYK paths do.
     fn inks_to_pixels(&mut self) {
         let channels = if self.rgba { 4 } else { 3 };
-        let inks = std::mem::take(&mut self.pixels);
+        let inks = core::mem::take(&mut self.pixels);
         let mut out = Vec::with_capacity(inks.len() / CMYK_CHANNELS * channels);
         for px in inks.as_chunks::<4>().0 {
             let light = |ink: u8| u32::from(u8::MAX - ink);

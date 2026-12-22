@@ -26,7 +26,10 @@
 //! would be (9*u0 + 3*u1 + 3*u2 + u3 + 8) / 16 and similar for the other pixels
 //! The edges are mirrored, so for the pixel 1 down and 0 from the left it uses (9*u0 + 3*u2 + 3*u0 + u2 + 8) / 16
 
+use crate::prelude::*;
+
 /// `_mm_mulhi_epu16` emulation
+#[inline(always)]
 fn mulhi(v: u8, coeff: u16) -> i32 {
     ((u32::from(v) * u32::from(coeff)) >> 8) as i32
 }
@@ -50,6 +53,7 @@ fn mulhi(v: u8, coeff: u16) -> i32 {
 /// ```
 // Clippy suggests the clamp method, but it seems to optimize worse as of rustc 1.82.0 nightly.
 #[allow(clippy::manual_clamp)]
+#[inline(always)]
 fn clip(v: i32) -> u8 {
     const YUV_FIX2: i32 = 6;
     (v >> YUV_FIX2).max(0).min(255) as u8
@@ -100,6 +104,7 @@ pub(crate) fn fill_rgb_buffer_fancy<const BPP: usize>(
     let mut main_u_windows = u_buffer.windows(chroma_buffer_width * 2).step_by(chroma_buffer_width);
     let mut main_v_windows = v_buffer.windows(chroma_buffer_width * 2).step_by(chroma_buffer_width);
 
+    let mut scratch = Vec::new();
     for (((row_buffer, y_rows), u_rows), v_rows) in (&mut main_row_chunks)
         .zip(&mut main_y_chunks)
         .zip(&mut main_u_windows)
@@ -109,22 +114,10 @@ pub(crate) fn fill_rgb_buffer_fancy<const BPP: usize>(
         let (v_row_1, v_row_2) = v_rows.split_at(chroma_buffer_width);
         let (row_buf_1, row_buf_2) = row_buffer.split_at_mut(width * BPP);
         let (y_row_1, y_row_2) = y_rows.split_at(buffer_width);
-        fill_row_fancy_with_2_uv_rows::<BPP>(
-            row_buf_1,
-            &y_row_1[..width],
-            &u_row_1[..chroma_width],
-            &u_row_2[..chroma_width],
-            &v_row_1[..chroma_width],
-            &v_row_2[..chroma_width],
-        );
-        fill_row_fancy_with_2_uv_rows::<BPP>(
-            row_buf_2,
-            &y_row_2[..width],
-            &u_row_2[..chroma_width],
-            &u_row_1[..chroma_width],
-            &v_row_2[..chroma_width],
-            &v_row_1[..chroma_width],
-        );
+        let (u_1, u_2) = (&u_row_1[..chroma_width], &u_row_2[..chroma_width]);
+        let (v_1, v_2) = (&v_row_1[..chroma_width], &v_row_2[..chroma_width]);
+        fill_row_fancy_with_2_uv_rows::<BPP>(row_buf_1, &y_row_1[..width], (u_1, u_2), (v_1, v_2), &mut scratch);
+        fill_row_fancy_with_2_uv_rows::<BPP>(row_buf_2, &y_row_2[..width], (u_2, u_1), (v_2, v_1), &mut scratch);
     }
 
     let final_row_buffer = main_row_chunks.into_remainder();
@@ -151,67 +144,44 @@ pub(crate) fn fill_rgb_buffer_fancy<const BPP: usize>(
 fn fill_row_fancy_with_2_uv_rows<const BPP: usize>(
     row_buffer: &mut [u8],
     y_row: &[u8],
-    u_row_1: &[u8],
-    u_row_2: &[u8],
-    v_row_1: &[u8],
-    v_row_2: &[u8],
+    (u_row_1, u_row_2): (&[u8], &[u8]),
+    (v_row_1, v_row_2): (&[u8], &[u8]),
+    scratch: &mut Vec<u8>,
 ) {
-    // need to do left pixel separately since it will only have one u/v value
-    {
-        let rgb1 = &mut row_buffer[0..3];
-        let y_value = y_row[0];
-        // first pixel uses the first u/v as the main one
-        let u_value = get_fancy_chroma_value(u_row_1[0], u_row_1[0], u_row_2[0], u_row_2[0]);
-        let v_value = get_fancy_chroma_value(v_row_1[0], v_row_1[0], v_row_2[0], v_row_2[0]);
-        set_pixel(rgb1, y_value, u_value, v_value);
-    }
-
-    let rest_row_buffer = &mut row_buffer[BPP..];
-    let rest_y_row = &y_row[1..];
-
-    // we do two pixels at a time since they share the same u/v values
-    let mut main_row_chunks = rest_row_buffer.chunks_exact_mut(BPP * 2);
-    let mut main_y_chunks = rest_y_row.chunks_exact(2);
-
-    for (((((rgb, y_val), u_val_1), u_val_2), v_val_1), v_val_2) in (&mut main_row_chunks)
-        .zip(&mut main_y_chunks)
-        .zip(u_row_1.windows(2))
-        .zip(u_row_2.windows(2))
-        .zip(v_row_1.windows(2))
-        .zip(v_row_2.windows(2))
-    {
+    // the chroma of the whole row first, then a conversion loop without neighbours, which the compiler vectorises
+    let width = y_row.len();
+    scratch.resize(width * 2, 0);
+    let (u_values, v_values) = scratch.split_at_mut(width);
+    upsample_fancy(u_values, u_row_1, u_row_2);
+    upsample_fancy(v_values, v_row_1, v_row_2);
+    crate::avx2::with_avx2(|| {
+        for (rgb, (&y, (&u, &v))) in row_buffer
+            .chunks_exact_mut(BPP)
+            .zip(y_row.iter().zip(u_values.iter().zip(v_values.iter())))
         {
-            let rgb1 = &mut rgb[0..3];
-            let y_value = y_val[0];
-            // first pixel uses the first u/v as the main one
-            let u_value = get_fancy_chroma_value(u_val_1[0], u_val_1[1], u_val_2[0], u_val_2[1]);
-            let v_value = get_fancy_chroma_value(v_val_1[0], v_val_1[1], v_val_2[0], v_val_2[1]);
-            set_pixel(rgb1, y_value, u_value, v_value);
+            set_pixel(rgb, y, u, v);
         }
-        {
-            let rgb2 = &mut rgb[BPP..];
-            let y_value = y_val[1];
-            let u_value = get_fancy_chroma_value(u_val_1[1], u_val_1[0], u_val_2[1], u_val_2[0]);
-            let v_value = get_fancy_chroma_value(v_val_1[1], v_val_1[0], v_val_2[1], v_val_2[0]);
-            set_pixel(rgb2, y_value, u_value, v_value);
-        }
+    });
+}
+
+/// One row of chroma at full width from the two nearest rows at half width: each pixel weighs its own sample 9, the
+/// horizontal and the vertical neighbour 3 and the diagonal one 1; the first pixel and the last of an even width
+/// have no horizontal neighbour.
+fn upsample_fancy(out: &mut [u8], near: &[u8], far: &[u8]) {
+    let (Some(&first_near), Some(&first_far)) = (near.first(), far.first()) else {
+        return;
+    };
+    if let Some(first) = out.first_mut() {
+        *first = get_fancy_chroma_value(first_near, first_near, first_far, first_far);
     }
-
-    let final_pixel = main_row_chunks.into_remainder();
-    let final_y = main_y_chunks.remainder();
-
-    if let (rgb, [y_value]) = (final_pixel, final_y) {
-        let final_u_1 = *u_row_1.last().unwrap();
-        let final_u_2 = *u_row_2.last().unwrap();
-
-        let final_v_1 = *v_row_1.last().unwrap();
-        let final_v_2 = *v_row_2.last().unwrap();
-
-        let rgb1 = &mut rgb[0..3];
-        // first pixel uses the first u/v as the main one
-        let u_value = get_fancy_chroma_value(final_u_1, final_u_1, final_u_2, final_u_2);
-        let v_value = get_fancy_chroma_value(final_v_1, final_v_1, final_v_2, final_v_2);
-        set_pixel(rgb1, *y_value, u_value, v_value);
+    let rest = out.get_mut(1..).unwrap_or_default();
+    let mut pairs = rest.chunks_exact_mut(2);
+    for ((pair, n), f) in (&mut pairs).zip(near.windows(2)).zip(far.windows(2)) {
+        pair[0] = get_fancy_chroma_value(n[0], n[1], f[0], f[1]);
+        pair[1] = get_fancy_chroma_value(n[1], n[0], f[1], f[0]);
+    }
+    if let ([last], Some(&last_near), Some(&last_far)) = (pairs.into_remainder(), near.last(), far.last()) {
+        *last = get_fancy_chroma_value(last_near, last_near, last_far, last_far);
     }
 }
 
@@ -272,7 +242,7 @@ fn get_fancy_chroma_value(main: u8, secondary1: u8, secondary2: u8, tertiary: u8
     ((9 * val0 + 3 * val1 + 3 * val2 + val3 + 8) / 16) as u8
 }
 
-#[inline]
+#[inline(always)]
 fn set_pixel(rgb: &mut [u8], y: u8, u: u8, v: u8) {
     rgb[0] = yuv_to_r(y, v);
     rgb[1] = yuv_to_g(y, u, v);
@@ -292,10 +262,10 @@ pub(crate) fn fill_rgb_buffer_simple<const BPP: usize>(
 ) {
     let u_row_twice_iter = u_buffer
         .chunks_exact(buffer_width / 2)
-        .flat_map(|n| std::iter::repeat(n).take(2));
+        .flat_map(|n| core::iter::repeat(n).take(2));
     let v_row_twice_iter = v_buffer
         .chunks_exact(buffer_width / 2)
-        .flat_map(|n| std::iter::repeat(n).take(2));
+        .flat_map(|n| core::iter::repeat(n).take(2));
 
     for (((row, y_row), u_row), v_row) in buffer
         .chunks_exact_mut(width * BPP)

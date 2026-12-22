@@ -1,7 +1,7 @@
 //! QOI, the Quite OK Image format (<https://qoiformat.org>). 8-bit RGB and RGBA; gray is written as RGB, 16-bit is refused.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "qoi";
 const HEADER: usize = 14;
@@ -66,6 +66,22 @@ fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> (usize, usize)
         i += repeat;
     }
     (if i < count { usize::MAX } else { pos }, i)
+}
+
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let head = bytes.get(..HEADER).filter(|head| head.starts_with(b"qoif"))?;
+    let channels = match head[12] {
+        channels @ (3 | 4) => usize::from(channels),
+        _ => return None,
+    };
+    Some(crate::Info {
+        format: crate::Format::Qoi,
+        width: u32::from_be_bytes([head[4], head[5], head[6], head[7]]),
+        height: u32::from_be_bytes([head[8], head[9], head[10], head[11]]),
+        bits: 8,
+        channels,
+    })
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {

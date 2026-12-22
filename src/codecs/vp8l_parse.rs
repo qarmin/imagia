@@ -4,6 +4,7 @@ use super::vp8l_enc::{
     DistanceCodes, HASH_BITS, MAX_DISTANCE, MAX_LENGTH, MIN_MATCH, Token, hash3, near_distances, prefix_encode,
     tokenize,
 };
+use crate::prelude::*;
 
 /// Fixed, so that the output does not depend on the number of threads; copies do not cross bands.
 const BAND_ROWS: usize = 256;

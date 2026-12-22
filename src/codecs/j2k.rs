@@ -7,7 +7,7 @@ use super::{
 };
 #[cfg(any(feature = "fuzzing", test))]
 use crate::ColorType;
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Result, prelude::*};
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     super::j2k_own::decoder::decode(bytes, options)

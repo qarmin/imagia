@@ -3,9 +3,14 @@
 //! bits inside an error tolerance (the JPEG quantisation tables scaled by the quality level). Other half channels named
 //! Y, BY or RY take the same path alone, A is run-length coded, everything else (and all FLOAT channels) is deflated as is.
 
-use super::dwa::{END_OF_BLOCK, HEADER_SIZES, LOSSY_DCT, RLE, UNKNOWN, ZIGZAG, classify, lossy_groups, parse_rules};
-use super::piz::huffman_encode;
-use super::{Channel, f32_to_half, half_to_f32, reorder_and_predict, rle_encode};
+use super::{
+    Channel,
+    dwa::{END_OF_BLOCK, HEADER_SIZES, LOSSY_DCT, RLE, UNKNOWN, ZIGZAG, classify, lossy_groups, parse_rules},
+    f32_to_half, half_to_f32,
+    piz::huffman_encode,
+    reorder_and_predict, rle_encode,
+};
+use crate::prelude::*;
 
 const LEVEL_SCALE: f32 = 100_000.0;
 const VERSION: i64 = 2;
@@ -40,7 +45,7 @@ const LUMA_TABLE: [f32; 64] = [
 ];
 
 fn chroma_table() -> [f32; 64] {
-    std::array::from_fn(|i| {
+    core::array::from_fn(|i| {
         let (y, x) = (i / BLOCK, i % BLOCK);
         match (y, x) {
             (0, 0) => 17.0,
@@ -78,9 +83,9 @@ fn linear_to_nonlinear(x: f32) -> f32 {
 }
 
 fn dct_matrix() -> [[f32; BLOCK]; BLOCK] {
-    std::array::from_fn(|k| {
+    core::array::from_fn(|k| {
         let scale = if k == 0 { 0.125f32.sqrt() } else { 0.5 };
-        std::array::from_fn(|n| scale * ((2 * n + 1) as f32 * k as f32 * std::f32::consts::PI / 16.0).cos())
+        core::array::from_fn(|n| scale * ((2 * n + 1) as f32 * k as f32 * core::f32::consts::PI / 16.0).cos())
     })
 }
 
@@ -162,7 +167,7 @@ fn encode_group(planes: &[&[u16]], w: usize, h: usize, level: f32, streams: &mut
                 let table = if c == 0 { &LUMA_TABLE } else { &chroma };
                 let coefficients = forward_dct(&matrix, &pixels[c]);
                 let quantised: [u16; 64] =
-                    std::array::from_fn(|k| quantise(coefficients[ZIGZAG[k]], base * table[ZIGZAG[k]]));
+                    core::array::from_fn(|k| quantise(coefficients[ZIGZAG[k]], base * table[ZIGZAG[k]]));
                 streams.dc[first_dc + c * blocks_x * blocks_y + by * blocks_x + bx] = quantised[0];
                 let mut zeros = 0u16;
                 for &bits in &quantised[1..] {

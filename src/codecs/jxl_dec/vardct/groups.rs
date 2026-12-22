@@ -183,7 +183,7 @@ impl VarDctContext<'_> {
         let block_info = view_at(&meta.block_info, meta.bw, ox, oy)?;
         let shifts = lf_image.shifts;
 
-        let mut coeffs: [CoeffPlane; 3] = std::array::from_fn(|c| {
+        let mut coeffs: [CoeffPlane; 3] = core::array::from_fn(|c| {
             CoeffPlane::new(gw.div_ceil(1 << shifts[c].0) * 8, gh.div_ceil(1 << shifts[c].1) * 8)
         });
         // The modular channel order of LfCoeff is Y, X, B.
@@ -251,7 +251,7 @@ impl VarDctContext<'_> {
 
     /// Frame sized XYB planes (padded to whole blocks) that the group planes are copied into.
     pub(crate) fn frame_planes(lf_image: &LfImage) -> [SamplePlane; 3] {
-        std::array::from_fn(|c| {
+        core::array::from_fn(|c| {
             let p = &lf_image.planes[c];
             let (width, height) = (p.width * 8, p.height * 8);
             SamplePlane {

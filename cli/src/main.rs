@@ -16,6 +16,8 @@ mod repair;
 mod report;
 mod roundtrip;
 mod source;
+#[cfg(feature = "svg")]
+mod svg_args;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -37,7 +39,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Decode a file and write it in another format
-    Convert(convert::ConvertArgs),
+    Convert(Box<convert::ConvertArgs>),
     /// Read as much of a damaged file as possible and write it back as a valid file
     Repair(repair::RepairArgs),
     /// Crop, rotate, flip, gray, levels, blur and resize a file

@@ -332,7 +332,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
             right: column + 1 < tiles_x,
         }
     };
-    let decoded: Vec<std::result::Result<Vec<u16>, Vec<u16>>> = if levels == 0 {
+    let decoded: Vec<core::result::Result<Vec<u16>, Vec<u16>>> = if levels == 0 {
         crate::threading::map_parallel(&jobs, options.threads, |job| {
             super::crx::decode_plane(job.data, job.width / 2, job.height / 2, header.bits)
         })
@@ -342,7 +342,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
             .enumerate()
             .flat_map(|(j, job)| (0..job.subbands.len()).map(move |b| (j, b)))
             .collect();
-        band_jobs.sort_by_key(|&(j, b)| std::cmp::Reverse(jobs[j].subbands[b].data.len()));
+        band_jobs.sort_by_key(|&(j, b)| core::cmp::Reverse(jobs[j].subbands[b].data.len()));
         let bands = crate::threading::map_parallel(&band_jobs, options.threads, |&(j, b)| {
             let job = &jobs[j];
             let table = tables.get(job.tile).and_then(Option::as_ref);
@@ -366,7 +366,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
                 .ok_or_else(|| vec![0; g.width * g.height])
         })
     };
-    let damaged = decoded.iter().any(std::result::Result::is_err);
+    let damaged = decoded.iter().any(core::result::Result::is_err);
     let planes: Vec<&[u16]> = decoded
         .iter()
         .map(|p| p.as_deref().unwrap_or_else(|partial| partial))

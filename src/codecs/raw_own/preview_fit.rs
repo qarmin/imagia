@@ -103,7 +103,7 @@ fn mosaic_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, asp
         .zip(&black_sums)
         .zip(&counts)
         .map(|((r, b), n)| {
-            std::array::from_fn(|c| {
+            core::array::from_fn(|c| {
                 let black = b[c] / f64::from(n[c].max(1));
                 (r[c] as f64 - b[c]) / (white - black)
             })
@@ -133,8 +133,8 @@ fn plane_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, aspe
         [r, g, b] if *r > 0.0 && *g > 0.0 && *b > 0.0 => [*r, *g, *b],
         _ => [1.0; 3],
     };
-    let black: [f64; 3] = std::array::from_fn(|p| m.black.get(p).copied().unwrap_or(0.0));
-    let range: [f64; 3] = std::array::from_fn(|p| (m.white.get(p).copied().unwrap_or(65535.0) - black[p]).max(1.0));
+    let black: [f64; 3] = core::array::from_fn(|p| m.black.get(p).copied().unwrap_or(0.0));
+    let range: [f64; 3] = core::array::from_fn(|p| (m.white.get(p).copied().unwrap_or(65535.0) - black[p]).max(1.0));
     let mut sums = vec![[0.0_f64; 3]; grid_w * grid_h];
     let mut counts = vec![0_u32; grid_w * grid_h];
     let mut clipped = vec![false; grid_w * grid_h];
@@ -301,8 +301,8 @@ pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
         return None;
     }
     let fitted = fit(&c, &t)?;
-    Some(std::array::from_fn(|i| {
-        std::array::from_fn(|j| CAMERA_LOOK * fitted[i][j] + (1.0 - CAMERA_LOOK) * f64::from(u8::from(i == j)))
+    Some(core::array::from_fn(|i| {
+        core::array::from_fn(|j| CAMERA_LOOK * fitted[i][j] + (1.0 - CAMERA_LOOK) * f64::from(u8::from(i == j)))
     }))
 }
 

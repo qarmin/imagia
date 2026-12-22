@@ -23,7 +23,7 @@ impl Rng {
     }
 
     fn gaussian(&mut self) -> f64 {
-        (-2.0 * self.unit().ln()).sqrt() * (std::f64::consts::TAU * self.unit()).cos()
+        (-2.0 * self.unit().ln()).sqrt() * (core::f64::consts::TAU * self.unit()).cos()
     }
 }
 
@@ -105,7 +105,7 @@ pub fn stretch_contrast_parallel(image: &Image, lower: u16, upper: u16, threads:
     )
 }
 
-fn same_shape(a: &Image, b: &Image) -> Result<()> {
+pub(super) fn same_shape(a: &Image, b: &Image) -> Result<()> {
     if (a.width(), a.height(), a.color(), a.bits()) != (b.width(), b.height(), b.color(), b.bits()) {
         return Err(invalid("the images differ in size, colour type or bit depth"));
     }

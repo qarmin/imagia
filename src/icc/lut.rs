@@ -2,7 +2,7 @@
 //! `mAB ` (lutAtoB), evaluated with multilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
 
 use super::{CODEC, Curve, be32, curve, fixed};
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 #[derive(Clone, Copy)]
 pub(super) enum Pcs {
@@ -95,29 +95,37 @@ pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize)
 /// Multilinear interpolation in a CLUT of `grid.len()` inputs and `outputs` (at most four) outputs.
 pub(super) fn interpolate(grid: &[usize], clut: &[f32], outputs: usize, v: &[f64]) -> [f64; MAX_INPUTS] {
     let n = grid.len();
-    let mut lo = [0usize; MAX_INPUTS];
+    let mut base = 0;
+    let mut steps = [0usize; MAX_INPUTS];
     let mut frac = [0f64; MAX_INPUTS];
-    for i in 0..n {
+    let mut stride = outputs;
+    for i in (0..n).rev() {
         let g = grid[i];
+        // non-negative after the clamp, so the cast floors
         let pos = v[i].clamp(0.0, 1.0) * (g - 1) as f64;
-        lo[i] = (pos.floor() as usize).min(g - 2);
-        frac[i] = pos - lo[i] as f64;
+        let lo = (pos as usize).min(g - 2);
+        frac[i] = pos - lo as f64;
+        base += lo * stride;
+        steps[i] = stride;
+        stride *= g;
     }
     let mut out = [0f64; MAX_INPUTS];
     for corner in 0..1usize << n {
         let mut weight = 1.0;
-        let mut index = 0;
+        let mut index = base;
         for i in 0..n {
-            let up = (corner >> i) & 1;
-            weight *= if up == 1 { frac[i] } else { 1.0 - frac[i] };
-            index = index * grid[i] + lo[i] + up;
+            if (corner >> i) & 1 == 1 {
+                weight *= frac[i];
+                index += steps[i];
+            } else {
+                weight *= 1.0 - frac[i];
+            }
         }
         if weight == 0.0 {
             continue;
         }
-        let base = index * outputs;
         for (o, slot) in out.iter_mut().enumerate().take(outputs) {
-            *slot += weight * f64::from(clut[base + o]);
+            *slot += weight * f64::from(clut[index + o]);
         }
     }
     out
@@ -293,7 +301,59 @@ impl Lut {
         for (i, slot) in curved.iter_mut().enumerate().take(input.len()) {
             *slot = self.a_curves.get(i).map_or(input[i], |c| c.eval(input[i]));
         }
-        let mut v = self.interpolate(&curved[..input.len()]);
+        self.finish(self.interpolate(&curved[..input.len()]))
+    }
+
+    /// `to_xyz` of every node of a regular grid with `side` levels per input (the first input changing slowest).
+    /// Multilinear interpolation is separable, so the colour table is resampled one input at a time instead of
+    /// summing all corners of a cell for every node.
+    pub(super) fn grid_to_xyz(&self, side: usize) -> Vec<[f64; 3]> {
+        let inputs = self.inputs();
+        let level = |step: usize| step as f64 / (side - 1) as f64;
+        if self.clut.is_empty() {
+            let count = side.pow(inputs as u32);
+            return (0..count)
+                .map(|index| {
+                    let input: Vec<f64> = (0..inputs)
+                        .map(|axis| level(index / side.pow((inputs - 1 - axis) as u32) % side))
+                        .collect();
+                    self.to_xyz(&input)
+                })
+                .collect();
+        }
+        let mut dims: Vec<usize> = self.grid.clone();
+        let mut table: Vec<f64> = self.clut.iter().map(|&v| f64::from(v)).collect();
+        for axis in 0..inputs {
+            let g = dims[axis];
+            let outer: usize = dims[..axis].iter().product();
+            let inner: usize = dims[axis + 1..].iter().product::<usize>() * 3;
+            let cells: Vec<(usize, f64)> = (0..side)
+                .map(|step| {
+                    let x = level(step);
+                    let curved = self.a_curves.get(axis).map_or(x, |c| c.eval(x));
+                    // non-negative after the clamp, so the cast floors
+                    let pos = curved.clamp(0.0, 1.0) * (g - 1) as f64;
+                    let lo = (pos as usize).min(g - 2);
+                    (lo, pos - lo as f64)
+                })
+                .collect();
+            let mut next = Vec::with_capacity(outer * side * inner);
+            for o in 0..outer {
+                let block = &table[o * g * inner..(o + 1) * g * inner];
+                for &(lo, frac) in &cells {
+                    let low = &block[lo * inner..(lo + 1) * inner];
+                    let high = &block[(lo + 1) * inner..(lo + 2) * inner];
+                    next.extend(low.iter().zip(high).map(|(a, b)| a * (1.0 - frac) + b * frac));
+                }
+            }
+            dims[axis] = side;
+            table = next;
+        }
+        table.as_chunks::<3>().0.iter().map(|&v| self.finish(v)).collect()
+    }
+
+    /// The stages after the colour table: matrix curves, matrix, output curves and the PCS encoding, to D50 XYZ.
+    fn finish(&self, mut v: [f64; 3]) -> [f64; 3] {
         if !self.m_curves.is_empty() {
             v = [0, 1, 2].map(|i| self.m_curves[i].eval(v[i]));
         }

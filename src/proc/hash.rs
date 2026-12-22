@@ -49,7 +49,7 @@ pub fn perceptual_hash(image: &Image) -> u64 {
     let cells = gray_thumbnail(image, DCT_SIDE, DCT_SIDE);
     let basis: Vec<f32> = (0..HASH_SIDE)
         .flat_map(|k| {
-            (0..DCT_SIDE).map(move |n| (std::f32::consts::PI / DCT_SIDE as f32 * (n as f32 + 0.5) * k as f32).cos())
+            (0..DCT_SIDE).map(move |n| (core::f32::consts::PI / DCT_SIDE as f32 * (n as f32 + 0.5) * k as f32).cos())
         })
         .collect();
     let mut rows = vec![0.0f32; HASH_SIDE * DCT_SIDE];

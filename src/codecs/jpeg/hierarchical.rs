@@ -5,6 +5,7 @@ use super::wide;
 use crate::{
     Error, Image, Limits, Result,
     codecs::jpeg_hierarchy::{self, Plane},
+    prelude::*,
 };
 
 fn corrupt(m: &str) -> Error {

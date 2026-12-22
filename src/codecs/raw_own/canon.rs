@@ -246,7 +246,7 @@ pub(super) fn finish(
     });
     let max = f64::from((1_u32 << bits) - 1);
     let pattern: Pattern = match pattern_at_origin {
-        Some(p) => std::array::from_fn(|i| p[((i / 2 + top) % 2) * 2 + (i % 2 + left) % 2]),
+        Some(p) => core::array::from_fn(|i| p[((i / 2 + top) % 2) * 2 + (i % 2 + left) % 2]),
         None => bayer::pattern_red_in_even_columns(bayer::greens_on_main_diagonal(samples, width, active), active[1]),
     };
     let black = match (masked, colour.levels) {

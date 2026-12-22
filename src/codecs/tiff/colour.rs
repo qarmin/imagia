@@ -1,5 +1,7 @@
 //! Colour conversions: `CIELab` and CMYK to RGB, floats to 16 bits.
 
+use crate::prelude::*;
+
 pub(super) trait LabSample: Copy {
     fn lab(self, index: usize) -> f64;
     fn from_level(level: f64) -> Self;

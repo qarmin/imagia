@@ -135,10 +135,13 @@ pub struct ConvertArgs {
     #[cfg(feature = "svg")]
     #[arg(long, value_name = "PX", default_value_t = DEFAULT_SVG_FONT_SIZE)]
     pub svg_font_size: f64,
+    #[cfg(feature = "svg")]
+    #[command(flatten)]
+    pub svg: crate::svg_args::SvgArgs,
 }
 
 impl ConvertArgs {
-    fn decoder<'a>(&self, bytes: &'a [u8]) -> Decode<'a> {
+    fn decoder<'a>(&self, bytes: &'a [u8]) -> Result<Decode<'a>> {
         let scale = match self.scale {
             None => Scale::Full,
             Some(ScaleArg::SevenEighths) => Scale::SevenEighths,
@@ -181,7 +184,11 @@ impl ConvertArgs {
         let decoder = decoder.svg_dpi(self.svg_dpi);
         #[cfg(feature = "svg")]
         let decoder = decoder.svg_font_size(self.svg_font_size);
-        decoder
+        #[cfg(feature = "svg")]
+        let decoder = decoder.svg_options(&self.svg.options()?);
+        #[cfg(feature = "svg")]
+        let decoder = self.svg.svg_time.map_or(decoder.clone(), |t| decoder.svg_time(t));
+        Ok(decoder)
     }
 
     fn transform(&self, image: Image) -> Result<Image> {
@@ -257,7 +264,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
         && is_float_input(&bytes)
     {
         let start = Instant::now();
-        let image = args.decoder(&bytes).run_float().map_err(CliError::Decode)?;
+        let image = args.decoder(&bytes)?.run_float().map_err(CliError::Decode)?;
         let decoded = ms(start);
         let start = Instant::now();
         let out = image
@@ -281,7 +288,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 
     let start = Instant::now();
     let (image, metadata) = if args.keep_metadata {
-        let (image, metadata) = args.decoder(&bytes).run_with_metadata().map_err(CliError::Decode)?;
+        let (image, metadata) = args.decoder(&bytes)?.run_with_metadata().map_err(CliError::Decode)?;
         let metadata = if args.no_orient {
             metadata
         } else {
@@ -289,7 +296,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
         };
         (image, Some(metadata))
     } else {
-        (args.decoder(&bytes).run().map_err(CliError::Decode)?, None)
+        (args.decoder(&bytes)?.run().map_err(CliError::Decode)?, None)
     };
     let decoded = ms(start);
     let source = describe(&image);
@@ -321,7 +328,15 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 }
 
 fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encode) -> Result<()> {
-    let frames = args.decoder(bytes).frames().map_err(CliError::DecodeFrames)?;
+    let decoder = args.decoder(bytes)?;
+    #[cfg(feature = "svg")]
+    let frames = match args.svg.svg_fps {
+        Some(fps) => decoder.svg_frames(fps, args.svg.svg_seconds),
+        None => decoder.frames(),
+    };
+    #[cfg(not(feature = "svg"))]
+    let frames = decoder.frames();
+    let frames = frames.map_err(CliError::DecodeFrames)?;
     let frames: Vec<Frame> = match args.frame {
         Some(index) => {
             let count = frames.len();

@@ -13,6 +13,47 @@ pub(crate) fn idct4x4(block: &mut [i32]) {
     // Perform one length check up front to avoid subsequent bounds checks in this function
     assert!(block.len() >= 16);
 
+    // a block with only its DC coefficient (most blocks of a smooth picture) comes out flat, exactly as below
+    if block[1..16].iter().all(|&c| c == 0) {
+        let flat = ((i64::from(block[0]) + 4) >> 3) as i32;
+        block[..16].fill(flat);
+        return;
+    }
+    #[cfg(target_arch = "x86_64")]
+    if let Ok(block) = <&mut [i32; 16]>::try_from(&mut block[..16])
+        && super::transform_sse2::idct4x4(block)
+    {
+        return;
+    }
+    idct4x4_scalar(block);
+}
+
+/// Adds the inverse transform of `block` (dequantised coefficients) to the 4x4 pixels at `y0, x0`, clamped to
+/// 0..=255, without storing the transformed block (libwebp's `TransformAdd`).
+pub(crate) fn add_transformed(pixels: &mut [u8], block: &[i32; 16], y0: usize, x0: usize, stride: usize) {
+    #[cfg(target_arch = "x86_64")]
+    if super::transform_sse2::add_transformed(pixels, block, y0, x0, stride) {
+        return;
+    }
+    if block[1..].iter().all(|&c| c == 0) {
+        if block[0] != 0 {
+            let flat = ((i64::from(block[0]) + 4) >> 3) as i32;
+            super::prediction::add_residue(pixels, &[flat; 16], y0, x0, stride);
+        }
+        return;
+    }
+    let mut residue = *block;
+    idct4x4_scalar(&mut residue);
+    super::prediction::add_residue(pixels, &residue, y0, x0, stride);
+}
+
+/// The transform in 64-bit arithmetic: right for any coefficients.
+pub(crate) fn idct4x4_scalar(block: &mut [i32]) {
+    fn fetch(block: &[i32], idx: usize) -> i64 {
+        i64::from(block[idx])
+    }
+    assert!(block.len() >= 16);
+
     for i in 0usize..4 {
         let a1 = fetch(block, i) + fetch(block, 8 + i);
         let b1 = fetch(block, i) - fetch(block, 8 + i);

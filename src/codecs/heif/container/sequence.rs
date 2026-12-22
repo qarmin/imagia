@@ -268,7 +268,7 @@ fn sample_durations(stbl: &[u8], count: usize) -> Result<Vec<u32>> {
         for _ in 0..entries.min(r.remaining() / 8) {
             let (n, delta) = (r.u32()? as usize, r.u32()?);
             let n = n.min(count - out.len());
-            out.extend(std::iter::repeat_n(delta, n));
+            out.extend(core::iter::repeat_n(delta, n));
         }
     }
     out.resize(count, 0);

@@ -1,6 +1,6 @@
 //! Meta-adaptive (MA) context tree of the modular mode.
 
-use std::{collections::VecDeque, sync::Arc};
+use alloc::{collections::VecDeque, sync::Arc};
 
 use super::predictor::Predictor;
 use crate::{

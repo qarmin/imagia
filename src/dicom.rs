@@ -2,9 +2,9 @@
 //! fragments of one encapsulated frame joined) to and from an `Image`. Parsing datasets is dicom-rs's job;
 //! with the `dicom-rs` feature its pixel data codecs can be backed by these (see `dicom_rs`).
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
 
-use crate::{ColorType, Encode, Error, Format, Image, Result};
+use crate::{ColorType, Encode, Error, Format, Image, Result, prelude::*};
 
 pub mod palette;
 pub mod window;

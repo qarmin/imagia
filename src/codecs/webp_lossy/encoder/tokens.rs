@@ -1,5 +1,7 @@
 //! Token statistics of a first pass and the probabilities fitted to them.
 
+use crate::prelude::*;
+
 use super::super::arithmetic_encoder::{ArithmeticEncoder, tree_decisions};
 use super::super::common::*;
 

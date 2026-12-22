@@ -5,12 +5,14 @@
 //! `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0. Everything else in
 //! this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
+use crate::prelude::*;
+
 #[cfg(feature = "avif")]
 pub mod avif;
 #[cfg(feature = "dds")]
-mod bcn;
+pub(crate) mod bcn;
 #[cfg(feature = "dds")]
-mod bcn_enc;
+pub(crate) mod bcn_enc;
 #[cfg(feature = "dds")]
 mod bcn_enc_alpha;
 #[cfg(feature = "dds")]
@@ -27,7 +29,7 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
-#[cfg(feature = "tiff")]
+#[cfg(any(feature = "tiff", feature = "zstd"))]
 mod fail;
 #[cfg(feature = "gif")]
 mod gif;
@@ -106,8 +108,8 @@ mod vp8l_parse;
 mod webp;
 #[cfg(feature = "webp")]
 mod webp_placed;
-#[cfg(feature = "tiff")]
-mod zstd;
+#[cfg(any(feature = "tiff", feature = "zstd"))]
+pub(crate) mod zstd;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;
@@ -118,9 +120,11 @@ mod svg;
 #[cfg(feature = "svg")]
 pub(crate) use svg::Metrics as SvgMetrics;
 #[cfg(feature = "svg")]
-pub use svg::SvgFonts;
-#[cfg(feature = "svg")]
 pub(crate) use svg::resources::intern as intern_svg_dir;
+#[cfg(feature = "svg")]
+pub use svg::{
+    SvgBox, SvgElement, SvgFit, SvgFonts, SvgGlyphBox, SvgOptions, SvgPaint, SvgResolver, SvgSegment, SvgShape, SvgTree,
+};
 
 /// A gzip stream whose content is an SVG document (`.svgz`); detection inflates only the head.
 pub(crate) fn looks_like_svgz(bytes: &[u8]) -> bool {
@@ -284,6 +288,14 @@ pub(crate) fn jxl_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
 #[cfg(feature = "avif")]
 pub(crate) fn avif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
     guard("avif", || avif::adapter::decode_frames(bytes, options))
+}
+
+#[cfg(feature = "avif")]
+pub(crate) use avif::adapter::Frames as AvifFrames;
+
+#[cfg(feature = "avif")]
+pub(crate) fn avif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<AvifFrames> {
+    AvifFrames::open(bytes, options)
 }
 
 #[cfg(feature = "jxl")]
@@ -456,7 +468,7 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             #[cfg(feature = "jpeg-ls")]
             Format::JpegLs => full(jpegls::decode(bytes, options)),
             #[cfg(feature = "png")]
-            Format::Png => full(png::decode(bytes, options)),
+            Format::Png => png::decode(bytes, options),
             #[cfg(feature = "tiff")]
             Format::Tiff => full(tiff::decode(bytes, options)),
             #[cfg(feature = "webp")]
@@ -1050,20 +1062,63 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
     })
 }
 
-pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
+/// The size and layout from the headers, when the format allows it without decoding the picture (`None` otherwise).
+pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> {
     if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
-        return jpeg_family_info(format, bytes);
+        return Some(jpeg_family_info(format, bytes));
+    }
+    #[cfg(feature = "png")]
+    if format == Format::Png {
+        return Some(guard("png", || png::info(bytes)));
+    }
+    #[cfg(feature = "tiff")]
+    if format == Format::Tiff
+        && let Some(info) = tiff::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "webp")]
+    if format == Format::Webp
+        && let Some(info) = webp::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "gif")]
+    if format == Format::Gif
+        && let Some(info) = gif::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "bmp")]
+    if format == Format::Bmp
+        && let Some(info) = bmp::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "qoi")]
+    if format == Format::Qoi
+        && let Some(info) = qoi::info(bytes)
+    {
+        return Some(Ok(info));
     }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
-        let (width, height) = guard("svg", || svg::info(bytes, &DecodeOptions::default()))?;
-        return Ok(Info {
-            format,
-            width,
-            height,
-            bits: 8,
-            channels: 4,
-        });
+        return Some(
+            guard("svg", || svg::info(bytes, &DecodeOptions::default())).map(|(width, height)| Info {
+                format,
+                width,
+                height,
+                bits: 8,
+                channels: 4,
+            }),
+        );
+    }
+    None
+}
+
+pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
+    if let Some(info) = header_info(format, bytes) {
+        return info;
     }
     let options = DecodeOptions {
         scale: Scale::Full,
@@ -1159,9 +1214,9 @@ pub(crate) fn zlib_error_kind(status: miniz_oxide::inflate::TINFLStatus) -> crat
 pub(crate) fn inflate_zlib_with_limit(
     data: &[u8],
     expected: usize,
-) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
+) -> core::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
     let mut out = vec![0u8; expected];
-    let mut decoder = fdeflate::Decompressor::new();
+    let mut decoder = crate::fdeflate::Decompressor::new();
     let (mut consumed, mut produced) = (0, 0);
     while !decoder.is_done() && produced < expected {
         match decoder.read(&data[consumed..], &mut out, produced, true) {
@@ -1184,7 +1239,7 @@ pub(crate) fn inflate_zlib_with_limit(
 fn inflate_zlib_exact(
     data: &[u8],
     expected: usize,
-) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
+) -> core::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
     use miniz_oxide::inflate::{
         DecompressError, TINFLStatus,
         core::{DecompressorOxide, decompress, inflate_flags},

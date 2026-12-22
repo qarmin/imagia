@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="4" height="4"><animate attributeName="x" values="0;10;40" dur="2s" calcMode="paced" repeatCount="3" accumulate="sum" additive="sum"/><animateMotion path="M0 0 L20 5" keyPoints="0;1;0" keyTimes="0;.5;1" dur="3s" rotate="auto" repeatCount="indefinite"/></rect></svg>

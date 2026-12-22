@@ -1,6 +1,6 @@
 //! The simplified render tree: groups and paths with every style resolved (the counterpart of usvg's tree).
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
 use super::{
     attr::{AspectRatio, ViewBox},
@@ -25,11 +25,11 @@ pub(super) enum Node {
 pub(super) struct Group {
     pub transform: Transform,
     pub opacity: f32,
-    pub clip: Option<Rc<ClipPath>>,
-    pub mask: Option<Rc<Mask>>,
+    pub clip: Option<Arc<ClipPath>>,
+    pub mask: Option<Arc<Mask>>,
     pub blend: BlendMode,
     pub isolate: bool,
-    pub filters: Vec<Rc<Filter>>,
+    pub filters: Vec<Arc<Filter>>,
     /// The object box when it is not the union of the children (a cropped image).
     pub bounds: Option<Rect>,
     /// The object bounding box used by `objectBoundingBox` units when it is not the union of the children (text).
@@ -38,6 +38,22 @@ pub(super) struct Group {
     /// The markers of a shape: drawn, but not part of the object bounding box.
     pub markers: bool,
     pub children: Vec<Node>,
+    /// The `id` of the element, unless it was drawn through a `use`.
+    pub id: Option<Arc<str>>,
+    /// The laid out characters of a `text` element, in the space of the group's parent.
+    pub text: Option<Arc<Vec<TextCluster>>>,
+}
+
+/// One character cell of laid out text: the box `0, -ascent` to `advance, descent` under `transform`.
+#[derive(Clone, Copy)]
+pub(super) struct TextCluster {
+    pub ch: char,
+    /// Index of the character among the characters of the text element, in source order.
+    pub index: usize,
+    pub transform: super::raster::Transform,
+    pub advance: f32,
+    pub ascent: f32,
+    pub descent: f32,
 }
 
 /// The element `context-fill` and `context-stroke` paint servers of the descendants refer to.
@@ -64,6 +80,8 @@ impl Group {
             context: None,
             markers: false,
             children: Vec::new(),
+            id: None,
+            text: None,
         }
     }
 
@@ -103,6 +121,79 @@ pub(super) struct PathNode {
     pub stroke_first: bool,
     /// The box that `objectBoundingBox` paint servers refer to, when it is not the box of the path (text).
     pub paint_box: Option<super::raster::Rect>,
+    pub pointer: Hit,
+}
+
+/// The `pointer-events` values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Pointer {
+    #[default]
+    VisiblePainted,
+    VisibleFill,
+    VisibleStroke,
+    Visible,
+    Painted,
+    Fill,
+    Stroke,
+    All,
+    None,
+}
+
+/// What of a shape takes part in hit testing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HitMode {
+    Never,
+    /// Only where the shape has paint.
+    Painted,
+    /// Whatever the paint.
+    Always,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hit {
+    pub fill: HitMode,
+    pub stroke: HitMode,
+    /// The stroke width to use when the stroke has no paint.
+    pub stroke_width: f32,
+}
+
+impl Default for Hit {
+    fn default() -> Self {
+        Self {
+            fill: HitMode::Painted,
+            stroke: HitMode::Painted,
+            stroke_width: 0.0,
+        }
+    }
+}
+
+impl Hit {
+    pub(super) fn needs_geometry(self) -> bool {
+        self.fill == HitMode::Always || self.stroke == HitMode::Always
+    }
+}
+
+impl Pointer {
+    pub(super) fn hit(self, visible: bool, stroke_width: f32) -> Hit {
+        use HitMode::{Always, Never, Painted};
+        let (fill, stroke) = match self {
+            Self::None => (Never, Never),
+            Self::Fill => (Always, Never),
+            Self::Stroke => (Never, Always),
+            Self::All => (Always, Always),
+            Self::Painted => (Painted, Painted),
+            _ if !visible => (Never, Never),
+            Self::VisiblePainted => (Painted, Painted),
+            Self::VisibleFill => (Always, Never),
+            Self::VisibleStroke => (Never, Always),
+            Self::Visible => (Always, Always),
+        };
+        Hit {
+            fill,
+            stroke,
+            stroke_width,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -128,15 +219,15 @@ pub(super) struct Stroke {
 pub(super) enum Paint {
     Color(Color),
     /// With the colour to use when the box of the shape is empty.
-    Gradient(Rc<Gradient>, Option<Color>),
-    Pattern(Rc<Pattern>),
-    Image(Rc<ImagePaint>),
+    Gradient(Arc<Gradient>, Option<Color>),
+    Pattern(Arc<Pattern>),
+    Image(Arc<ImagePaint>),
     /// A gradient or pattern taken over from a `use` or a marked shape with `context-fill` or `context-stroke`.
-    Context(Rc<Self>),
+    Context(Arc<Self>),
 }
 
 pub(super) struct ImagePaint {
-    pub pixmap: Rc<Pixmap>,
+    pub pixmap: Arc<Pixmap>,
     pub filter: ImageFilter,
 }
 
@@ -201,7 +292,7 @@ pub(super) struct ClipPath {
     pub transform: Transform,
     pub bbox_units: bool,
     pub children: Group,
-    pub clip: Option<Rc<Self>>,
+    pub clip: Option<Arc<Self>>,
     /// Set when the clip is exactly this rectangle in the group's own space (nested `svg` viewports).
     pub rect: Option<super::raster::Rect>,
 }
@@ -212,5 +303,5 @@ pub(super) struct Mask {
     pub kind: MaskType,
     pub linear_rgb: bool,
     pub children: Group,
-    pub mask: Option<Rc<Self>>,
+    pub mask: Option<Arc<Self>>,
 }

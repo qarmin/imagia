@@ -7,6 +7,7 @@
 //! data is byte-identical to libjpeg-turbo's (checked by imagia-bench). RGB shares one Huffman table, as
 //! libjpeg-turbo does for `JCS_RGB`. The decoder takes every stream libjpeg-turbo does, plus arithmetic coding (SOF11)
 //! and subsampled components (`general`, repeated to the frame size) and hierarchical files (`hierarchical`).
+use crate::prelude::*;
 
 mod dec;
 mod general;

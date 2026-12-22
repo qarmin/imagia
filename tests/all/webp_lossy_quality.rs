@@ -1,4 +1,5 @@
 //! Lossy WebP encoder: the rate distortion mode choice and fitted probabilities must keep the error low for the size.
+#![allow(clippy::unwrap_used, reason = "test helpers on known-size buffers")]
 
 use imagia::{ColorType, Decode, Encode, Image};
 

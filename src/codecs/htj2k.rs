@@ -3,7 +3,7 @@
 //! writes cleanup passes only (with `encode_refined` also one significance propagation and one magnitude refinement pass), 64x64 blocks, reversible 5/3 (or irreversible 9/7 with a quality) and RCT/ICT for colour.
 
 use super::{DecodeOptions, j2k_own::encoder::Profile};
-use crate::{Image, Result};
+use crate::{Image, Result, prelude::*};
 
 /// Lossless when `quality` is `None`, otherwise irreversible with the quantisation step of `j2k::step_for_quality`.
 pub(crate) fn encode(

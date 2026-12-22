@@ -6,9 +6,8 @@
 //! `jcsample.c` downsampling, `jfdctint.c` islow DCT, `jcdctmgr.c` reciprocal quantisation, `jchuff.c` with
 //! the standard Huffman tables, `jcmarker.c`), so the output is byte-identical to `tj3Compress8` with the same
 //! quality and subsampling. The loops are written over 8 lanes so the compiler vectorises them.
-
 use super::arith_enc::{Cond, TableCond};
-use crate::{ColorType, Error, Image, Result, Subsampling};
+use crate::{ColorType, Error, Image, Result, Subsampling, prelude::*};
 
 const CODEC: &str = "jpeg";
 
@@ -308,7 +307,7 @@ fn fdct_quantize<const AVX2: bool>(
     #[cfg(target_arch = "x86_64")]
     if AVX2 {
         let mut natural = [0_i16; 64];
-        // SAFETY: `AVX2` is only true inside `encode_avx2`, which runs after `is_x86_feature_detected!("avx2")`.
+        // SAFETY: `AVX2` is only true inside `encode_avx2`, which runs after `crate::cpu::cpu_has!("avx2")`.
         #[expect(unsafe_code)]
         return unsafe {
             super::simd_x86::fdct_quantize_natural(
@@ -860,10 +859,10 @@ fn encode_with_cond(
     cond: Cond,
 ) -> Result<Vec<u8>> {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2")
-        && std::is_x86_feature_detected!("bmi1")
-        && std::is_x86_feature_detected!("bmi2")
-        && std::is_x86_feature_detected!("lzcnt")
+    if crate::cpu::cpu_has!("avx2")
+        && crate::cpu::cpu_has!("bmi1")
+        && crate::cpu::cpu_has!("bmi2")
+        && crate::cpu::cpu_has!("lzcnt")
     {
         // SAFETY: the CPU supports AVX2, the only requirement of `encode_avx2`.
         #[expect(unsafe_code)]
@@ -1594,7 +1593,7 @@ pub fn fuzz_avx2_matches_portable(data: &[u8]) {
 #[doc(hidden)]
 pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
+    if crate::cpu::cpu_has!("avx2") {
         let [quality, table, rest @ ..] = data else { return };
         if rest.is_empty() {
             return;
@@ -1633,7 +1632,7 @@ pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
 #[doc(hidden)]
 pub fn fuzz_avx2_ycc_matches_portable(data: &[u8]) {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
+    if crate::cpu::cpu_has!("avx2") {
         fn check<const C: usize>(data: &[u8]) {
             let pixels = data.len() / C;
             if pixels == 0 {
@@ -1679,7 +1678,7 @@ mod tests {
     #[test]
     fn color_conversion_is_exact_for_every_input() {
         #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") {
+        if crate::cpu::cpu_has!("avx2") {
             fn check<const C: usize>() {
                 let mut rgb = vec![0_u8; 256 * C];
                 let mut fast = [vec![0_u8; 256], vec![0_u8; 256], vec![0_u8; 256]];
@@ -1735,7 +1734,7 @@ mod tests {
     #[test]
     fn avx2_forward_dct_and_zigzag_match_the_portable_kernels() {
         #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") {
+        if crate::cpu::cpu_has!("avx2") {
             let stride = 24;
             for quality in [1, 25, 50, 75, 95, 100] {
                 for base in [&LUMA_QUANT, &CHROMA_QUANT] {
@@ -1774,7 +1773,7 @@ mod tests {
     #[test]
     fn avx2_downsampling_matches_the_scalar_formulas() {
         #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") {
+        if crate::cpu::cpu_has!("avx2") {
             for outputs in [16_usize, 33, 64, 100] {
                 let (s0, s1) = (noise(outputs * 2, 3), noise(outputs * 2, 5));
                 let mut out = vec![0_u8; outputs];

@@ -1,12 +1,13 @@
-use std::collections::HashMap;
-
 use super::{
     ConstructionMethod, Container, Extent, FourCc, Item, PropertyRef, Reference, mini, properties::parse_property,
     sequence::parse_moov,
 };
-use crate::codecs::heif::{
-    error::{Error, Limits, Result},
-    reader::Reader,
+use crate::{
+    codecs::heif::{
+        error::{Error, Limits, Result},
+        reader::Reader,
+    },
+    collections::HashMap,
 };
 
 pub(super) struct BoxHeader<'a> {

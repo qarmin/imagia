@@ -1,7 +1,7 @@
 //! B44 and B44A: HALF channels in 4x4 blocks of 14 bytes (or 3 bytes when flat), other channels stored raw.
 
 use super::Channel;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt("exr", m)

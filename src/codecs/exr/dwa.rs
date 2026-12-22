@@ -4,7 +4,7 @@
 //! are half floats), so decoding is an inverse DCT in a gamma-like space followed by the conversion to linear light.
 
 use super::{Channel, corrupt, interleave, rle_decode, undo_predictor};
-use crate::Result;
+use crate::{Result, prelude::*};
 
 pub(super) const HEADER_SIZES: usize = 11;
 pub(super) const UNKNOWN: u8 = 0;
@@ -177,7 +177,7 @@ impl DctFactors {
             *row = self.pass(*row);
         }
         for column in 0..8 {
-            let out = self.pass(std::array::from_fn(|i| data[i * 8 + column]));
+            let out = self.pass(core::array::from_fn(|i| data[i * 8 + column]));
             for (i, value) in out.into_iter().enumerate() {
                 data[i * 8 + column] = value;
             }
@@ -193,7 +193,7 @@ fn half_to_f32(bits: u16) -> f32 {
 
 /// Half bits of the nonlinear value to half bits of the linear one, for every half.
 fn linear_table() -> &'static [u16] {
-    static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    static TABLE: crate::sync::OnceLock<Vec<u16>> = crate::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         (0..=u16::MAX)
             .map(|h| {

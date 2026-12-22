@@ -1,7 +1,7 @@
 //! `marker-start`, `marker-mid` and `marker-end`: the marker content is instantiated at the vertices of a shape,
 //! like usvg does (one group per vertex with the clip of the marker viewport).
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -31,7 +31,7 @@ fn opaque_color(paint: &Paint) -> Option<Paint> {
             c.set_alpha(1.0);
             Some(Paint::Color(c))
         }
-        Paint::Gradient(..) | Paint::Pattern(_) => Some(Paint::Context(Rc::new(paint.clone()))),
+        Paint::Gradient(..) | Paint::Pattern(_) => Some(Paint::Context(Arc::new(paint.clone()))),
         Paint::Context(_) => Some(paint.clone()),
         Paint::Image(_) => None,
     }
@@ -101,7 +101,7 @@ impl<'a> Builder<'a> {
         let bbox = path
             .compute_tight_bounds()
             .filter(|b| b.width() > 0.0 && b.height() > 0.0);
-        let context = Rc::new(ContextPaint {
+        let context = Arc::new(ContextPaint {
             fill: fill.and_then(|f| opaque_color(&f.paint)),
             stroke: stroke.and_then(|s| opaque_color(&s.paint)),
         });
@@ -130,7 +130,7 @@ impl<'a> Builder<'a> {
         &mut self,
         marker: Node<'a, 'a>,
         scope: &Scope,
-        context: &Rc<ContextPaint>,
+        context: &Arc<ContextPaint>,
         bbox: Option<Rect>,
         segments: &[Segment],
         joints: &[usize],
@@ -169,7 +169,7 @@ impl<'a> Builder<'a> {
                 else {
                     return Ok(());
                 };
-                Some(Rc::new(viewbox::rect_clip(
+                Some(Arc::new(viewbox::rect_clip(
                     f64::from(content_rect.x()),
                     f64::from(content_rect.y()),
                     f64::from(content_rect.width()),
@@ -184,7 +184,7 @@ impl<'a> Builder<'a> {
             Orientation::Angle(_) => Vec::new(),
         };
         let mut inner = self.ancestors_scope(marker, scope);
-        inner.style.context = Some(Rc::clone(context));
+        inner.style.context = Some(Arc::clone(context));
         let (scale_x, scale_y) = (
             view_box_ts.sx.hypot(view_box_ts.kx),
             view_box_ts.ky.hypot(view_box_ts.sy),
@@ -203,9 +203,9 @@ impl<'a> Builder<'a> {
                 .pre_concat(Transform::from_scale(scale_x * stroke_scale, scale_y * stroke_scale))
                 .pre_translate(-ref_x, -ref_y);
             let mut group = Group::new(ts);
-            group.clip = clip.clone().map(|c: Rc<ClipPath>| c);
+            group.clip = clip.clone().map(|c: Arc<ClipPath>| c);
             group.context = Some(tree::ContextFrame::Parent(bbox));
-            let saved = std::mem::replace(&mut self.in_clip, false);
+            let saved = core::mem::replace(&mut self.in_clip, false);
             let built = self.children(marker, &inner, &mut group.children);
             self.in_clip = saved;
             built?;

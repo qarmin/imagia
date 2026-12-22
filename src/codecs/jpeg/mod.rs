@@ -2,8 +2,11 @@
 //! streams, `wide` (clear, slow, any sampling, arithmetic, 12-bit, CMYK and YCCK converted to RGB) for the rest, with
 //! scaled output by a reduced IDCT. Encoding is `jpeg_enc`.
 
+use crate::prelude::*;
+
 mod arith;
 mod arith_enc;
+pub(crate) mod components;
 pub(crate) mod dec;
 pub(crate) mod enc;
 pub(crate) mod enc12;
@@ -104,7 +107,7 @@ fn decode_target_into(
         options.threads,
         None,
         target,
-        std::mem::take(buffer),
+        core::mem::take(buffer),
     );
     match decoded {
         Ok(decoded) => {
@@ -139,7 +142,7 @@ pub(crate) fn decode_yuv(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec
         options.threads,
         None,
         dec::Target::Planes,
-        std::mem::take(buffer),
+        core::mem::take(buffer),
     ) {
         Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => arithmetic(bytes, options, dec::Target::Planes),
         other => other,
@@ -209,27 +212,35 @@ fn is_arithmetic(bytes: &[u8]) -> bool {
 
 /// Ink amounts of a four-component 8-bit JPEG (CMYK or YCCK) without the conversion to RGB.
 pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
-    match own_inks(bytes, limits) {
+    match own_inks(bytes, limits, dec::Target::Cmyk) {
         Err(Error::Unsupported { .. }) => wide::decode_cmyk(bytes, limits),
         other => other,
     }
 }
 
-fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
-    let huffman = dec::decode_into(
-        bytes,
-        crate::Scale::Full,
-        limits,
-        dec::Damage::Tolerate,
-        1,
-        None,
-        dec::Target::Cmyk,
-        Vec::new(),
-    );
+/// The four components of a stream as the own decoder reads them, as `target` (`Cmyk` or `CmykStored`) asks.
+pub(super) fn own_inks(bytes: &[u8], limits: &crate::Limits, target: dec::Target) -> Result<(usize, usize, Vec<u8>)> {
+    own_inks_scaled(bytes, crate::Scale::Full, limits, target)
+}
+
+/// 8-bit ink amounts of a CMYK or YCCK JPEG at `scale` (the reduced IDCT, as for RGB): width, height and samples.
+pub(crate) fn decode_cmyk_scaled(
+    bytes: &[u8],
+    scale: crate::Scale,
+    limits: &crate::Limits,
+) -> Result<(usize, usize, Vec<u8>)> {
+    own_inks_scaled(bytes, scale, limits, dec::Target::Cmyk)
+}
+
+fn own_inks_scaled(
+    bytes: &[u8],
+    scale: crate::Scale,
+    limits: &crate::Limits,
+    target: dec::Target,
+) -> Result<(usize, usize, Vec<u8>)> {
+    let huffman = dec::decode_into(bytes, scale, limits, dec::Damage::Tolerate, 1, None, target, Vec::new());
     let decoded = match huffman {
-        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => {
-            arithmetic_scaled(bytes, crate::Scale::Full, limits, dec::Target::Cmyk)
-        }
+        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => arithmetic_scaled(bytes, scale, limits, target),
         other => other,
     }?;
     Ok((decoded.width, decoded.height, decoded.data))
@@ -237,7 +248,7 @@ fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u
 
 /// `decode_cmyk` for 8 and 12-bit streams: width, height, precision and the ink amounts.
 pub(crate) fn decode_cmyk16(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, u32, Vec<u16>)> {
-    match own_inks(bytes, limits) {
+    match own_inks(bytes, limits, dec::Target::Cmyk) {
         Ok((w, h, inks)) => Ok((w, h, 8, inks.into_iter().map(u16::from).collect())),
         Err(Error::Unsupported { .. }) => wide::decode_cmyk16(bytes, limits),
         Err(e) => Err(e),

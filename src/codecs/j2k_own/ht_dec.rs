@@ -11,8 +11,8 @@
 //! the samples sit in the 31-bit layout of `OpenJPH` with the cleanup plane at bit `p = numbps + 1`, one fractional bit
 //! holds the reconstruction mid-point, and the result is shifted down by one bit to the convention of
 //! `t1::decode_block_half`.
-
 use super::ht_tables::{UVLC_TBL0, UVLC_TBL1, VLC_TBL0, VLC_TBL1};
+use crate::prelude::*;
 
 const MAX_SAMPLES: usize = 4096;
 

@@ -1,6 +1,6 @@
 //! Running-sum box blur on float samples: cost independent of the radius, edges clamped.
 
-use crate::{Image, Result};
+use crate::{Image, Result, prelude::*};
 
 const BOX_PASSES: usize = 3;
 
@@ -68,7 +68,7 @@ fn box_radii(sigma: f32) -> [usize; BOX_PASSES] {
     let upper = lower + 2;
     let l = lower as f32;
     let split = ((12.0 * sigma * sigma - n * l * l - 4.0 * n * l - 3.0 * n) / (-4.0 * l - 4.0)).round();
-    std::array::from_fn(|i| if (i as f32) < split { lower / 2 } else { upper / 2 })
+    core::array::from_fn(|i| if (i as f32) < split { lower / 2 } else { upper / 2 })
 }
 
 impl Image {

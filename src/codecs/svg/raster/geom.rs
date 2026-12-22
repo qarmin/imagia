@@ -24,21 +24,21 @@ impl Point {
     }
 }
 
-impl std::ops::Add for Point {
+impl core::ops::Add for Point {
     type Output = Self;
     fn add(self, o: Self) -> Self {
         Self::new(self.x + o.x, self.y + o.y)
     }
 }
 
-impl std::ops::Sub for Point {
+impl core::ops::Sub for Point {
     type Output = Self;
     fn sub(self, o: Self) -> Self {
         Self::new(self.x - o.x, self.y - o.y)
     }
 }
 
-impl std::ops::Mul<f32> for Point {
+impl core::ops::Mul<f32> for Point {
     type Output = Self;
     fn mul(self, k: f32) -> Self {
         Self::new(self.x * k, self.y * k)

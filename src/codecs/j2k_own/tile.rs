@@ -7,7 +7,7 @@ use super::{
     t1::{self, Orientation},
     tagtree::{HeaderBits, TagTree},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 pub(super) type Rect = (usize, usize, usize, usize);
 
@@ -316,7 +316,7 @@ fn packet_order(
     if global.poc.is_empty() {
         return volume_order(global.progression, 0..max_res, 0..comps.len(), layers, tile, comps);
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::collections::HashSet::new();
     let mut order = Vec::new();
     for v in &global.poc {
         let volume = volume_order(
@@ -335,8 +335,8 @@ fn packet_order(
 /// The packets of the resolutions `res`, components `comp` and the first `layers` layers in one progression order.
 pub(super) fn volume_order(
     progression: u8,
-    res: std::ops::Range<usize>,
-    comp: std::ops::Range<usize>,
+    res: core::ops::Range<usize>,
+    comp: core::ops::Range<usize>,
     layers: usize,
     tile: Rect,
     comps: &[ComponentGrid],
@@ -607,9 +607,10 @@ impl Sample for f32 {
 
 /// Decodes every code block of the component and runs the inverse wavelet transform; the plane is the size of the
 /// tile-component.
-fn reconstruct<T: Sample>(tc: &TileComponent, threads: usize) -> Vec<T> {
+fn reconstruct<T: Sample>(tc: &TileComponent, reduce: usize, threads: usize) -> Vec<T> {
     let mut ll: Vec<T> = Vec::new();
-    for (r, res) in tc.resolutions.iter().enumerate() {
+    let kept = tc.resolutions.len() - reduce.min(tc.resolutions.len() - 1);
+    for (r, res) in tc.resolutions.iter().take(kept).enumerate() {
         let mut band_planes: Vec<Vec<T>> = res
             .bands
             .iter()
@@ -687,7 +688,9 @@ pub(super) struct DecodedTile {
     pub planes: Planes,
 }
 
-/// Decodes tile number `index` of the grid described by `siz` from its concatenated tile-part data.
+/// Decodes tile number `index` of the grid described by `siz` from its concatenated tile-part data, without its
+/// `reduce` finest resolution levels (the planes are then `2^reduce` times smaller; `rect` stays in full resolution).
+#[allow(clippy::too_many_arguments, reason = "the tile, its data and how far to decode it")]
 pub(super) fn decode_tile(
     siz: &Siz,
     index: usize,
@@ -695,6 +698,7 @@ pub(super) fn decode_tile(
     data: &[u8],
     packed: Option<&[u8]>,
     truncated: bool,
+    reduce: usize,
     threads: usize,
 ) -> Result<DecodedTile> {
     let across = siz.tiles_across();
@@ -758,14 +762,17 @@ pub(super) fn decode_tile(
     let inner = (crate::threading::resolve(threads) / outer).max(1);
     let planes = if reversible {
         Planes::Int(crate::threading::map_parallel(&comps, outer, |tc| {
-            reconstruct::<i32>(tc, inner)
+            reconstruct::<i32>(tc, reduce, inner)
         }))
     } else {
         Planes::Float(crate::threading::map_parallel(&comps, outer, |tc| {
             if tc.reversible {
-                reconstruct::<i32>(tc, inner).into_iter().map(|v| v as f32).collect()
+                reconstruct::<i32>(tc, reduce, inner)
+                    .into_iter()
+                    .map(|v| v as f32)
+                    .collect()
             } else {
-                reconstruct::<f32>(tc, inner)
+                reconstruct::<f32>(tc, reduce, inner)
             }
         }))
     };

@@ -2,7 +2,7 @@
 //! Photoshop writes them. Shares the float DCT and optimal Huffman writer of the 12-bit encoder; YCCK may subsample the chroma planes.
 
 use super::enc12::{Geometry, Plane, Stream, write_stream};
-use crate::{ColorType, Error, Image, Result, Subsampling};
+use crate::{ColorType, Error, Image, Result, Subsampling, prelude::*};
 
 const CODEC: &str = "jpeg";
 

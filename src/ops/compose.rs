@@ -1,7 +1,7 @@
 //! Filled images, pasting, resampling without a feature, free rotation and alpha compositing; all work on every bit
 //! depth.
 
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, prelude::*};
 
 const ROTATE_EXPAND_EPSILON: f64 = 1e-3;
 const RIGHT_ANGLE: f32 = 90.0;

@@ -4,6 +4,7 @@
 //! supplies the bits to code, and by the decoder, which returns the decoded ones.
 
 use super::mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT};
+use crate::prelude::*;
 
 /// Code-block style bits of the COD marker that change only the context modelling (T.800 table A.19).
 pub(crate) const STYLE_RESET: u8 = 0x02;
@@ -197,7 +198,7 @@ impl<'t> Block<'t> {
             last_plane: vec![0; w * h],
             truth,
             remaining: None,
-            zero_context: std::array::from_fn(|n| {
+            zero_context: core::array::from_fn(|n| {
                 zero_coding_context(orientation, (n & 3) as u8, ((n >> 2) & 3) as u8, (n >> 4) as u8) as u8
             }),
         }
@@ -643,9 +644,9 @@ impl SegmentedEncoder {
 
     fn terminate(&mut self) {
         let bytes = if self.raw_pass {
-            std::mem::replace(&mut self.raw, RawWriter::new()).finish()
+            core::mem::replace(&mut self.raw, RawWriter::new()).finish()
         } else {
-            let mq = std::mem::replace(&mut self.mq, Encoder::new());
+            let mq = core::mem::replace(&mut self.mq, Encoder::new());
             if self.style & STYLE_PREDICTABLE != 0 {
                 mq.finish_predictable()
             } else {

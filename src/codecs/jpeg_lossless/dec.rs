@@ -5,9 +5,8 @@
 //! Lossless JPEG decoder (T.81 process 14, Huffman): libjpeg-turbo's `jdlhuff.c` + `jdlossls.c` in Rust.
 //! Any predictor, point transform, 2-16 bits, any number of components with 1x1 sampling, interleaved or
 //! one scan per component, restart intervals of whole rows. Sampling factors and arithmetic coding go to `general`.
-
 use super::general;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jpeg-lossless";
 
@@ -19,11 +18,11 @@ pub(crate) struct Frame {
     pub planes: Vec<Vec<u16>>,
 }
 
-pub(super) fn corrupt(m: impl std::fmt::Display) -> Error {
+pub(super) fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-pub(super) fn unsupported(m: impl std::fmt::Display) -> Error {
+pub(super) fn unsupported(m: impl core::fmt::Display) -> Error {
     Error::unsupported(CODEC, m)
 }
 
@@ -397,6 +396,7 @@ impl Components {
     }
 }
 
+#[cfg(feature = "raw")]
 pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
     decode_with(data, false)
 }
@@ -740,7 +740,7 @@ fn decode_scan(
     let mut y = 0;
     let mut resynced = false;
     while y < h {
-        if restart_rows != 0 && y != 0 && y % restart_rows == 0 && !std::mem::take(&mut resynced) {
+        if restart_rows != 0 && y != 0 && y % restart_rows == 0 && !core::mem::take(&mut resynced) {
             if !partial {
                 bits.restart(next_rst)?;
             } else if bits.restart(next_rst).is_err() {
@@ -776,7 +776,7 @@ fn decode_scan(
             resynced = true;
             continue;
         }
-        std::mem::swap(&mut rows, &mut prev);
+        core::mem::swap(&mut rows, &mut prev);
         first_row = false;
         y += 1;
     }

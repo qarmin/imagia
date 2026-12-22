@@ -1,6 +1,6 @@
-//! CSS colours: hex notations, `rgb()`, `hsl()`, `hwb()` and the named colours.
+//! CSS colours: hex notations, `rgb()`, `hsl()`, `hwb()`, the Color 4 functions of `color_modern` and the named colours.
 
-use super::{names::named, scan::Scanner};
+use super::{color_modern, names::named, scan::Scanner};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Color {
@@ -96,7 +96,7 @@ fn rgb_function(s: &mut Scanner) -> Option<Color> {
         color.green = s.list_number()?.round() as u8;
         color.blue = s.list_number()?.round() as u8;
     }
-    color.alpha = alpha(s, Scanner::list_number)?;
+    color.alpha = alpha(s, Scanner::list_number_or_percent)?;
     s.skip_spaces();
     s.expect(b')')?;
     Some(color)
@@ -194,6 +194,7 @@ pub(crate) fn scan_color(s: &mut Scanner) -> Option<Color> {
         "rgb" | "rgba" => rgb_function(s),
         "hsl" | "hsla" => hsl_function(s),
         "hwb" => hwb_function(s),
+        name if color_modern::FUNCTIONS.contains(&name) => color_modern::scan(name, s),
         _ => named(&name),
     }
 }

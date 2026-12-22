@@ -54,11 +54,15 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
             TransformMatrix::new(v[0], v[1], v[2], v[3], v[4], v[5])
         }
         "translate" => {
-            let x = s.list_number()?;
+            let x = s.list_px()?;
             s.skip_spaces();
-            let y = if s.peek() == Some(b')') { 0.0 } else { s.list_number()? };
+            let y = if s.peek() == Some(b')') { 0.0 } else { s.list_px()? };
             TransformMatrix::new(1.0, 0.0, 0.0, 1.0, x, y)
         }
+        "translateX" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, s.list_px()?, 0.0),
+        "translateY" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, 0.0, s.list_px()?),
+        "scaleX" => TransformMatrix::new(s.list_number()?, 0.0, 0.0, 1.0, 0.0, 0.0),
+        "scaleY" => TransformMatrix::new(1.0, 0.0, 0.0, s.list_number()?, 0.0, 0.0),
         "scale" => {
             let x = s.list_number()?;
             s.skip_spaces();
@@ -66,7 +70,7 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
             TransformMatrix::new(x, 0.0, 0.0, y, 0.0, 0.0)
         }
         "rotate" => {
-            let angle = s.list_number()?;
+            let angle = s.list_angle_degrees()?;
             s.skip_spaces();
             if s.peek() == Some(b')') {
                 TransformMatrix::rotation(angle)
@@ -77,8 +81,18 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
                     .then(&TransformMatrix::new(1.0, 0.0, 0.0, 1.0, -cx, -cy))
             }
         }
-        "skewX" => TransformMatrix::new(1.0, 0.0, s.list_number()?.to_radians().tan(), 1.0, 0.0, 0.0),
-        "skewY" => TransformMatrix::new(1.0, s.list_number()?.to_radians().tan(), 0.0, 1.0, 0.0, 0.0),
+        "skewX" => TransformMatrix::new(1.0, 0.0, s.list_angle_degrees()?.to_radians().tan(), 1.0, 0.0, 0.0),
+        "skewY" => TransformMatrix::new(1.0, s.list_angle_degrees()?.to_radians().tan(), 0.0, 1.0, 0.0, 0.0),
+        "skew" => {
+            let x = s.list_angle_degrees()?;
+            s.skip_spaces();
+            let y = if s.peek() == Some(b')') {
+                0.0
+            } else {
+                s.list_angle_degrees()?
+            };
+            TransformMatrix::new(1.0, y.to_radians().tan(), x.to_radians().tan(), 1.0, 0.0, 0.0)
+        }
         _ => return None,
     };
     s.skip_spaces();

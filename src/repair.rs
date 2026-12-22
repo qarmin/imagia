@@ -1,4 +1,6 @@
-use crate::{Decode, Encode, Error, FillMode, Format, Result, Subsampling, TiffCompression, Verdict, report::Extent};
+use crate::{
+    Decode, Encode, Error, FillMode, Format, Result, Subsampling, TiffCompression, Verdict, prelude::*, report::Extent,
+};
 
 const REPAIR_JPEG_QUALITY: u8 = 95;
 
@@ -49,9 +51,14 @@ fn same_format(format: Format) -> (Encode, bool) {
         Format::Hdr => (Encode::Hdr, true),
         Format::Dpx => (Encode::Dpx, true),
         Format::Heif => (Encode::HeifUncompressed, true),
-        Format::Gif | Format::Ico | Format::Icns | Format::Avif | Format::Svg | Format::Raw | Format::Rle => {
-            (Encode::Png, false)
-        }
+        Format::Gif
+        | Format::Ico
+        | Format::Icns
+        | Format::Avif
+        | Format::Svg
+        | Format::Raw
+        | Format::Rle
+        | Format::Custom => (Encode::Png, false),
     }
 }
 

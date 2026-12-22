@@ -1,6 +1,6 @@
 //! Unconverted YCbCr planes of a JPEG, see [`crate::Decode::run_yuv`].
 
-use crate::Subsampling;
+use crate::{Subsampling, prelude::*};
 
 /// One plane inside the buffer of a [`YuvLayout`]: `height` rows of `width` samples, tightly packed (stride equals width).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,7 +12,7 @@ pub struct YuvPlane {
 
 impl YuvPlane {
     /// Bytes of the plane in the buffer.
-    pub fn range(&self) -> std::ops::Range<usize> {
+    pub fn range(&self) -> core::ops::Range<usize> {
         self.offset..self.offset + self.width as usize * self.height as usize
     }
 }

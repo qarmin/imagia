@@ -1,5 +1,5 @@
 use super::{Kind, Segment, util::corrupt};
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const CODEC: &str = "gif metadata";
 const XMP_ID: &[u8] = b"XMP DataXMP";

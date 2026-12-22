@@ -1,6 +1,6 @@
 //! Conversion of premultiplied RGBA8 between sRGB and linear light with one exact table per direction.
 
-use std::sync::LazyLock;
+use crate::sync::LazyLock;
 
 const SRGB_KNEE: f32 = 0.04045;
 const LINEAR_KNEE: f32 = 0.003_130_8;

@@ -1,6 +1,7 @@
 //! Drawing the render tree. Groups with opacity, clip or mask are drawn on a layer cropped to their bounds.
 
-use std::{collections::HashMap, rc::Rc};
+use alloc::sync::Arc;
+use std::collections::HashMap;
 
 use super::{
     linear_rgb,
@@ -75,7 +76,7 @@ fn children_box(children: &[Node]) -> Option<Rect> {
 }
 
 /// Bounds of a node under `ts`, with the reach of its strokes when `with_strokes` is set.
-fn group_bounds(group: &Group, ts: Transform, with_strokes: bool) -> Option<Rect> {
+pub(super) fn group_bounds(group: &Group, ts: Transform, with_strokes: bool) -> Option<Rect> {
     let ts = ts.pre_concat(group.transform);
     if with_strokes && !group.filters.is_empty() {
         return group.filters.iter().fold(None, |acc, f| {
@@ -127,7 +128,7 @@ fn stroked_bounds(p: &PathNode, ts: Transform) -> Option<Rect> {
     geometry.inflate(reach)?.transform(ts)
 }
 
-fn bbox_transform(b: Rect) -> Transform {
+pub(super) fn bbox_transform(b: Rect) -> Transform {
     Transform::from_row(b.width(), 0.0, 0.0, b.height(), b.x(), b.y())
 }
 
@@ -150,10 +151,28 @@ pub(super) struct Renderer {
     /// Bytes still allowed for layers.
     pub(super) layer_budget: u64,
     pub(super) work: Budget,
-    tiles: HashMap<TileKey, (Rc<Pixmap>, u64)>,
+    tiles: HashMap<TileKey, (Arc<Pixmap>, u64)>,
     /// The context elements around the shape that is drawn, innermost last, in the space of the current target.
     pub(super) frames: Vec<Frame>,
+    pub(super) recolor: Option<Recolor>,
+    focus: Option<Focus>,
 }
+
+/// Draws only one element of the tree but with the effects of the groups around it.
+pub(super) struct Focus {
+    /// The groups from below the root down to the element.
+    pub chain: Vec<*const Group>,
+    inside: bool,
+}
+
+impl Focus {
+    pub(super) fn new(chain: Vec<*const Group>) -> Self {
+        Self { chain, inside: false }
+    }
+}
+
+/// Maps every solid colour and gradient stop before it is painted.
+pub(super) type Recolor = Arc<dyn Fn(super::raster::Color) -> super::raster::Color>;
 
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
@@ -162,6 +181,38 @@ pub(super) struct Frame {
 }
 
 pub(super) fn render(tree: &tree::Tree, width: u32, height: u32, scale: (f32, f32), budget: u64) -> Result<Pixmap> {
+    render_with(tree, width, height, Transform::from_scale(scale.0, scale.1), budget)
+}
+
+pub(super) fn render_with(tree: &tree::Tree, width: u32, height: u32, ts: Transform, budget: u64) -> Result<Pixmap> {
+    render_group(&tree.root, width, height, ts, budget)
+}
+
+/// Draws `group` under `ts` (the space of its parent, as the group applies its own transform).
+pub(super) fn render_group(group: &Group, width: u32, height: u32, ts: Transform, budget: u64) -> Result<Pixmap> {
+    render_group_recoloured(group, width, height, ts, budget, None)
+}
+
+pub(super) fn render_group_recoloured(
+    group: &Group,
+    width: u32,
+    height: u32,
+    ts: Transform,
+    budget: u64,
+    recolor: Option<Recolor>,
+) -> Result<Pixmap> {
+    render_group_focused(group, width, height, ts, budget, recolor, None)
+}
+
+pub(super) fn render_group_focused(
+    group: &Group,
+    width: u32,
+    height: u32,
+    ts: Transform,
+    budget: u64,
+    recolor: Option<Recolor>,
+    focus: Option<Focus>,
+) -> Result<Pixmap> {
     let mut canvas = Pixmap::new(width, height).ok_or_else(|| Error::InvalidArgument("empty svg canvas".into()))?;
     let canvas_bytes = u64::from(width) * u64::from(height) * BYTES_PER_PIXEL;
     let mut renderer = Renderer {
@@ -169,9 +220,10 @@ pub(super) fn render(tree: &tree::Tree, width: u32, height: u32, scale: (f32, f3
         work: Budget::default(),
         tiles: HashMap::new(),
         frames: Vec::new(),
+        recolor,
+        focus,
     };
-    let ts = Transform::from_scale(scale.0, scale.1);
-    renderer.group(&tree.root, ts, &mut canvas)?;
+    renderer.group(group, ts, &mut canvas)?;
     Ok(canvas)
 }
 
@@ -222,7 +274,23 @@ impl Renderer {
 
     pub(super) fn node(&mut self, node: &Node, ts: Transform, target: &mut Pixmap) -> Result<()> {
         match node {
-            Node::Group(g) => self.group(g, ts, target),
+            Node::Group(g) => {
+                let Some(focus) = &mut self.focus else {
+                    return self.group(g, ts, target);
+                };
+                let this = core::ptr::from_ref(g);
+                if !focus.inside && !focus.chain.contains(&this) {
+                    return Ok(());
+                }
+                let entered = !focus.inside && focus.chain.last() == Some(&this);
+                focus.inside |= entered;
+                let result = self.group(g, ts, target);
+                if entered && let Some(focus) = &mut self.focus {
+                    focus.inside = false;
+                }
+                result
+            }
+            Node::Path(_) if self.focus.as_ref().is_some_and(|f| !f.inside) => Ok(()),
             Node::Path(p) => self.draw_path(p, ts, target),
         }
     }
@@ -341,7 +409,7 @@ impl Renderer {
             clip_ts = clip_ts.pre_concat(bbox_transform(b));
         }
         let mut layer = self.layer(w, h)?;
-        let outer = std::mem::take(&mut self.frames);
+        let outer = core::mem::take(&mut self.frames);
         let drawn = self.group(&clip.children, clip_ts, &mut layer);
         self.frames = outer;
         drawn?;
@@ -376,7 +444,7 @@ impl Renderer {
             content_ts = content_ts.pre_concat(bbox_transform(b));
         }
         let mut layer = self.layer(w, h)?;
-        let outer = std::mem::take(&mut self.frames);
+        let outer = core::mem::take(&mut self.frames);
         let drawn = self.group(&mask.children, content_ts, &mut layer);
         self.frames = outer;
         drawn?;
@@ -470,7 +538,7 @@ impl Renderer {
     ) -> Result<Option<(SkPaint, u64)>> {
         match paint {
             tree::Paint::Pattern(pattern) => self.pattern_paint(pattern, opacity, bbox, anti_alias, ts, rebase),
-            _ => Ok(shader_paint(paint, opacity, bbox, anti_alias, rebase).map(|p| (p, 0))),
+            _ => Ok(shader_paint(paint, opacity, bbox, anti_alias, rebase, self.recolor.as_deref()).map(|p| (p, 0))),
         }
     }
 
@@ -515,7 +583,7 @@ impl Renderer {
             None
         };
         let key: TileKey = (
-            std::ptr::from_ref(pattern),
+            core::ptr::from_ref(pattern),
             width as u32,
             height as u32,
             rect.width().to_bits(),
@@ -524,7 +592,7 @@ impl Renderer {
             object.map_or(0, |o| o.1.to_bits()),
         );
         let tile = if let Some((tile, _)) = self.tiles.get(&key) {
-            Rc::clone(tile)
+            Arc::clone(tile)
         } else {
             let mut tile = self.layer(width as u32, height as u32)?;
             let held = tile.data().len() as u64;
@@ -539,7 +607,7 @@ impl Renderer {
             } else if let Some((w, h)) = object {
                 content = content.pre_concat(Transform::from_scale(w, h));
             }
-            let outer = std::mem::take(&mut self.frames);
+            let outer = core::mem::take(&mut self.frames);
             let drawn = self.group(&pattern.children, content, &mut tile);
             self.frames = outer;
             if let Err(e) = drawn {
@@ -551,8 +619,8 @@ impl Renderer {
                 self.layer_budget += freed;
                 self.tiles.clear();
             }
-            let tile = Rc::new(tile);
-            self.tiles.insert(key, (Rc::clone(&tile), held));
+            let tile = Arc::new(tile);
+            self.tiles.insert(key, (Arc::clone(&tile), held));
             tile
         };
         let tile_ts = rebase
@@ -569,30 +637,38 @@ fn shader_paint(
     bbox: Option<Rect>,
     anti_alias: bool,
     rebase: Transform,
+    recolor: Option<&dyn Fn(super::raster::Color) -> super::raster::Color>,
 ) -> Option<SkPaint> {
     let mut out = SkPaint {
         anti_alias,
         ..SkPaint::default()
     };
-    let faded = |mut c: super::raster::Color| {
+    let faded = |c: super::raster::Color| {
+        let mut c = recolor.map_or(c, |map| map(c));
         c.set_alpha(c.alpha() * opacity);
         c
     };
     match paint {
         tree::Paint::Color(c) => out.set_color(faded(*c)),
-        tree::Paint::Gradient(g, fallback) => match gradient_shader(g, opacity, bbox, rebase) {
+        tree::Paint::Gradient(g, fallback) => match gradient_shader(g, opacity, bbox, rebase, recolor) {
             Some(shader) => out.shader = shader,
             None => out.set_color(faded((*fallback)?)),
         },
         tree::Paint::Image(image) => {
-            out.shader = Shader::image(Rc::clone(&image.pixmap), opacity, image.filter, Transform::identity())?;
+            out.shader = Shader::image(Arc::clone(&image.pixmap), opacity, image.filter, Transform::identity())?;
         }
         tree::Paint::Pattern(_) | tree::Paint::Context(_) => return None,
     }
     Some(out)
 }
 
-fn gradient_shader(g: &Gradient, opacity: f32, bbox: Option<Rect>, rebase: Transform) -> Option<Shader> {
+fn gradient_shader(
+    g: &Gradient,
+    opacity: f32,
+    bbox: Option<Rect>,
+    rebase: Transform,
+    recolor: Option<&dyn Fn(super::raster::Color) -> super::raster::Color>,
+) -> Option<Shader> {
     let mut ts = g.transform;
     if g.bbox_units {
         let b = bbox.filter(|b| b.width() > 0.0 && b.height() > 0.0)?;
@@ -603,7 +679,7 @@ fn gradient_shader(g: &Gradient, opacity: f32, bbox: Option<Rect>, rebase: Trans
         .stops
         .iter()
         .map(|(offset, c)| {
-            let mut c = *c;
+            let mut c = recolor.map_or(*c, |map| map(*c));
             c.set_alpha(c.alpha() * opacity);
             (*offset, c)
         })

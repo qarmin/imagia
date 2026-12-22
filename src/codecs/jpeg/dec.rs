@@ -8,6 +8,7 @@
 //! (one interleaved scan streamed, several scans through a coefficient buffer) and progressive, 8-bit, gray or
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
 //! caller needs another decoder.
+use crate::prelude::*;
 
 mod output;
 
@@ -19,11 +20,11 @@ use crate::{Error, Image, Limits, Result, Scale};
 
 const CODEC: &str = "jpeg";
 
-fn corrupt(m: impl std::fmt::Display) -> Error {
+fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-fn unsupported(m: impl std::fmt::Display) -> Error {
+fn unsupported(m: impl core::fmt::Display) -> Error {
     Error::unsupported(CODEC, m)
 }
 
@@ -859,10 +860,7 @@ pub(crate) fn decode_into(
     buffer: Vec<u8>,
 ) -> Result<Decoded> {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2")
-        && std::is_x86_feature_detected!("bmi2")
-        && std::is_x86_feature_detected!("lzcnt")
-    {
+    if crate::cpu::cpu_has!("avx2") && crate::cpu::cpu_has!("bmi2") && crate::cpu::cpu_has!("lzcnt") {
         // SAFETY: the CPU supports what `decode_avx2` is compiled for.
         #[expect(unsafe_code)]
         return unsafe { decode_avx2(data, scale, limits, damage, threads, assumed, target, buffer) };
@@ -965,16 +963,17 @@ fn prepare(
 
     let (out_w, out_h) = (scale.scaled(w as u32) as usize, scale.scaled(h as u32) as usize);
     let widest = frame.comps.iter().map(|c| c.width).max().unwrap_or(0) + 2;
-    let expand: [(usize, usize); 4] = std::array::from_fn(|k| {
+    let expand: [(usize, usize); 4] = core::array::from_fn(|k| {
         frame.comps.get(k).map_or((1, 1), |c| {
             (max_h * min_ss / (c.h * c.ssize), max_v * min_ss / (c.v * c.ssize))
         })
     });
     let mut planes = Vec::new();
     let rgba = target == Target::Rgba;
+    let stored = target == Target::CmykStored;
     let cmyk = (frame.comps.len() == 4 && target != Target::Planes).then_some(CmykLayout {
-        ycck: adobe_transform == Some(2),
-        inverted: adobe_transform.is_some(),
+        ycck: adobe_transform == Some(2) && !stored,
+        inverted: adobe_transform.is_some() && !stored,
     });
     let color_channels = match (gray, cmyk) {
         (true, _) => 1,
@@ -1013,10 +1012,10 @@ fn prepare(
         do_fancy: min_ss > 1,
         expand,
         cmyk,
-        keep_inks: target == Target::Cmyk,
+        keep_inks: target.keeps_inks(),
         planes,
         pixels,
-        rows: std::array::from_fn(|_| vec![0; out_w + 2]),
+        rows: core::array::from_fn(|_| vec![0; out_w + 2]),
         scratch: Scratch {
             sums: vec![0; widest],
             even: vec![0; widest],
@@ -1066,7 +1065,7 @@ fn check_target(rgb: bool, components: usize, target: Target) -> Result<()> {
     if components == 4 && target == Target::Planes {
         return Err(unsupported("YCbCr planes of a four-component JPEG"));
     }
-    if components != 4 && target == Target::Cmyk {
+    if components != 4 && target.keeps_inks() {
         return Err(unsupported("ink amounts of a stream without four components"));
     }
     Ok(())
@@ -1212,10 +1211,7 @@ pub(super) fn decode_coefficients(
         return Err(unsupported("precision other than 8"));
     }
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2")
-        && std::is_x86_feature_detected!("bmi2")
-        && std::is_x86_feature_detected!("lzcnt")
-    {
+    if crate::cpu::cpu_has!("avx2") && crate::cpu::cpu_has!("bmi2") && crate::cpu::cpu_has!("lzcnt") {
         // SAFETY: the CPU supports what `coefficients_avx2` is compiled for.
         #[expect(unsafe_code)]
         return unsafe { coefficients_avx2(coefficients, adobe_transform, scale, limits, target) };
@@ -1434,7 +1430,8 @@ fn decode_sequential_banded<const AVX2: bool>(
     threads: usize,
 ) -> Result<Option<()>> {
     let restart = scan.restart_interval;
-    let big = out.width * out.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
+    // the entropy decoding of every coefficient dominates a scaled decode, so the source decides, not the output
+    let big = frame.width * frame.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
     if restart == 0 || !big || geo.mcus_y < 4 {
         return Ok(None);
     }
@@ -1687,7 +1684,7 @@ fn emit_buffered<const AVX2: bool>(
         return;
     }
     let per_band = geo.mcus_y.div_ceil(threads);
-    let bands: Vec<std::ops::Range<usize>> = (0..geo.mcus_y)
+    let bands: Vec<core::ops::Range<usize>> = (0..geo.mcus_y)
         .step_by(per_band)
         .map(|first| first..(first + per_band).min(geo.mcus_y))
         .collect();
@@ -1718,7 +1715,7 @@ fn emit_band<const AVX2: bool>(
     geo: &Geometry,
     source: (&[Plane], &[Quant], &[usize], bool),
     out: &mut Output,
-    rows: std::ops::Range<usize>,
+    rows: core::ops::Range<usize>,
 ) {
     let (coefs, quants, widths, zigzag) = source;
     let last = (rows.end).min(geo.mcus_y - 1);
@@ -2707,7 +2704,7 @@ fn idct_2x2(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
 #[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
-    if !std::is_x86_feature_detected!("avx2") || data.len() < 64 + 64 + 3 {
+    if !crate::cpu::cpu_has!("avx2") || data.len() < 64 + 64 + 3 {
         return;
     }
     let (coefs, rest) = data.split_at(64);
@@ -2718,10 +2715,10 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
     for (v, c) in block.iter_mut().zip(coefs) {
         *v = i16::from(*c as i8);
     }
-    let q: [u16; 64] = std::array::from_fn(|i| u16::from(qs[i] % 8) + 1);
+    let q: [u16; 64] = core::array::from_fn(|i| u16::from(qs[i] % 8) + 1);
     let basis = |x: usize, u: usize| {
-        let c = if u == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
-        0.5 * c * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / 16.0).cos()
+        let c = if u == 0 { core::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+        0.5 * c * ((2 * x + 1) as f64 * u as f64 * core::f64::consts::PI / 16.0).cos()
     };
     let realistic = (0..64).all(|p| {
         let (y, x) = (p / 8, p % 8);
@@ -2852,7 +2849,7 @@ mod tests {
     #[test]
     fn color_conversion_is_exact_for_every_input() {
         #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") {
+        if crate::cpu::cpu_has!("avx2") {
             let y: Vec<u8> = (0..=255).collect();
             let (mut fast, mut portable) = (vec![0; 256 * 3], vec![0; 256 * 3]);
             for cb in 0..=255 {
@@ -2900,7 +2897,7 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn avx2_upsampling_matches_portable() {
-        if !std::is_x86_feature_detected!("avx2") {
+        if !crate::cpu::cpu_has!("avx2") {
             return;
         }
         for (sub, color) in [(Subsampling::S420, ColorType::Rgb), (Subsampling::S422, ColorType::Rgb)] {
@@ -2924,7 +2921,7 @@ mod tests {
 
     #[cfg(target_arch = "x86_64")]
     fn avx2_available() -> bool {
-        std::is_x86_feature_detected!("avx2")
+        crate::cpu::cpu_has!("avx2")
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -2948,7 +2945,7 @@ mod tests {
             for v in block.iter_mut().take(live) {
                 *v = (xorshift(&mut state) % 63) as i16 - 31;
             }
-            let q: [u16; 64] = std::array::from_fn(|_| (xorshift(&mut state) % 32 + 1) as u16);
+            let q: [u16; 64] = core::array::from_fn(|_| (xorshift(&mut state) % 32 + 1) as u16);
             let quant = Quant::new(&q);
             let (mut scalar, mut simd) = ([0_u8; 64], [0_u8; 64]);
             idct_8x8(&block, &quant.q32, &mut scalar, 8);

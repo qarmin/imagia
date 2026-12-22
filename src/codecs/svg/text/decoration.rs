@@ -1,6 +1,45 @@
 //! `text-decoration-style`: the outline of one decoration line over a run of the given width.
 
-use crate::codecs::svg::{props::Props, raster::PathBuilder};
+use super::resolve::length_of;
+use crate::codecs::svg::{
+    attr::LengthUnit,
+    props::Props,
+    raster::PathBuilder,
+    units::{Axis, Units},
+};
+
+/// `text-decoration-thickness` or `text-underline-offset`: `auto` and `from-font` take the font's value.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Extent {
+    #[default]
+    Auto,
+    Px(f32),
+    Em(f32),
+}
+
+const PERCENT: f32 = 100.0;
+
+impl Extent {
+    pub(super) fn of(props: &Props, name: &str, units: &Units) -> Self {
+        let Some(length) = props.get(name).and_then(|v| length_of(v.trim())) else {
+            return Self::Auto;
+        };
+        match length.unit {
+            LengthUnit::Em => Self::Em(length.number as f32),
+            LengthUnit::Percent => Self::Em(length.number as f32 / PERCENT),
+            LengthUnit::None => Self::Auto,
+            _ => Self::Px(units.resolve(length, Axis::X) as f32),
+        }
+    }
+
+    pub(super) fn resolve(self, auto: f32, size: f32) -> f32 {
+        match self {
+            Self::Auto => auto,
+            Self::Px(px) => px,
+            Self::Em(em) => em * size,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum LineStyle {

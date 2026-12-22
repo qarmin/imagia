@@ -1,6 +1,6 @@
 //! Resolving the `filter` property of an element into [`Filter`]s (the rules of usvg).
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -31,7 +31,7 @@ impl<'a> Builder<'a> {
         props: &Props<'a>,
         scope: &Scope,
         bbox: Option<Rect>,
-    ) -> Option<Vec<Rc<Filter>>> {
+    ) -> Option<Vec<Arc<Filter>>> {
         let text = props.get("filter")?;
         let Some(list) = functions::parse_list(text) else {
             return Some(Vec::new());
@@ -41,7 +41,7 @@ impl<'a> Builder<'a> {
         for item in list {
             let Function::Url(id) = item else {
                 if let Some(b) = bbox {
-                    filters.push(Rc::new(functions::filter_of(item, scope, b)));
+                    filters.push(Arc::new(functions::filter_of(item, scope, b)));
                 }
                 continue;
             };
@@ -49,7 +49,7 @@ impl<'a> Builder<'a> {
                 return Some(Vec::new());
             };
             match self.filter_element(link, scope, bbox) {
-                Some(filter) => filters.push(Rc::new(filter)),
+                Some(filter) => filters.push(Arc::new(filter)),
                 None => invalid = true,
             }
         }
@@ -182,7 +182,7 @@ impl<'a> Builder<'a> {
             .then(|| self.fe_image_root(fe, scope, size))
             .flatten();
         root.map_or(Primitive::Flood { color: [0.0; 4] }, |root| {
-            Primitive::Image(Rc::new(root))
+            Primitive::Image(Arc::new(root))
         })
     }
 

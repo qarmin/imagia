@@ -1,0 +1,73 @@
+[package]
+name = "imagia-extras"
+description = "Decoders and encoders of rare image formats (PCX, SGI, Sun, XPM, FITS, NRRD, retro computer formats and more) for imagia, pure Rust"
+readme = "README.md"
+exclude = ["/tests/corpus", "/tmp"]
+keywords = ["image", "decoder", "pcx", "fits", "imagia"]
+categories = ["multimedia::images", "multimedia::encoding"]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
+repository = "https://github.com/qarmin/imagia"
+rust-version = "1.96"
+
+[features]
+default = ["artstudio", "astc", "avs", "biorad", "cineon", "cut", "degas", "doodle", "farbfeld", "fits", "fli", "gem", "gimpbrush", "gimppat", "hrz", "ilbm", "koala", "ktx", "macpaint", "mat", "miff", "msp", "msx", "mtv", "neochrome", "nrrd", "otb", "palm", "pcx", "pgx", "pix", "pkm", "rla", "scr", "sgi", "sixel", "softimage", "sun", "tim", "utahrle", "viff", "vtf", "wbmp", "xbm", "xcursor", "xpm", "xwd"]
+artstudio = []
+astc = []
+avs = []
+biorad = []
+cineon = []
+cut = []
+degas = []
+doodle = []
+farbfeld = []
+fits = []
+fli = []
+gem = []
+gimpbrush = []
+gimppat = []
+hrz = []
+ilbm = []
+koala = []
+ktx = ["astc", "imagia/dds", "imagia/zstd"]
+macpaint = []
+mat = []
+miff = []
+msp = []
+msx = []
+mtv = []
+neochrome = []
+nrrd = []
+otb = []
+palm = []
+pcx = []
+pgx = []
+pix = []
+pkm = []
+rla = []
+scr = []
+sgi = []
+sixel = []
+softimage = []
+sun = []
+tim = []
+utahrle = []
+viff = []
+vtf = ["imagia/dds"]
+wbmp = []
+xbm = []
+xcursor = []
+xpm = []
+xwd = []
+
+[dependencies]
+imagia = { path = "..", version = "0.4.0", default-features = false, features = ["std"] }
+miniz_oxide = "0.9.1"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+imagia = { path = "..", features = ["png", "dds"] }

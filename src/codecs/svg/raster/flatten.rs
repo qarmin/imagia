@@ -65,7 +65,7 @@ pub fn flatten(
     let mut last = Point::default();
     let finish = |current: &mut Contour, out: &mut Vec<Contour>| {
         if !current.points.is_empty() {
-            out.push(std::mem::take(current));
+            out.push(core::mem::take(current));
         }
     };
     for segment in path.segments() {

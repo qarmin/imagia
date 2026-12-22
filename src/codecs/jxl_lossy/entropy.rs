@@ -1,6 +1,6 @@
 //! Prefix coded entropy streams of JPEG XL (no LZ77): clustered contexts, hybrid integers with the fixed configuration (4, 2, 0), canonical Huffman codes up to 15 bits.
 
-use std::collections::BinaryHeap;
+use alloc::collections::BinaryHeap;
 
 use super::{
     ans_enc::{self, Table},
@@ -50,18 +50,18 @@ fn code_lengths(counts: &[u64], max_len: u8) -> Vec<u8> {
     let mut weights: Vec<u64> = used.iter().map(|&i| counts[i]).collect();
     loop {
         let mut parent = vec![usize::MAX; used.len() * 2];
-        let mut heap: BinaryHeap<std::cmp::Reverse<(u64, usize)>> = weights
+        let mut heap: BinaryHeap<core::cmp::Reverse<(u64, usize)>> = weights
             .iter()
             .enumerate()
-            .map(|(i, &w)| std::cmp::Reverse((w, i)))
+            .map(|(i, &w)| core::cmp::Reverse((w, i)))
             .collect();
         let mut next = used.len();
         while heap.len() > 1 {
-            let (std::cmp::Reverse((wa, a)), std::cmp::Reverse((wb, b))) =
+            let (core::cmp::Reverse((wa, a)), core::cmp::Reverse((wb, b))) =
                 (heap.pop().expect("two"), heap.pop().expect("two"));
             parent[a] = next;
             parent[b] = next;
-            heap.push(std::cmp::Reverse((wa + wb, next)));
+            heap.push(core::cmp::Reverse((wa + wb, next)));
             next += 1;
         }
         let depth = |mut i: usize| {
@@ -172,12 +172,12 @@ impl PartialEq for Pair {
 }
 impl Eq for Pair {}
 impl PartialOrd for Pair {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 impl Ord for Pair {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         other.0.total_cmp(&self.0)
     }
 }

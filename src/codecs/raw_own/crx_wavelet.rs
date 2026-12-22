@@ -161,7 +161,7 @@ fn decode_high(data: &[u8], width: usize, height: usize) -> Option<Vec<i32>> {
             x += 1;
         }
         up[..width].copy_from_slice(row);
-        std::mem::swap(&mut up_k, &mut ks);
+        core::mem::swap(&mut up_k, &mut ks);
         if r.exhausted() {
             return None;
         }
@@ -217,7 +217,7 @@ pub(super) fn decode_qp_table(data: &[u8], width: usize, height: usize) -> Optio
         for (v, &q) in out.iter_mut().zip(&row[1..]) {
             *v = q + QP_OFFSET;
         }
-        std::mem::swap(&mut up, &mut row);
+        core::mem::swap(&mut up, &mut row);
         if r.exhausted() {
             return None;
         }
@@ -396,8 +396,8 @@ fn inverse_level(
             }
         }
         emit(&odd);
-        std::mem::swap(&mut even, &mut even_next);
-        std::mem::swap(&mut high, &mut high_next);
+        core::mem::swap(&mut even, &mut even_next);
+        core::mem::swap(&mut high, &mut high_next);
     }
     Some((width, height))
 }
@@ -546,7 +546,7 @@ pub(super) mod tests {
                 x += 1;
             }
             up[..width].copy_from_slice(row);
-            std::mem::swap(&mut up_k, &mut ks);
+            core::mem::swap(&mut up_k, &mut ks);
         }
         w.finish()
     }

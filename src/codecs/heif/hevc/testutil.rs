@@ -37,6 +37,6 @@ impl BitWriter {
         while self.n % 8 != 0 {
             self.bit(false);
         }
-        std::mem::take(&mut self.bytes)
+        core::mem::take(&mut self.bytes)
     }
 }

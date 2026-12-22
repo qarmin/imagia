@@ -1,6 +1,6 @@
 //! Per-pixel adjustments and canvas changes; all work on every bit depth by going through `u16` samples.
 
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, prelude::*};
 
 fn color_channels(image: &Image) -> usize {
     image.channels() - usize::from(image.color().has_alpha())

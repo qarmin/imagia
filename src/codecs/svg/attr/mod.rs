@@ -2,6 +2,7 @@
 //! the text and allocates at most the name of a function or keyword.
 
 mod color;
+mod color_modern;
 mod geometry;
 mod length;
 mod names;

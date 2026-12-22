@@ -1,5 +1,6 @@
 //! SVG text properties that need a font: they compare two renderings instead of pixel positions.
 #![cfg(feature = "svg")]
+#![allow(clippy::unwrap_used, reason = "test helpers on known-size buffers")]
 
 use imagia::{Decode, Image, Pixels};
 
@@ -62,4 +63,169 @@ fn text_decoration_style_changes_the_line_shape() {
         assert!(bytes(&solid) != bytes(&underline(style)), "{style}");
     }
     assert!(bytes(&underline(" wavy")) == bytes(&underline(";text-decoration-style:wavy")));
+}
+
+#[test]
+fn decoration_thickness_and_underline_offset_change_the_line() {
+    let underline = |extra: &str| render(&format!(r#"style="text-decoration:underline;{extra}""#), "Ixo ab");
+    let plain = underline("");
+    assert!(bytes(&plain) == bytes(&underline("text-decoration-thickness:auto;text-underline-offset:auto")));
+    assert!(bytes(&plain) != bytes(&underline("text-decoration-thickness:4px")));
+    assert!(bytes(&plain) != bytes(&underline("text-underline-offset:5px")));
+    assert!(bytes(&underline("text-underline-offset:0.25em")) == bytes(&underline("text-underline-offset:25%")));
+    assert!(
+        bytes(&underline("text-decoration-thickness:3px"))
+            == bytes(&underline("text-decoration-thickness:3px;text-decoration-style:solid"))
+    );
+}
+
+#[test]
+fn white_space_property_acts_like_xml_space() {
+    let spaced = |attrs: &str| render(attrs, "I    x");
+    let collapsed = spaced("");
+    let preserved = render(r#"xml:space="preserve""#, "I    x");
+    assert!(bytes(&collapsed) != bytes(&preserved));
+    assert!(bytes(&spaced(r#"style="white-space:pre""#)) == bytes(&preserved));
+    assert!(bytes(&spaced(r#"style="white-space:normal""#)) == bytes(&collapsed));
+    assert!(bytes(&spaced(r#"xml:space="preserve" style="white-space:normal""#)) == bytes(&collapsed));
+}
+
+#[test]
+fn text_layout_lists_character_cells() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text id="t" x="5" y="30" font-size="20" font-family="sans-serif">Ixo</text><rect id="r" width="1" height="1"/></svg>"#;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let cells = tree.text_layout("t").unwrap();
+    assert_eq!(cells.iter().map(|c| c.ch).collect::<String>(), "Ixo");
+    assert!((cells[0].transform[4] - 5.0).abs() < 1e-3 && (cells[0].transform[5] - 30.0).abs() < 1e-3);
+    assert!(cells.windows(2).all(|w| w[1].transform[4] > w[0].transform[4]));
+    assert!((cells[1].transform[4] - cells[0].transform[4] - cells[0].advance).abs() < 1e-3);
+    assert!(cells.iter().all(|c| c.ascent > 0.0 && c.bounds.height > 0.0));
+    assert_eq!(cells.iter().map(|c| c.index).collect::<Vec<_>>(), [0, 1, 2]);
+    let middle = &cells[1];
+    let (x, y) = (
+        middle.bounds.x + middle.bounds.width / 2.0,
+        middle.bounds.y + middle.bounds.height / 2.0,
+    );
+    assert_eq!(tree.text_index_at("t", x, y), Some(1));
+    assert_eq!(tree.text_index_at("t", 500.0, 500.0), None);
+    assert_eq!(tree.text_range("t", 1..3).unwrap().len(), 2);
+    assert!(tree.text_layout("r").unwrap().is_empty());
+    assert!(tree.text_layout("missing").is_none());
+}
+
+#[test]
+fn text_caret_goes_before_or_after_the_nearest_cell() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text id="t" x="5" y="30" font-size="20" font-family="sans-serif">Ixo</text></svg>"#;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let cells = tree.text_layout("t").unwrap();
+    let first = &cells[0];
+    let left = first.transform[4];
+    assert_eq!(tree.text_caret_at("t", left - 10.0, 25.0), Some(0));
+    assert_eq!(tree.text_caret_at("t", left + 1.0, 25.0), Some(0));
+    assert_eq!(tree.text_caret_at("t", left + first.advance - 1.0, 25.0), Some(1));
+    let last = cells.last().unwrap();
+    assert_eq!(
+        tree.text_caret_at("t", last.transform[4] + last.advance + 30.0, 25.0),
+        Some(3)
+    );
+    assert_eq!(tree.text_caret_at("nothing", 0.0, 0.0), None);
+}
+
+#[test]
+fn a_cluster_of_several_characters_gets_a_cell_per_character() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"40\"><text id=\"t\" x=\"5\" y=\"30\" font-size=\"20\" font-family=\"sans-serif\">e\u{301}x</text></svg>";
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let cells = tree.text_layout("t").unwrap();
+    assert_eq!(cells.iter().map(|c| c.index).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(cells.iter().map(|c| c.ch).collect::<String>(), "e\u{301}x");
+    assert!((cells[0].advance - cells[1].advance).abs() < 1e-4);
+    assert!((cells[1].transform[4] - cells[0].transform[4] - cells[0].advance).abs() < 1e-3);
+    assert!((cells[2].transform[4] - cells[1].transform[4] - cells[1].advance).abs() < 1e-3);
+}
+
+fn percent_encoded(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "%{b:02X}");
+        out
+    })
+}
+
+fn woff_of(sfnt: &[u8]) -> Vec<u8> {
+    let tables = u16::from_be_bytes([sfnt[4], sfnt[5]]) as usize;
+    let mut head = Vec::new();
+    head.extend_from_slice(b"wOFF");
+    head.extend_from_slice(&sfnt[..4]);
+    head.extend_from_slice(&[0; 4]);
+    head.extend_from_slice(&(tables as u16).to_be_bytes());
+    head.extend_from_slice(&[0; 2]);
+    head.extend_from_slice(&(sfnt.len() as u32).to_be_bytes());
+    head.resize(44, 0);
+    let mut directory = Vec::new();
+    let mut body = Vec::new();
+    let base = 44 + tables * 20;
+    for i in 0..tables {
+        let entry = 12 + i * 16;
+        let length = u32::from_be_bytes(sfnt[entry + 12..entry + 16].try_into().unwrap()) as usize;
+        let offset = u32::from_be_bytes(sfnt[entry + 8..entry + 12].try_into().unwrap()) as usize;
+        let data = &sfnt[offset..offset + length];
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(data, 6);
+        let stored = if packed.len() < length { packed } else { data.to_vec() };
+        directory.extend_from_slice(&sfnt[entry..entry + 4]);
+        directory.extend_from_slice(&((base + body.len()) as u32).to_be_bytes());
+        directory.extend_from_slice(&(stored.len() as u32).to_be_bytes());
+        directory.extend_from_slice(&(length as u32).to_be_bytes());
+        directory.extend_from_slice(&sfnt[entry + 4..entry + 8]);
+        body.extend_from_slice(&stored);
+        body.resize(body.len().div_ceil(4) * 4, 0);
+    }
+    [head, directory, body].concat()
+}
+
+#[test]
+fn font_face_with_a_data_url_supplies_the_family() {
+    let font = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/svg_fonts/LastResortTest.ttf"
+    ))
+    .unwrap();
+    let document = |src: &str, family: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><style>@font-face {{ font-family: 'Embedded'; src: url('{src}') format('truetype'); }}</style><text x="5" y="30" font-size="28" font-family="{family}">Ixo</text></svg>"#
+        )
+    };
+    let render = |svg: String| Decode::new(svg.as_bytes()).run().unwrap();
+    let url = format!("data:font/ttf;charset=utf-8,{}", percent_encoded(&font));
+    let embedded = render(document(&url, "Embedded"));
+    let other = render(document(&url, "sans-serif"));
+    assert!(bytes(&embedded) != bytes(&other));
+    let woff_url = format!("data:font/woff;charset=utf-8,{}", percent_encoded(&woff_of(&font)));
+    assert!(bytes(&render(document(&woff_url, "Embedded"))) == bytes(&embedded));
+    let broken = render(document("data:font/ttf;charset=utf-8,%00%01", "Embedded"));
+    assert!(bytes(&broken) != bytes(&embedded));
+}
+
+#[test]
+fn text_lines_group_cells_by_baseline() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><text id="t" x="5" y="20" font-size="16" font-family="sans-serif">Ix<tspan x="5" y="45">oa</tspan></text></svg>"#;
+    let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();
+    let lines = tree.text_lines("t").unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].y > lines[0].y + 10.0);
+    let cells = tree.text_layout("t").unwrap();
+    assert!(cells[..2].iter().all(
+        |c| c.bounds.y >= lines[0].y - 0.01 && c.bounds.y + c.bounds.height <= lines[0].y + lines[0].height + 0.01
+    ));
+    assert!(tree.text_lines("none").is_none());
+}
+
+#[test]
+fn text_decoration_line_longhand_and_shorthand_reset() {
+    let render_with = |style: &str| render(&format!(r#"style="{style}""#), "Ixo ab");
+    let underline = render_with("text-decoration: underline");
+    assert!(bytes(&underline) == bytes(&render_with("text-decoration-line: underline")));
+    assert!(bytes(&underline) != bytes(&render_with("text-decoration-line: line-through")));
+    assert!(bytes(&underline) != bytes(&render_with("text-decoration-line: underline line-through")));
+    assert!(bytes(&render_with("text-decoration-line: underline; text-decoration: none")) == bytes(&render_with("")));
+    assert!(bytes(&render_with("text-decoration: none; text-decoration-line: underline")) == bytes(&underline));
 }

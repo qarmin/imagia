@@ -3,7 +3,7 @@
 //! Layers are skipped, Lab is refused. The encoder writes the merged image only (`PackBits` or raw).
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "psd";
 

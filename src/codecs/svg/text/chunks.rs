@@ -1,7 +1,7 @@
 //! Splits the content of a `text` element into chunks (runs that start at an absolute position) of spans (runs with
 //! one style), and resolves the per-character positions, offsets and rotations.
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -36,14 +36,19 @@ struct CharPosition {
     dy: Option<f32>,
 }
 
+use super::decoration::Extent;
+
 impl<'a> Builder<'a> {
     fn decoration_style(&mut self, frame: &Frame<'a>, in_clip: bool) -> Result<DecorationStyle> {
         let (fill, stroke) = self.span_paints(&frame.scope, frame.node, in_clip)?;
+        let units = frame.scope.units();
         Ok(DecorationStyle {
             fill,
             stroke,
             stroke_first: frame.scope.style.stroke_first(),
             line_style: super::decoration::LineStyle::of(&frame.props),
+            thickness: Extent::of(&frame.props, "text-decoration-thickness", &units),
+            offset: Extent::of(&frame.props, "text-underline-offset", &units),
         })
     }
 
@@ -149,17 +154,20 @@ impl<'a> Builder<'a> {
             fill,
             stroke,
             stroke_first: frame.scope.style.stroke_first(),
-            font: font_of(walk, index),
+            font: font_of(walk, index, frame.scope.style.options.default_font_family.as_deref()),
             size,
             caps: FontVariantCaps::parse(
                 walk.find(index, "font-variant-caps")
                     .or_else(|| walk.find(index, "font-variant")),
             ),
             transform: TextTransform::parse(walk.find(index, "text-transform")),
-            features: features::resolve(
-                walk.find(index, "font-variant-numeric"),
-                walk.find(index, "font-feature-settings"),
-            ),
+            features: features::resolve(&features::Sources {
+                numeric: walk.find(index, "font-variant-numeric"),
+                ligatures: walk.find(index, "font-variant-ligatures"),
+                east_asian: walk.find(index, "font-variant-east-asian"),
+                position: walk.find(index, "font-variant-position"),
+                settings: walk.find(index, "font-feature-settings"),
+            }),
             kerning,
             bidi: BidiStyle::parse(walk.find(index, "direction"), walk.find(index, "unicode-bidi")),
             optical_sizing,
@@ -299,7 +307,16 @@ impl<'a> Builder<'a> {
             Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr") => WritingMode::TopToBottom,
             _ => WritingMode::LeftToRight,
         };
-        let anti_alias = !matches!(walk.find(0, "text-rendering"), Some("optimizeSpeed"));
+        let anti_alias =
+            scope
+                .style
+                .options
+                .force_text_antialias
+                .unwrap_or_else(|| match walk.find(0, "text-rendering") {
+                    Some("optimizeSpeed") => false,
+                    Some(_) => true,
+                    None => !scope.style.options.aliased_text,
+                });
         Ok(Layout {
             chunks: state.chunks,
             dx: positions.iter().map(|p| p.dx.unwrap_or(0.0)).collect(),
@@ -359,7 +376,7 @@ impl<'a> Builder<'a> {
             state.chars += count;
             return Ok(());
         };
-        let style = Rc::new(style);
+        let style = Arc::new(style);
         let vertical = matches!(
             walk.find(0, "writing-mode"),
             Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr")
@@ -422,7 +439,7 @@ impl<'a> Builder<'a> {
 
     fn is_shown(node: Node<'a, 'a>, props: &Props<'a>, scope: &Scope) -> bool {
         props.get("display") != Some("none")
-            && crate::codecs::svg::build::conditions_pass(node)
+            && crate::codecs::svg::build::conditions_pass(node, scope.style.options)
             && crate::codecs::svg::build::transform_at_origin(
                 props.get("transform"),
                 props.get("transform-origin"),

@@ -130,3 +130,32 @@ fn embedding_exif_and_xmp_into_a_sequence_moves_the_sample_offsets() {
         assert_eq!(rest.len(), before.len(), "{name}");
     }
 }
+
+#[test]
+fn frame_iterator_gives_the_same_frames_as_frames() {
+    for name in ["anim", "anim-alpha"] {
+        let bytes = std::fs::read(dir().join(format!("{name}.avif"))).unwrap();
+        let eager = Decode::new(&bytes).frames().unwrap();
+        let lazy: Vec<_> = Decode::new(&bytes).frame_iter().unwrap().map(Result::unwrap).collect();
+        assert_eq!(lazy.len(), eager.len(), "{name}");
+        for (a, b) in lazy.iter().zip(&eager) {
+            assert_eq!(a.delay_ms, b.delay_ms);
+            assert_eq!(a.image.samples_u16(), b.image.samples_u16());
+        }
+    }
+}
+
+#[test]
+fn dropping_the_frame_iterator_early_and_broken_files_are_fine() {
+    let bytes = std::fs::read(dir().join("anim.avif")).unwrap();
+    let mut iter = Decode::new(&bytes).frame_iter().unwrap();
+    iter.next().unwrap().unwrap();
+    drop(iter);
+    assert!(Decode::new(&bytes[..40]).frame_iter().is_err());
+    let limits = imagia::Limits::default();
+    for len in (0..bytes.len()).step_by(97) {
+        if let Ok(iter) = Decode::new(&bytes[..len]).limits(limits).frame_iter() {
+            let _ = iter.count();
+        }
+    }
+}

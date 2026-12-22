@@ -1,7 +1,5 @@
-use std::{
-    ops::Range,
-    sync::{Mutex, PoisonError},
-};
+use core::ops::Range;
+use std::sync::{Mutex, PoisonError};
 
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
@@ -91,6 +89,7 @@ struct Band<'a> {
     region: SourceBox,
     width: u32,
     height: u32,
+    mul_div_alpha: bool,
 }
 
 impl Band<'_> {
@@ -99,12 +98,17 @@ impl Band<'_> {
         let step = h / f64::from(self.height);
         let mut dst = FirImage::from_slice_u8(self.width, rows.end - rows.start, out, self.pt)
             .map_err(|e| Error::InvalidArgument(e.to_string()))?;
-        let options = ResizeOptions::new().resize_alg(self.alg).crop(
-            left,
-            top + step * f64::from(rows.start),
-            w,
-            step * f64::from(rows.end - rows.start),
-        );
+        let band_top = top + step * f64::from(rows.start);
+        // step * height can round past h, and the resizer rejects a crop box that ends a hair below the image
+        let band_bottom = if rows.end == self.height {
+            top + h
+        } else {
+            (top + step * f64::from(rows.end)).min(top + h)
+        };
+        let options = ResizeOptions::new()
+            .resize_alg(self.alg)
+            .use_alpha(self.mul_div_alpha)
+            .crop(left, band_top, w, band_bottom - band_top);
         Resizer::new()
             .resize(self.src, &mut dst, &options)
             .map_err(|e| Error::InvalidArgument(e.to_string()))
@@ -140,6 +144,11 @@ impl Image {
         self.resize_region(None, width, height, filter, 1)
     }
 
+    /// [`Image::resize`] of a picture whose colour is already multiplied by its alpha: every channel is resampled as it is.
+    pub fn resize_premultiplied(&self, width: u32, height: u32, filter: Filter) -> Result<Self> {
+        self.resize_band(None, width, height, filter, 1, false)
+    }
+
     /// [`Image::resize`] with the output rows spread over up to `threads` threads (0 = all cores); each band is rounded on its own, so samples may differ from one pass by a level or two.
     pub fn resize_threads(&self, width: u32, height: u32, filter: Filter, threads: usize) -> Result<Self> {
         self.resize_region(None, width, height, filter, threads)
@@ -171,6 +180,18 @@ impl Image {
         filter: Filter,
         threads: usize,
     ) -> Result<Self> {
+        self.resize_band(source, width, height, filter, threads, self.color().has_alpha())
+    }
+
+    fn resize_band(
+        &self,
+        source: Option<SourceBox>,
+        width: u32,
+        height: u32,
+        filter: Filter,
+        threads: usize,
+        mul_div_alpha: bool,
+    ) -> Result<Self> {
         if width == 0 || height == 0 {
             return Err(Error::InvalidArgument("resize to an empty image".into()));
         }
@@ -189,7 +210,7 @@ impl Image {
         let pt = pixel_type(self.color(), wide);
         let max = u32::from(self.max_value());
         // the library premultiplies with 16-bit arithmetic, so alpha of a shallower picture has to span 0..=65535
-        let stretch = wide && self.color().has_alpha() && max != u32::from(u16::MAX);
+        let stretch = wide && mul_div_alpha && max != u32::from(u16::MAX);
         let stretched;
         let bytes: &[u8] = match self.pixels() {
             Pixels::U8(v) => v,
@@ -211,6 +232,7 @@ impl Image {
             region,
             width,
             height,
+            mul_div_alpha,
         };
         let row_samples = width as usize * self.color().channels();
         let pixels = if wide {
@@ -298,6 +320,18 @@ mod tests {
             (Pixels::U8(x), Pixels::U8(y)) => x.iter().zip(y).map(|(p, q)| u32::from(p.abs_diff(*q))).max().unwrap(),
             (Pixels::U16(x), Pixels::U16(y)) => x.iter().zip(y).map(|(p, q)| u32::from(p.abs_diff(*q))).max().unwrap(),
             _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn heights_whose_step_rounds_past_the_source_resize() {
+        // 250 / 229 * 229 is a hair above 250 in f64, which the resizer took for a crop box below the image
+        for (w, h, out_w, out_h) in [(280, 250, 256, 229), (360, 250, 256, 178)] {
+            let image = Image::from_u8(w, h, ColorType::Rgb, vec![100; (w * h * 3) as usize]).unwrap();
+            for threads in [1, 3] {
+                let resized = image.resize_threads(out_w, out_h, Filter::Lanczos3, threads).unwrap();
+                assert_eq!((resized.width(), resized.height()), (out_w, out_h));
+            }
         }
     }
 

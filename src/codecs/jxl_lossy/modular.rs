@@ -42,7 +42,7 @@ pub(crate) fn write_leaf_stream(
             Node::Decision { .. } => None,
         })
         .collect();
-    write_tree(out, tree_nodes, false);
+    write_tree(out, tree_nodes, Transform::None);
     let tokens: Vec<(u32, u32)> = if all_zero {
         vec![(0, 0)]
     } else {
@@ -72,17 +72,65 @@ pub(crate) fn write_leaf_stream(
     coder.write_stream(out, if all_zero { &[] } else { &tokens });
 }
 
-/// Stream header (global tree not used, default weighted predictor parameters, no transforms) and the tree.
-fn write_tree(out: &mut BitSink, tree_nodes: &[Node], rct: bool) {
+/// The transform a stream declares (the caller has applied it to the samples).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Transform {
+    None,
+    /// RCT of type 6 (`YCoCg`) over the first three channels.
+    Rct,
+    /// A palette of `nb_colours` entries over the first `num_c` channels, no deltas; the meta channel (`nb_colours` x `num_c`) comes first in the channel list.
+    Palette {
+        num_c: usize,
+        nb_colours: usize,
+    },
+}
+
+const BEGIN_CHANNEL_BITS: u32 = 3;
+const NUM_C_SELECTORS: [usize; 3] = [1, 3, 4];
+const NUM_C_BITS: u32 = 13;
+const SHORT_COLOURS_BITS: u32 = 8;
+const LONG_COLOURS_BITS: u32 = 10;
+const LONG_COLOURS_OFFSET: usize = 256;
+const D_PRED_BITS: u32 = 4;
+
+fn write_palette_header(out: &mut BitSink, num_c: usize, nb_colours: usize) {
+    out.put(2, 1);
+    out.put(2, 0);
+    out.put(BEGIN_CHANNEL_BITS, 0);
+    if let Some(selector) = NUM_C_SELECTORS.iter().position(|&n| n == num_c) {
+        out.put(2, selector as u64);
+    } else {
+        out.put(2, 3);
+        out.put(NUM_C_BITS, (num_c - 1) as u64);
+    }
+    if nb_colours < LONG_COLOURS_OFFSET {
+        out.put(2, 0);
+        out.put(SHORT_COLOURS_BITS, nb_colours as u64);
+    } else {
+        out.put(2, 1);
+        out.put(LONG_COLOURS_BITS, (nb_colours - LONG_COLOURS_OFFSET) as u64);
+    }
+    out.put(2, 0);
+    out.put(D_PRED_BITS, 0);
+}
+
+/// Stream header (global tree not used, default weighted predictor parameters, the transform) and the tree.
+fn write_tree(out: &mut BitSink, tree_nodes: &[Node], transform: Transform) {
     out.flag(false);
     out.flag(true);
-    // With `rct`: one transform, RCT from channel 0 of type 6 (YCoCg).
-    out.put(2, u64::from(rct));
-    if rct {
-        out.put(2, 0);
-        out.put(2, 0);
-        out.put(3, 0);
-        out.put(2, 0);
+    match transform {
+        Transform::None => out.put(2, 0),
+        Transform::Rct => {
+            out.put(2, 1);
+            out.put(2, 0);
+            out.put(2, 0);
+            out.put(3, 0);
+            out.put(2, 0);
+        }
+        Transform::Palette { num_c, nb_colours } => {
+            out.put(2, 1);
+            write_palette_header(out, num_c, nb_colours);
+        }
     }
     let mut tree: Vec<(u32, u32)> = Vec::new();
     for node in tree_nodes {
@@ -173,13 +221,13 @@ pub(crate) const PROPERTY_MAX_ERROR: u32 = 15;
 
 /// Complete stream of `channels` coded with `tree` and the default weighted predictor.
 pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tree: &Tree) {
-    write_adaptive_stream_with(out, channels, tree, false);
+    write_adaptive_stream_with(out, channels, tree, Transform::None);
 }
 
-/// Like `write_adaptive_stream`; `rct` declares the `YCoCg` transform over the first three channels (which the caller has applied).
-pub(crate) fn write_adaptive_stream_with(out: &mut BitSink, channels: &[Channel], tree: &Tree, rct: bool) {
+/// Like `write_adaptive_stream`; `transform` is declared in the header (the caller has applied it).
+pub(crate) fn write_adaptive_stream_with(out: &mut BitSink, channels: &[Channel], tree: &Tree, transform: Transform) {
     let flat = flatten(tree);
-    write_tree(out, &flat.nodes, rct);
+    write_tree(out, &flat.nodes, transform);
     let mut tokens: Vec<(u32, u32)> = Vec::new();
     for (index, c) in channels.iter().enumerate() {
         let mut weighted = Weighted::new(c.width, WpHeader::default_params());
@@ -219,12 +267,12 @@ pub(crate) fn write_adaptive_stream_with(out: &mut BitSink, channels: &[Channel]
 
 /// The header, tree and entropy code of a stream without samples (the global stream of a frame whose extra channels all live in group streams).
 pub(crate) fn write_empty_stream(out: &mut BitSink, tree: &Tree) {
-    write_empty_stream_with(out, tree, false);
+    write_empty_stream_with(out, tree, Transform::None);
 }
 
-pub(crate) fn write_empty_stream_with(out: &mut BitSink, tree: &Tree, rct: bool) {
+pub(crate) fn write_empty_stream_with(out: &mut BitSink, tree: &Tree, transform: Transform) {
     let flat = flatten(tree);
-    write_tree(out, &flat.nodes, rct);
+    write_tree(out, &flat.nodes, transform);
     let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
     let mut coder = Coder::build_ans(leaves, [&[][..]]);
     coder.write_header(out);

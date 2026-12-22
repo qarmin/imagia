@@ -8,7 +8,7 @@ use super::{
     enc::NATURAL_ORDER,
     exif_patch::{replace_thumbnail, reset_orientation, update_dimensions},
 };
-use crate::{Error, Limits, Result, codecs::jpeg_huffman::optimal_table, ops::Orientation};
+use crate::{Error, Limits, Result, codecs::jpeg_huffman::optimal_table, ops::Orientation, prelude::*};
 
 const CODEC: &str = "jpeg";
 

@@ -258,7 +258,7 @@ unsafe fn matrix_row_avx2(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_ro
 /// Same arithmetic as the scalar code (no fused operations), so the AVX2 build gives identical bytes.
 fn matrix_row(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f32], row: &mut [u8]) {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
+    if crate::cpu::cpu_has!("avx2") {
         // SAFETY: AVX2 support was just detected.
         unsafe { matrix_row_avx2(k, luma_row, cb_row, cr_row, row) };
         return;
@@ -276,7 +276,7 @@ fn expand_chroma_body(src: &[u16], sx: u32, c_mid: f32, c_scale: f32, first: usi
 /// Nearest-neighbour horizontal upsampling of one chroma row to centred, scaled `f32` samples.
 fn expand_chroma(src: &[u16], sx: u32, c_mid: f32, c_scale: f32, out: &mut [f32]) {
     #[cfg(target_arch = "x86_64")]
-    if sx <= 1 && std::is_x86_feature_detected!("avx2") {
+    if sx <= 1 && crate::cpu::cpu_has!("avx2") {
         // SAFETY: AVX2 support was just detected.
         unsafe { expand_chroma_avx2(src, sx, c_mid, c_scale, out) };
         return;

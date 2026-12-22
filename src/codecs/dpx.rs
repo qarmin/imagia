@@ -3,7 +3,7 @@
 //! Encodes 8, 10 (method A) and 16-bit gray, RGB and RGBA.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "dpx";
 const HEADER: usize = 2048;

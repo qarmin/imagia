@@ -2,25 +2,36 @@
 //! renders to RGBA8. Only XML and CSS parsing are crates; the attribute grammar (`attr/`), the path data, what the file
 //! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, `HarfRust` shaping, skrifa outlines).
 
+mod api;
 mod attr;
 mod build;
 mod css;
+mod css_animation;
+mod css_calc;
+mod css_geometry;
 mod css_media;
+mod css_shape;
 mod css_var;
 mod filter;
+mod fit;
 mod font_shorthand;
+mod hit;
 mod image;
 mod linear_rgb;
 mod marker_angles;
 mod markers;
+mod options;
 mod pathdata;
 mod props;
 mod raster;
+mod recolor;
 mod refs;
 mod render;
 mod render_filter;
 pub(crate) mod resources;
 mod shapes;
+mod shapes_api;
+mod smil;
 mod style;
 mod text;
 mod transform_box;
@@ -29,7 +40,10 @@ mod units;
 pub(crate) use units::Metrics;
 mod viewbox;
 
+pub use api::{SvgBox, SvgElement, SvgFit, SvgGlyphBox, SvgTree};
+pub use options::{SvgOptions, SvgResolver};
 use roxmltree::{Document, ParsingOptions};
+pub use shapes_api::{SvgPaint, SvgSegment, SvgShape};
 pub use text::SvgFonts;
 
 use super::DecodeOptions;
@@ -56,7 +70,7 @@ fn with_document<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> 
 }
 
 fn parse_text<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Result<T>) -> Result<T> {
-    let text = std::str::from_utf8(bytes).map_err(|_| Error::corrupt(CODEC, "not UTF-8 text"))?;
+    let text = core::str::from_utf8(bytes).map_err(|_| Error::corrupt(CODEC, "not UTF-8 text"))?;
     let text = text.strip_prefix(UTF8_BOM).unwrap_or(text);
     let options = ParsingOptions {
         allow_dtd: true,
@@ -73,12 +87,49 @@ fn parse_text<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Res
 
 fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
     with_document(bytes, |doc, root| {
-        let mut builder = build::Builder::new(doc);
-        builder.font_set = options.svg_fonts.cloned();
-        builder.base_dir = options.svg_base_dir;
-        builder.metrics = options.svg_metrics;
-        builder.root(root)
+        let time = options.svg_metrics.time;
+        if let Some(xml) = time.and_then(|t| smil::animated_source(doc, t)) {
+            return parse_text(xml.as_bytes(), |doc, root| build_with_css_geometry(doc, root, options));
+        }
+        build_with_css_geometry(doc, root, options)
     })
+}
+
+fn build_with_css_geometry(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) -> Result<tree::Tree> {
+    match css_geometry::rewritten(doc, options) {
+        Some(xml) => parse_text(xml.as_bytes(), |doc, root| build_tree(doc, root, options)),
+        None => build_tree(doc, root, options),
+    }
+}
+
+fn build_tree(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) -> Result<tree::Tree> {
+    let mut builder = build::Builder::new(doc);
+    builder.font_set = options.svg_fonts.cloned();
+    builder.base_dir = options.svg_base_dir;
+    builder.metrics = options.svg_metrics;
+    builder.apply_limits(options.svg_metrics.options);
+    if let Some(css) = &options.svg_metrics.options.stylesheet {
+        builder.sheet.parse_more(css);
+    }
+    builder.root(root)
+}
+
+/// See [`crate::SvgTree::animation_duration`].
+fn animation_duration(bytes: &[u8]) -> Option<f64> {
+    with_document(bytes, |doc, root| {
+        let sheet = props::parse_stylesheets(root);
+        let css = doc
+            .descendants()
+            .filter(roxmltree::Node::is_element)
+            .filter_map(|node| props::collect(node, &sheet, None).animation_end(&sheet))
+            .reduce(f64::max);
+        Ok(match (smil::end_time(doc), css) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        })
+    })
+    .ok()
+    .flatten()
 }
 
 /// A document used as an `image`: it cannot embed SVG images itself, so nesting is bounded.
@@ -143,7 +194,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let ratio = options.scale.ratio();
         (ratio, ratio)
     };
-    let canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
+    let mut canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
+    if let Some(background) = options.svg_metrics.options.background {
+        canvas.put_blended(background, tree.root.blend);
+    }
     let rgba = canvas.into_straight();
     Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(rgba))
 }

@@ -1,7 +1,7 @@
 //! Directions of the vertices of a path for `orient="auto"`, following usvg (zero-length segments fall back to the
 //! neighbouring ones and the end of a closed sub-path joins its start).
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::raster::{Point, Segment as PathSegment};
 

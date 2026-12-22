@@ -2,12 +2,11 @@
 //! carries the significance and signs of the neighbours, so the contexts are table lookups; the result equals
 //! `t1::decode_block_half` (tested against it).
 
-use std::sync::OnceLock;
-
 use super::{
     mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT},
     t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context},
 };
+use crate::{prelude::*, sync::OnceLock};
 
 const NEIGHBOURS: u32 = 0xFF;
 const N: u32 = 1;
@@ -30,14 +29,14 @@ struct Tables {
 }
 
 fn build_tables(orientation: Orientation) -> Tables {
-    let zero = std::array::from_fn(|n| {
+    let zero = core::array::from_fn(|n| {
         let bit = |m: u32| u8::from(n as u32 & m != 0);
         let h = bit(W) + bit(E);
         let v = bit(N) + bit(S);
         let d = bit(NW) + bit(NE) + bit(SW) + bit(SE);
         zero_coding_context(orientation, h, v, d) as u8
     });
-    let sign = std::array::from_fn(|i| {
+    let sign = core::array::from_fn(|i| {
         let contribution = |sig: usize| -> i32 {
             if i & (1 << sig) == 0 {
                 0
@@ -61,12 +60,12 @@ fn tables(orientation: Orientation) -> &'static Tables {
         [orientation as usize]
 }
 
-thread_local! {
-    static FLAGS_POOL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+crate::sync::local_static! {
+    static FLAGS_POOL: core::cell::RefCell<Vec<u32>> = core::cell::RefCell::new(Vec::new());
 }
 
 fn take_flags(len: usize) -> Vec<u32> {
-    let mut v = FLAGS_POOL.with(|p| std::mem::take(&mut *p.borrow_mut()));
+    let mut v = FLAGS_POOL.with(|p| core::mem::take(&mut *p.borrow_mut()));
     v.clear();
     v.resize(len, 0);
     v
@@ -271,7 +270,7 @@ pub(super) fn decode_block_half(
         }
         kind = (kind + 1) % 3;
     }
-    let mut values = std::mem::take(&mut d.values);
+    let mut values = core::mem::take(&mut d.values);
     for (row, flags) in values.chunks_exact_mut(w).zip(d.flags.chunks_exact(stride).skip(1)) {
         for (v, &f) in row.iter_mut().zip(&flags[1..]) {
             if f & NEG != 0 {
@@ -279,7 +278,7 @@ pub(super) fn decode_block_half(
             }
         }
     }
-    FLAGS_POOL.with(|p| *p.borrow_mut() = std::mem::take(&mut d.flags));
+    FLAGS_POOL.with(|p| *p.borrow_mut() = core::mem::take(&mut d.flags));
     values
 }
 
@@ -469,6 +468,6 @@ pub(super) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation
         }
         kind = (kind + 1) % 3;
     }
-    FLAGS_POOL.with(|p| *p.borrow_mut() = std::mem::take(&mut e.flags));
+    FLAGS_POOL.with(|p| *p.borrow_mut() = core::mem::take(&mut e.flags));
     (e.mq.finish(), numbps, passes)
 }

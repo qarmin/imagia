@@ -2,7 +2,7 @@
 //!
 //! The 1D inverse DCT of size `n` is `out[i] = sum_k m[i][k] * c[k]` with `m[i][0] = 1` and `m[i][k] = sqrt(2) cos(pi (2i + 1) k / (2n))`; the forward one is its transpose divided by `n`. Written as plain matrix products first, a fast recursive version can replace `idct_1d` later.
 
-use std::sync::OnceLock;
+use crate::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TransformType {
@@ -197,8 +197,8 @@ fn matrix(n: usize) -> &'static [f32] {
         let mut m = vec![0f32; n * n];
         for i in 0..n {
             for k in 0..n {
-                let scale = if k == 0 { 1.0 } else { std::f64::consts::SQRT_2 };
-                let angle = std::f64::consts::PI * ((2 * i + 1) * k) as f64 / (2 * n) as f64;
+                let scale = if k == 0 { 1.0 } else { core::f64::consts::SQRT_2 };
+                let angle = core::f64::consts::PI * ((2 * i + 1) * k) as f64 / (2 * n) as f64;
                 m[i * n + k] = (scale * angle.cos()) as f32;
             }
         }
@@ -216,8 +216,8 @@ fn twiddles(n: usize) -> &'static [f32] {
     TWIDDLES[n.trailing_zeros() as usize].get_or_init(|| {
         (0..n / 2)
             .map(|i| {
-                (1.0 / (std::f64::consts::SQRT_2 * (std::f64::consts::PI * (2 * i + 1) as f64 / (2 * n) as f64).cos()))
-                    as f32
+                (1.0 / (core::f64::consts::SQRT_2
+                    * (core::f64::consts::PI * (2 * i + 1) as f64 / (2 * n) as f64).cos())) as f32
             })
             .collect()
     })
@@ -244,7 +244,7 @@ fn idct_1d(input: &[f32], out: &mut [f32], scratch: &mut [f32]) {
     }
     odd[0] = input[1];
     for j in 1..h {
-        odd[j] = (input[2 * j + 1] + input[2 * j - 1]) * std::f32::consts::FRAC_1_SQRT_2;
+        odd[j] = (input[2 * j + 1] + input[2 * j - 1]) * core::f32::consts::FRAC_1_SQRT_2;
     }
     idct_1d(even, even_out, rest);
     idct_1d(odd, odd_out, rest);
@@ -331,7 +331,7 @@ macro_rules! define_idct_lanes {
     odd[..lanes].copy_from_slice(&input[lanes..2 * lanes]);
     for j in 1..h {
         for l in 0..lanes {
-            odd[j * lanes + l] = (input[(2 * j + 1) * lanes + l] + input[(2 * j - 1) * lanes + l]) * std::f32::consts::FRAC_1_SQRT_2;
+            odd[j * lanes + l] = (input[(2 * j + 1) * lanes + l] + input[(2 * j - 1) * lanes + l]) * core::f32::consts::FRAC_1_SQRT_2;
         }
     }
     // SAFETY: the recursive call needs the same target features as the caller, which the caller already has.
@@ -357,7 +357,7 @@ define_idct_lanes!(idct_lanes_avx2, #[target_feature(enable = "avx2")]);
 
 fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lanes: usize) {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
+    if crate::cpu::cpu_has!("avx2") {
         // SAFETY: AVX2 was detected on this CPU.
         unsafe { idct_lanes_avx2(input, out, scratch, n, lanes) };
         return;
@@ -399,7 +399,7 @@ pub(crate) fn idct_2d(buf: &mut [f32], stride: usize, w: usize, h: usize) {
         return;
     }
     thread_local! {
-        static BUFFERS: std::cell::RefCell<[Vec<f32>; 3]> = const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+        static BUFFERS: core::cell::RefCell<[Vec<f32>; 3]> = const { core::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
     }
     BUFFERS.with_borrow_mut(|buffers| {
         let [a, b, scratch] = buffers;
@@ -643,7 +643,7 @@ const AFV_BASIS: [[f32; 16]; 16] = [
     [0.876902929799142, 0.2206518106944235, -0.10140050393753763, -0.1014005039375375, 0.2206518106944236, -0.10140050393753777, -0.10140050393753772, -0.10140050393753763, -0.10140050393753758, -0.10140050393753769, -0.1014005039375375, -0.10140050393753768, -0.10140050393753768, -0.10140050393753759, -0.10140050393753763, -0.10140050393753741],
     [0.0, 0.0, 0.40670075830260755, 0.44444816619734445, 0.0, 0.0, 0.19574399372042936, 0.2929100136981264, -0.40670075830260716, -0.19574399372042872, 0.0, 0.11379074460448091, -0.44444816619734384, -0.29291001369812636, -0.1137907446044814, 0.0],
     [0.0, 0.0, -0.21255748058288748, 0.3085497062849767, 0.0, 0.4706702258572536, -0.1621205195722993, 0.0, -0.21255748058287047, -0.16212051957228327, -0.47067022585725277, -0.1464291867126764, 0.3085497062849487, 0.0, -0.14642918671266536, 0.4251149611657548],
-    [0.0, -0.7071067811865474, 0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [0.0, -0.7071067811865474, 0.0, 0.0, core::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     [-0.4105377591765233, 0.6235485373547691, -0.06435071657946274, -0.06435071657946266, 0.6235485373547694, -0.06435071657946284, -0.0643507165794628, -0.06435071657946274, -0.06435071657946272, -0.06435071657946279, -0.06435071657946266, -0.06435071657946277, -0.06435071657946277, -0.06435071657946273, -0.06435071657946274, -0.0643507165794626],
     [0.0, 0.0, -0.4517556589999482, 0.15854503551840063, 0.0, -0.04038515160822202, 0.0074182263792423875, 0.39351034269210167, -0.45175565899994635, 0.007418226379244351, 0.1107416575309343, 0.08298163094882051, 0.15854503551839705, 0.3935103426921022, 0.0829816309488214, -0.45175565899994796],
     [0.0, 0.0, -0.304684750724869, 0.5112616136591823, 0.0, 0.0, -0.290480129728998, -0.06578701549142804, 0.304684750724884, 0.2904801297290076, 0.0, -0.23889773523344604, -0.5112616136592012, 0.06578701549142545, 0.23889773523345467, 0.0],

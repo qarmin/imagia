@@ -124,7 +124,7 @@ fn diamond(m: &RawMosaic, interleaved: bool) -> RawMosaic {
 
 /// Output size: `(fuji_width - 1) * sqrt 2` by `rows / 2 * sqrt 2`, rounded down.
 fn output_size(fuji_width: usize, rows: usize) -> (usize, usize) {
-    let r2 = std::f64::consts::SQRT_2;
+    let r2 = core::f64::consts::SQRT_2;
     (
         ((fuji_width - 1) as f64 * r2) as usize,
         ((rows / 2) as f64 * r2) as usize,
@@ -141,7 +141,7 @@ pub(super) fn develop(m: &RawMosaic, interleaved: bool, tone: Tone, threads: usi
     let linear = picture.samples_u16();
     let table = develop::output_table(tone);
     let (out_w, out_h) = output_size(fuji_width, rows);
-    let step = std::f64::consts::FRAC_1_SQRT_2;
+    let step = core::f64::consts::FRAC_1_SQRT_2;
     let mut out = vec![0_u16; out_w * out_h * 3];
     crate::threading::for_each_chunk_mut(&mut out, out_w * 3 * 32, threads, |band, chunk| {
         for (r, line) in chunk.chunks_exact_mut(out_w * 3).enumerate() {
@@ -175,12 +175,12 @@ pub(super) fn colour_proxy(m: &RawMosaic, interleaved: bool) -> Option<RawMosaic
     if w < 8 || h < 8 {
         return None;
     }
-    let step = std::f64::consts::FRAC_1_SQRT_2;
+    let step = core::f64::consts::FRAC_1_SQRT_2;
     let mut samples = Vec::with_capacity(w * h * 3);
     for py in 0..h {
         for px in 0..w {
             let col = ((4 * px + 2) as f64 * step) as usize & !1;
-            let row = ((4 * py + 2) as f64 * std::f64::consts::SQRT_2) as usize & !3;
+            let row = ((4 * py + 2) as f64 * core::f64::consts::SQRT_2) as usize & !3;
             let (col, row) = (col.min(fuji_width - 2), row.min(rows - 4));
             let mut sums = [0_u32; 3];
             let mut counts = [0_u32; 3];

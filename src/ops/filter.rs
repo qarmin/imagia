@@ -1,7 +1,7 @@
 //! Neighbourhood filters, histogram equalisation, trimming and bilevel conversion; all work on every bit depth by
 //! going through `u16` samples. Filters leave an alpha channel alone and clamp coordinates at the image edge.
 
-use crate::{ColorType, Error, Image, Pixels, Result, threading::for_each_chunk_mut};
+use crate::{ColorType, Error, Image, Pixels, Result, prelude::*, threading::for_each_chunk_mut};
 
 fn color_channels(image: &Image) -> usize {
     image.channels() - usize::from(image.color().has_alpha())

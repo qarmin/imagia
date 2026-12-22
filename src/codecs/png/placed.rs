@@ -1,7 +1,7 @@
 //! APNG frames written as given by the caller: own rectangle, dispose and blend operations.
 
 use super::{CODEC, DEFAULT, SIGNATURE, compress_rows, write_chunk};
-use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result};
+use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result, prelude::*};
 
 const DELAY_DENOMINATOR: u16 = 1000;
 const MAX_DELAY: u32 = 65535;

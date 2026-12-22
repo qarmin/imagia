@@ -67,7 +67,7 @@ fn group_noise(width: usize, height: usize, seed0: u64, seed1: u64) -> [Vec<f32>
     let batches_per_row = width.div_ceil(LANES * 2);
     let stride = batches_per_row * LANES * 2;
     let mut rng = XorShift128Plus::new(seed0, seed1);
-    std::array::from_fn(|_| {
+    core::array::from_fn(|_| {
         let mut out = Vec::with_capacity(width * height);
         let mut row = vec![0.0f32; stride];
         for _ in 0..height {
@@ -112,7 +112,7 @@ pub(crate) fn synthesize(
         group_noise(group_dim.min(width - x0), group_dim.min(height - y0), seed0, seed1)
     });
 
-    let mut raw: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.0f32; width * height]);
+    let mut raw: [Vec<f32>; 3] = core::array::from_fn(|_| vec![0.0f32; width * height]);
     for (id, group) in groups.iter().enumerate() {
         let x0 = (id % groups_per_row) * group_dim;
         let y0 = (id / groups_per_row) * group_dim;
@@ -128,10 +128,10 @@ pub(crate) fn synthesize(
     let jobs: Vec<(usize, usize)> = (0..3).flat_map(|c| (0..height).map(move |y| (c, y))).collect();
     let rows = map_parallel(&jobs, threads, |&(c, y)| {
         let src = &raw[c];
-        let ys: [usize; 5] = std::array::from_fn(|i| mirror(y as isize + i as isize - 2, height));
+        let ys: [usize; 5] = core::array::from_fn(|i| mirror(y as isize + i as isize - 2, height));
         (0..width)
             .map(|x| {
-                let xs: [usize; 5] = std::array::from_fn(|i| mirror(x as isize + i as isize - 2, width));
+                let xs: [usize; 5] = core::array::from_fn(|i| mirror(x as isize + i as isize - 2, width));
                 let mut sum = 0.0f32;
                 for &yy in &ys {
                     for &xx in &xs {
@@ -142,7 +142,7 @@ pub(crate) fn synthesize(
             })
             .collect::<Vec<f32>>()
     });
-    let mut out: [Vec<f32>; 3] = std::array::from_fn(|_| Vec::with_capacity(width * height));
+    let mut out: [Vec<f32>; 3] = core::array::from_fn(|_| Vec::with_capacity(width * height));
     for ((c, _), row) in jobs.iter().zip(rows) {
         out[*c].extend_from_slice(&row);
     }
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn zero_lut_adds_nothing() {
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| SamplePlane {
+        let mut planes: [SamplePlane; 3] = core::array::from_fn(|_| SamplePlane {
             width: 2,
             height: 2,
             data: vec![0.5; 4],

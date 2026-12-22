@@ -1,6 +1,6 @@
 //! Lengths: conversion of CSS units to user units (pixels at 96 dpi).
 
-use std::str::FromStr;
+use core::str::FromStr;
 
 use roxmltree::Node;
 
@@ -20,6 +20,9 @@ pub(super) const DEFAULT_FONT_SIZE: f64 = 12.0;
 pub(crate) struct Metrics {
     pub dpi: f64,
     pub font_size: f64,
+    pub options: &'static super::options::SvgOptions,
+    /// The moment SMIL animations are drawn at; kept out of the interned options so that frames do not leak one copy each.
+    pub time: Option<f64>,
 }
 
 impl Default for Metrics {
@@ -27,6 +30,8 @@ impl Default for Metrics {
         Self {
             dpi: DPI,
             font_size: DEFAULT_FONT_SIZE,
+            options: &super::options::DEFAULT_OPTIONS,
+            time: None,
         }
     }
 }

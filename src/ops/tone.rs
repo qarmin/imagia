@@ -1,6 +1,6 @@
 //! Exposure and tone mapping for [`FloatImage`]: the develop step from scene-linear floats to displayable 0..1 values.
 
-use crate::{Error, FloatImage, Result};
+use crate::{Error, FloatImage, Result, prelude::*};
 
 const ACES_A: f32 = 2.51;
 const ACES_B: f32 = 0.03;

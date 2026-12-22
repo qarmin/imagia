@@ -3,9 +3,8 @@
 // LICENSE_THIRD_PARTY. This port was changed (Rust, no libjpeg API) and is not endorsed by the original authors.
 
 //! Sequential arithmetic entropy encoding (ITU-T T.81 annex D and F, libjpeg-turbo `jcarith.c`), default conditioning.
-
 use super::{enc::Stored, prog::coefficients};
-use crate::codecs::jpeg_arith::TABLE;
+use crate::{codecs::jpeg_arith::TABLE, prelude::*};
 
 struct Encoder {
     out: Vec<u8>,
@@ -104,12 +103,12 @@ impl Encoder {
             if self.ct == 0 {
                 let temp = self.c >> 19;
                 match temp.cmp(&0xFF) {
-                    std::cmp::Ordering::Greater => {
+                    core::cmp::Ordering::Greater => {
                         self.overflow();
                         self.buffer = (temp & 0xFF) as i32;
                     }
-                    std::cmp::Ordering::Equal => self.sc += 1,
-                    std::cmp::Ordering::Less => {
+                    core::cmp::Ordering::Equal => self.sc += 1,
+                    core::cmp::Ordering::Less => {
                         self.flush_stacked();
                         self.buffer = (temp & 0xFF) as i32;
                     }
@@ -383,7 +382,7 @@ impl Restarts {
             return;
         }
         let (fresh, fresh_stats) = new_encoder();
-        done.extend_from_slice(&std::mem::replace(e, fresh).finish());
+        done.extend_from_slice(&core::mem::replace(e, fresh).finish());
         done.extend_from_slice(&[0xFF, 0xD0 + *index]);
         *index = (*index + 1) & 7;
         *stats = fresh_stats;

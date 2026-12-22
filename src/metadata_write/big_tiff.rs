@@ -10,6 +10,7 @@ use crate::{
         COUNT_SIZE, ENTRY_SIZE, HEADER_OFFSET_AT, INLINE_SIZE, POINTER_KIND, TAG_EXIF_IFD, TAG_GPS_IFD, TAG_ICC,
         TAG_INTEROP_IFD, TAG_XMP, TYPE_BYTE, TYPE_UNDEFINED, first_directory, pointer, uint,
     },
+    prelude::*,
 };
 
 const POINTER_SIZE: usize = 8;

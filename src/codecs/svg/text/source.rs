@@ -36,10 +36,17 @@ pub(super) struct TextTree<'a> {
     pub entries: Vec<Entry<'a>>,
 }
 
-fn space_attribute(node: Node) -> Option<Space> {
-    node.attribute((XML_NS, "space")).map(|v| match v {
-        "preserve" => Space::Preserve,
+/// `white-space` (CSS only) wins over `xml:space`; `pre-line` and the wrapping values keep the default.
+fn space_of(node: Node, white_space: &impl Fn(Node) -> Option<String>) -> Option<Space> {
+    let from_css = white_space(node).map(|v| match v.trim() {
+        "pre" | "pre-wrap" | "break-spaces" => Space::Preserve,
         _ => Space::Default,
+    });
+    from_css.or_else(|| {
+        node.attribute((XML_NS, "space")).map(|v| match v {
+            "preserve" => Space::Preserve,
+            _ => Space::Default,
+        })
     })
 }
 
@@ -63,8 +70,15 @@ fn svg_element<'a>(node: Node<'a, 'a>) -> Option<Node<'a, 'a>> {
 }
 
 impl<'a> TextTree<'a> {
-    pub(super) fn new(text: Node<'a, 'a>, ids: &impl Fn(&str) -> Option<Node<'a, 'a>>) -> Self {
-        let space = text.ancestors().find_map(space_attribute).unwrap_or(Space::Default);
+    pub(super) fn new(
+        text: Node<'a, 'a>,
+        ids: &impl Fn(&str) -> Option<Node<'a, 'a>>,
+        white_space: &impl Fn(Node) -> Option<String>,
+    ) -> Self {
+        let space = text
+            .ancestors()
+            .find_map(|n| space_of(n, white_space))
+            .unwrap_or(Space::Default);
         let mut tree = Self {
             entries: vec![Entry {
                 content: Content::Element {
@@ -73,10 +87,10 @@ impl<'a> TextTree<'a> {
                 },
                 parent: None,
                 children: Vec::new(),
-                space: space_attribute(text),
+                space: space_of(text, white_space),
             }],
         };
-        tree.fill(0, text, space, ids);
+        tree.fill(0, text, space, ids, white_space);
         tree.trim(space);
         tree
     }
@@ -93,7 +107,14 @@ impl<'a> TextTree<'a> {
         index
     }
 
-    fn fill(&mut self, parent: usize, source: Node<'a, 'a>, space: Space, ids: &impl Fn(&str) -> Option<Node<'a, 'a>>) {
+    fn fill(
+        &mut self,
+        parent: usize,
+        source: Node<'a, 'a>,
+        space: Space,
+        ids: &impl Fn(&str) -> Option<Node<'a, 'a>>,
+        white_space: &impl Fn(Node) -> Option<String>,
+    ) {
         for child in source.children() {
             if child.is_text() {
                 let text = collapse(child.text().unwrap_or(""), space);
@@ -107,7 +128,7 @@ impl<'a> TextTree<'a> {
                 "textPath" if source.tag_name().name() == "text" => (ElementKind::TextPath, false),
                 _ => continue,
             };
-            let own = space_attribute(child);
+            let own = space_of(child, white_space);
             let index = self.push(parent, Content::Element { kind, node: child }, own);
             let space = own.unwrap_or(space);
             if is_tref {
@@ -115,7 +136,7 @@ impl<'a> TextTree<'a> {
                     self.push(index, Content::Text(collapse(&text, space)), None);
                 }
             } else {
-                self.fill(index, child, space, ids);
+                self.fill(index, child, space, ids, white_space);
             }
         }
     }

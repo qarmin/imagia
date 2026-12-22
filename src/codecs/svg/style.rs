@@ -1,11 +1,13 @@
 //! Inherited presentation properties (fill, stroke, colour, font size) of the element being built.
 
-use std::{rc::Rc, str::FromStr};
+use alloc::sync::Arc;
+use core::str::FromStr;
 
 use super::{
     attr::{Color, LengthUnit, Paint, PaintFallback, length_list, parse_color, parse_paint},
     props::Props,
     raster::{BlendMode, FillRule, LineCap, LineJoin},
+    tree::Pointer,
     units::{self, Axis, Metrics, Units, Viewport},
 };
 
@@ -87,7 +89,7 @@ pub(super) struct ContextPaint {
 
 #[derive(Clone)]
 pub(super) struct Style {
-    pub context: Option<Rc<ContextPaint>>,
+    pub context: Option<Arc<ContextPaint>>,
     pub fill: PaintSpec,
     pub fill_opacity: f32,
     pub fill_rule: FillRule,
@@ -101,13 +103,15 @@ pub(super) struct Style {
     pub dashes: Vec<f64>,
     pub dash_offset: f64,
     pub visible: bool,
+    pub pointer: Pointer,
     pub color: Color,
     pub font_size: f64,
     pub clip_rule: FillRule,
     pub anti_alias: bool,
     pub image_filter: super::raster::Filter,
+    pub options: &'static super::options::SvgOptions,
     pub paint_order: [PaintItem; 3],
-    pub markers: [Option<Rc<str>>; 3],
+    pub markers: [Option<Arc<str>>; 3],
     pub dpi: f64,
 }
 
@@ -135,11 +139,25 @@ impl Style {
             dashes: Vec::new(),
             dash_offset: 0.0,
             visible: true,
-            color: OPAQUE_BLACK,
+            pointer: Pointer::default(),
+            color: metrics
+                .options
+                .current_color
+                .map_or(OPAQUE_BLACK, |[red, green, blue]| Color {
+                    red,
+                    green,
+                    blue,
+                    alpha: u8::MAX,
+                }),
             font_size: metrics.font_size,
             clip_rule: FillRule::Winding,
-            anti_alias: true,
-            image_filter: super::raster::Filter::Bicubic,
+            anti_alias: !metrics.options.aliased_shapes,
+            image_filter: if metrics.options.pixelated_images {
+                super::raster::Filter::Nearest
+            } else {
+                super::raster::Filter::Bicubic
+            },
+            options: metrics.options,
             paint_order: DEFAULT_PAINT_ORDER,
             markers: [None, None, None],
         }
@@ -279,12 +297,24 @@ impl Style {
             Some("hidden" | "collapse") => self.visible = false,
             _ => {}
         }
+        self.pointer = match props.get("pointer-events") {
+            Some("none") => Pointer::None,
+            Some("all") => Pointer::All,
+            Some("fill") => Pointer::Fill,
+            Some("stroke") => Pointer::Stroke,
+            Some("visible") => Pointer::Visible,
+            Some("visibleFill") => Pointer::VisibleFill,
+            Some("visibleStroke") => Pointer::VisibleStroke,
+            Some("painted") => Pointer::Painted,
+            Some("auto" | "visiblePainted") => Pointer::VisiblePainted,
+            _ => self.pointer,
+        };
         if let Some(v) = props.get("paint-order").and_then(paint_order) {
             self.paint_order = v;
         }
         for kind in MarkerKind::ALL {
             if let Some(v) = props.get(kind.property()) {
-                self.markers[kind as usize] = super::build::func_iri(v).map(Rc::from);
+                self.markers[kind as usize] = super::build::func_iri(v).map(Arc::from);
             }
         }
         if let Some(filter) = props.get("image-rendering").and_then(super::image::filter_of) {
@@ -294,6 +324,17 @@ impl Style {
             Some("optimizeSpeed" | "crispEdges") => self.anti_alias = false,
             Some("auto" | "geometricPrecision") => self.anti_alias = true,
             _ => {}
+        }
+        let options = self.options;
+        if let Some(anti_alias) = options.force_shape_antialias {
+            self.anti_alias = anti_alias;
+        }
+        if let Some(pixelated) = options.force_pixelated_images {
+            self.image_filter = if pixelated {
+                super::raster::Filter::Nearest
+            } else {
+                super::raster::Filter::Bicubic
+            };
         }
     }
 }

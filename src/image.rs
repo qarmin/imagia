@@ -1,4 +1,4 @@
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 /// Channels of a pixel, in this order in memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -139,7 +139,7 @@ impl Image {
             let narrow = samples
                 .iter()
                 .map(|&s| u8::try_from(s))
-                .collect::<std::result::Result<Vec<u8>, _>>();
+                .collect::<core::result::Result<Vec<u8>, _>>();
             let narrow = narrow.map_err(|_| Error::InvalidArgument(format!("sample above {bits} bits")))?;
             Self::new(width, height, bits, color, Pixels::U8(narrow))
         } else {

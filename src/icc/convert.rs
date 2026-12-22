@@ -7,7 +7,7 @@ use super::{
     b2a::{B2a, MAX_OUTPUTS},
     curve, fixed, parse_with, tag,
 };
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const INVERSE_STEPS: usize = 1 << 14;
 const RGB_OUTPUTS: usize = 3;
@@ -53,7 +53,7 @@ fn invert(m: [[f64; 3]; 3]) -> Result<[[f64; 3]; 3]> {
     if det.abs() < 1e-12 {
         return Err(Error::corrupt(CODEC, "singular colorant matrix"));
     }
-    Ok(std::array::from_fn(|r| std::array::from_fn(|c| cofactor(c, r) / det)))
+    Ok(core::array::from_fn(|r| core::array::from_fn(|c| cofactor(c, r) / det)))
 }
 
 enum Target {

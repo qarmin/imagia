@@ -1,4 +1,6 @@
-use std::fmt;
+use core::fmt;
+
+use crate::prelude::*;
 
 /// The data types of TIFF/EXIF tag values.
 #[derive(Clone, Debug, PartialEq)]

@@ -5,6 +5,7 @@ use super::{
     bits::{BitWriter, TagTreeEncoder},
     rd, t1,
 };
+use crate::prelude::*;
 
 fn write_passes(bits: &mut BitWriter, passes: u32) {
     match passes {

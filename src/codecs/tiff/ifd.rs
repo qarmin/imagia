@@ -1,8 +1,6 @@
 //! TIFF and `BigTIFF` headers and the first image file directory.
 
-use std::collections::HashMap;
-
-use crate::{Error, Result};
+use crate::{Error, Result, collections::HashMap, prelude::*};
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt("tiff", m)
@@ -157,7 +155,7 @@ impl<'a> Ifd<'a> {
 
     /// Next directory found by scanning the bytes after this one, for a chain link that is damaged; offsets in
     /// `seen` are not returned again.
-    pub fn scan_next(&self, seen: &std::collections::HashSet<usize>) -> Option<Self> {
+    pub fn scan_next(&self, seen: &crate::collections::HashSet<usize>) -> Option<Self> {
         let from = (self.at + 1).next_multiple_of(2);
         let at = scan_directory(self.data, from, &|at| seen.contains(&at))?;
         Self::parse_at(self.data, Some(at), true).ok()

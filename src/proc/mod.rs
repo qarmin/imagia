@@ -1,13 +1,15 @@
 //! Image processing beyond the basic operations of [`crate::ops`]: morphology, geometric warps, connected components
 //! and contours, drawing, edge and corner detection, Hough lines, template matching, distance transform, integral
-//! images and thresholding. The names and ideas follow `imageproc`, the types are the crate's own [`Image`].
+//! images, thresholding and comparison of two images. The names and ideas follow `imageproc`, the types are the crate's
+//! own [`Image`].
 //!
 //! Functions that analyse an image look at its luminance (BT.601 gray, any bit depth); "foreground" means a non-zero
-//! sample. Masks come back as 8-bit gray images with 0 and 255.
+//! sample. [`compare`] and [`diff_image`] look at every sample, and have `_u8` forms for borrowed buffers. Masks come back as 8-bit gray images with 0 and 255.
 
 mod bilateral;
 mod binary;
 mod brief;
+mod compare;
 mod components;
 mod distance;
 mod draw;
@@ -41,6 +43,7 @@ pub use binary::{
     threshold_value, threshold_value_parallel,
 };
 pub use brief::{BriefOptions, brief_descriptors, descriptor_distance, match_descriptors};
+pub use compare::{Comparison, compare, compare_u8, diff_image, write_diff_u8};
 pub use components::{
     ComponentStats, Components, Connectivity, Contour, connected_components, convex_hull, find_contours,
     find_hole_contours,

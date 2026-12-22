@@ -155,7 +155,7 @@ impl BlendMode {
     pub fn blend(self, src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
         let (sa, da) = (src[3], dst[3]);
         if let Some((fs, fd)) = self.porter_duff(sa, da) {
-            return std::array::from_fn(|i| src[i] * fs + dst[i] * fd);
+            return core::array::from_fn(|i| src[i] * fs + dst[i] * fd);
         }
         let alpha = if self == Self::PlusLighter {
             (sa + da).min(1.0)
@@ -165,25 +165,25 @@ impl BlendMode {
         let (s, d) = ([src[0], src[1], src[2]], [dst[0], dst[1], dst[2]]);
         let rest = |i: usize, extra: f32| s[i] * (1.0 - da) + d[i] * (1.0 - sa) + extra;
         let rgb: Rgb = match self {
-            Self::PlusLighter => std::array::from_fn(|i| (s[i] + d[i]).min(1.0)),
-            Self::Normal => std::array::from_fn(|i| s[i] + d[i] * (1.0 - sa)),
+            Self::PlusLighter => core::array::from_fn(|i| (s[i] + d[i]).min(1.0)),
+            Self::Normal => core::array::from_fn(|i| s[i] + d[i] * (1.0 - sa)),
             Self::Hue => {
                 let c = clip_color(set_lum(set_sat(s.map(|v| v * sa), sat(d) * sa), lum(d) * sa), sa * da);
-                std::array::from_fn(|i| rest(i, c[i]))
+                core::array::from_fn(|i| rest(i, c[i]))
             }
             Self::Saturation => {
                 let c = clip_color(set_lum(set_sat(d.map(|v| v * sa), sat(s) * da), lum(d) * sa), sa * da);
-                std::array::from_fn(|i| rest(i, c[i]))
+                core::array::from_fn(|i| rest(i, c[i]))
             }
             Self::Color => {
                 let c = clip_color(set_lum(s.map(|v| v * da), lum(d) * sa), sa * da);
-                std::array::from_fn(|i| rest(i, c[i]))
+                core::array::from_fn(|i| rest(i, c[i]))
             }
             Self::Luminosity => {
                 let c = clip_color(set_lum(d.map(|v| v * sa), lum(s) * da), sa * da);
-                std::array::from_fn(|i| rest(i, c[i]))
+                core::array::from_fn(|i| rest(i, c[i]))
             }
-            mode => std::array::from_fn(|i| separable(mode, s[i], d[i], sa, da)),
+            mode => core::array::from_fn(|i| separable(mode, s[i], d[i], sa, da)),
         };
         [rgb[0], rgb[1], rgb[2], alpha]
     }

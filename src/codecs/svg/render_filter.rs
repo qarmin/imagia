@@ -70,18 +70,32 @@ impl Renderer {
             .try_for_each(|c| self.node(c, layer_ts, &mut layer));
         self.frames = saved;
         let drawn = drawn.and_then(|()| {
-            let mut budget = std::mem::take(&mut self.layer_budget);
+            let mut budget = core::mem::take(&mut self.layer_budget);
+            let recolor = self.recolor.clone();
+            let recoloured = recolor.is_some();
+            let map = |c: [f32; 4]| {
+                recolor
+                    .as_ref()
+                    .map_or(c, |r| r(super::raster::Color::from_rgba(c)).rgba())
+            };
             let result = group.filters.iter().try_for_each(|f| {
-                filter::apply(f, &mut layer, layer_ts, &mut budget, &mut |root, ts, (w, h), left| {
-                    std::mem::swap(&mut self.layer_budget, left);
-                    let outer = std::mem::take(&mut self.frames);
-                    let image = self
-                        .layer(w, h)
-                        .and_then(|mut p| self.group(root, ts, &mut p).map(|()| p));
-                    self.frames = outer;
-                    std::mem::swap(&mut self.layer_budget, left);
-                    image
-                })
+                filter::apply(
+                    f,
+                    &mut layer,
+                    layer_ts,
+                    &mut budget,
+                    &mut |root, ts, (w, h), left| {
+                        core::mem::swap(&mut self.layer_budget, left);
+                        let outer = core::mem::take(&mut self.frames);
+                        let image = self
+                            .layer(w, h)
+                            .and_then(|mut p| self.group(root, ts, &mut p).map(|()| p));
+                        self.frames = outer;
+                        core::mem::swap(&mut self.layer_budget, left);
+                        image
+                    },
+                    recoloured.then_some(&map as &dyn Fn([f32; 4]) -> [f32; 4]),
+                )
             });
             self.layer_budget = budget;
             result
@@ -264,7 +278,7 @@ impl Source<'_> {
             y.clamp(0, height as i32 - 1) as usize,
         );
         let i = (y * width + x) * 4;
-        let mut px: [f32; 4] = std::array::from_fn(|c| f32::from(self.layer.data()[i + c]));
+        let mut px: [f32; 4] = core::array::from_fn(|c| f32::from(self.layer.data()[i + c]));
         if let Some(m) = self.mask {
             let k = f32::from(m.data()[y * width + x]) / 255.0;
             px = px.map(|v| v * k);

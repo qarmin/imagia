@@ -41,7 +41,7 @@ pub fn oriented_brief_descriptors(
     let gray = Gray::of(&image.gaussian_blur(PRESMOOTH_SIGMA)?);
     let pairs = Pairs::new(options);
     let radius = i64::from(options.patch_radius);
-    let margin = (f64::from(options.patch_radius) * std::f64::consts::SQRT_2).ceil() as usize;
+    let margin = (f64::from(options.patch_radius) * core::f64::consts::SQRT_2).ceil() as usize;
     Ok(keypoints
         .iter()
         .map(|&(kx, ky)| {

@@ -1,8 +1,8 @@
 //! Palette helpers for the encoders that write colour tables.
 
 #[cfg(any(feature = "bmp", feature = "tga"))]
-use std::collections::HashMap;
-
+use crate::collections::HashMap;
+use crate::prelude::*;
 #[cfg(any(feature = "bmp", feature = "tga"))]
 use crate::{ColorType, Image};
 

@@ -123,7 +123,7 @@ pub(crate) mod reference {
 #[cfg(any(test, feature = "fuzzing"))]
 #[expect(clippy::indexing_slicing, reason = "fixed-size arrays and reduced indices")]
 pub(crate) fn check_against_reference(data: &[u8]) {
-    if !std::is_x86_feature_detected!("avx2") {
+    if !crate::cpu::cpu_has!("avx2") {
         return;
     }
     let mut bytes = data.iter().copied().cycle();

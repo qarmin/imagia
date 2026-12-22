@@ -2,7 +2,7 @@ use super::{
     Kind, Segment,
     util::{corrupt, le32},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const CODEC: &str = "webp metadata";
 const FLAG_ICC: u8 = 0x20;

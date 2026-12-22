@@ -200,7 +200,7 @@ fn inverse_2d<const N: usize, const FLAT_ROW: bool>(
     out: &mut [i32],
 ) {
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
+    if crate::cpu::cpu_has!("avx2") {
         // SAFETY: AVX2 support was just detected.
         unsafe { inverse_2d_avx2::<N, FLAT_ROW>(m, d, rows, cols, bd_shift, out) };
         return;
@@ -828,7 +828,7 @@ impl<'a> Reconstructor<'a> {
     fn transform_block_impl(&mut self, tb: &TransformBlock<'_>, prediction: Option<&[i32]>) {
         let n = 1usize << tb.log2_size;
         let c = usize::from(tb.c_idx);
-        let mut scratch = std::mem::take(&mut self.scratch);
+        let mut scratch = core::mem::take(&mut self.scratch);
         let (pred, rest) = scratch.split_at_mut(32 * 32);
         let (residual, rest) = rest.split_at_mut(32 * 32);
         let d = &mut rest[..32 * 32];

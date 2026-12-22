@@ -2,6 +2,8 @@
 //! Palette, low bit depths and `tRNS` are expanded (1/2/4-bit gray is scaled to 8 bits); 16-bit stays 16-bit. Images of
 //! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
 
+use crate::prelude::*;
+
 mod deflate;
 mod huffman;
 mod optimal;
@@ -10,18 +12,19 @@ mod filter;
 pub(super) mod placed;
 pub(crate) mod raw;
 mod stream;
+pub(crate) mod text;
 #[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
 #[cfg(feature = "fuzzing")]
 pub use filter::fuzz_filters_match_scalar;
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, ops::BoxRows};
 
 const CODEC: &str = "png";
 const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
-fn corrupt(m: impl std::fmt::Display) -> Error {
+fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
@@ -55,7 +58,7 @@ const CRC_TABLES: [[u32; 256]; 8] = {
 /// CRC-32 by carry-less multiplication (folding 64 bytes per step, the method of Intel's PCLMULQDQ white paper).
 #[cfg(target_arch = "x86_64")]
 mod clmul {
-    use std::arch::x86_64::{
+    use core::arch::x86_64::{
         __m128i, _mm_and_si128, _mm_clmulepi64_si128, _mm_cvtsi32_si128, _mm_extract_epi32, _mm_loadu_si128,
         _mm_set_epi32, _mm_set_epi64x, _mm_srli_si128, _mm_xor_si128,
     };
@@ -69,7 +72,7 @@ mod clmul {
     const U_PRIME: i64 = 0x1_f701_1641;
 
     pub(super) fn available() -> bool {
-        is_x86_feature_detected!("pclmulqdq") && is_x86_feature_detected!("sse4.1")
+        crate::cpu::cpu_has!("pclmulqdq") && crate::cpu::cpu_has!("sse4.1")
     }
 
     /// Advances the checksum `crc` (finalised form) over the leading `data.len() / 16 * 16` bytes of `data`, which must
@@ -170,6 +173,11 @@ impl<'a> Chunks<'a> {
             at: 8,
             lenient: false,
         })
+    }
+
+    /// The type of the chunk `next` returns, from its header alone, so a reader can stop before a body that is cut.
+    fn upcoming_kind(&self) -> Option<[u8; 4]> {
+        self.bytes.get(self.at + 4..self.at + 8)?.try_into().ok()
     }
 
     pub(crate) fn lenient(mut self, lenient: bool) -> Self {
@@ -431,11 +439,21 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     if !seen_idat {
         return Err(corrupt(if info.is_some() { "no image data" } else { "no IHDR" }));
     }
-    let mut info = match info {
+    let info = match info {
         Some(info) => info,
         None if lenient => guess_header(&idat, !palette.is_empty()).ok_or_else(|| corrupt("no IHDR"))?,
         None => return Err(corrupt("no IHDR")),
     };
+    let info = with_palette(info, palette, trns)?;
+    Ok(Parsed {
+        info,
+        idat,
+        animation_frames,
+        frames,
+    })
+}
+
+fn with_palette(mut info: Info, palette: Vec<[u8; 3]>, trns: Vec<u8>) -> Result<Info> {
     info.trns = match info.kind {
         3 => trns,
         0 if trns.len() >= 2 => trns[..2].to_vec(),
@@ -446,11 +464,44 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     if info.kind == 3 && info.palette.is_empty() {
         return Err(corrupt("palette image without PLTE"));
     }
-    Ok(Parsed {
-        info,
-        idat,
-        animation_frames,
-        frames,
+    Ok(info)
+}
+
+/// What [`decode`] gives (size, bits, colour after the expansion of palette, low depths and `tRNS`), read from the
+/// chunks before the first `IDAT`; the image data itself may be cut.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let mut header: Option<Info> = None;
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    let mut trns: Vec<u8> = Vec::new();
+    let mut chunks = Chunks::new(bytes)?;
+    while chunks.upcoming_kind() != Some(*b"IDAT") {
+        let Some(chunk) = chunks.next() else {
+            return Err(corrupt(if header.is_some() { "no image data" } else { "no IHDR" }));
+        };
+        let (kind, body) = chunk?;
+        match (&kind, header.is_some()) {
+            (b"IHDR", false) => header = Some(parse_header(body)?),
+            (b"IHDR", true) => return Err(corrupt("second IHDR")),
+            (_, false) => return Err(corrupt("IHDR is not first")),
+            (b"PLTE", true) => {
+                if body.len() % 3 != 0 || body.len() > 768 {
+                    return Err(corrupt("bad PLTE"));
+                }
+                palette = body.as_chunks::<3>().0.to_vec();
+            }
+            (b"tRNS", true) => trns = body.to_vec(),
+            (b"IEND", true) => return Err(corrupt("no image data")),
+            _ => {}
+        }
+    }
+    let header = header.ok_or_else(|| corrupt("IHDR is not first"))?;
+    let info = with_palette(header, palette, trns)?;
+    Ok(crate::Info {
+        format: crate::Format::Png,
+        width: info.width,
+        height: info.height,
+        bits: if info.depth == 16 { 16 } else { 8 },
+        channels: info.out_color().channels(),
     })
 }
 
@@ -758,12 +809,12 @@ fn unfilter_passes_parallel(raw: &mut [u8], plan: &[Pass], bits: usize, threads:
     let mut cells = Vec::with_capacity(plan.len());
     for pass in plan {
         let stride = stride_of(pass.width);
-        let (head, tail) = std::mem::take(&mut rest).split_at_mut(pass.height * (1 + stride));
+        let (head, tail) = core::mem::take(&mut rest).split_at_mut(pass.height * (1 + stride));
         rest = tail;
-        cells.push((std::sync::Mutex::new(head), stride, pass.height));
+        cells.push((crate::sync::Mutex::new(head), stride, pass.height));
     }
     let ok = crate::threading::map_parallel(&cells, threads, |(cell, stride, height)| {
-        let mut guard = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = cell.lock();
         unfilter_pass(&mut guard, bpp, *stride, *height)
     });
     if ok.iter().all(|&ok| ok) {
@@ -843,37 +894,79 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
 /// data, unknown filter, trailing data) so that the caller's whole-image path decides what to return.
 fn decode_streaming(info: &Info, size: (usize, usize), zdata: &[u8]) -> Option<Pixels> {
     let (wu, hu) = size;
+    let row_len = wu * info.out_color().channels();
+    if info.depth == 16 {
+        let mut out = vec![0u16; row_len * hu];
+        let mut rows = out.chunks_exact_mut(row_len.max(1));
+        stream_rows(info, size, zdata, |_, store| {
+            store(&mut [], rows.next().unwrap_or_default());
+        })?;
+        Some(Pixels::U16(out))
+    } else {
+        let mut out = vec![0u8; row_len * hu];
+        let mut rows = out.chunks_exact_mut(row_len.max(1));
+        stream_rows(info, size, zdata, |_, store| {
+            store(rows.next().unwrap_or_default(), &mut []);
+        })?;
+        Some(Pixels::U8(out))
+    }
+}
+
+/// [`decode_streaming`] averaging `factor` x `factor` blocks as the rows come, without the full-size picture.
+fn decode_streaming_boxed(info: &Info, size: (usize, usize), zdata: &[u8], factor: usize) -> Option<Pixels> {
+    let (wu, hu) = size;
     let oc = info.out_color().channels();
-    let wide = info.depth == 16;
+    let row_len = wu * oc;
+    if info.depth == 16 {
+        let (mut boxed, mut row) = (BoxRows::new((wu, hu, oc), factor), vec![0u16; row_len]);
+        stream_rows(info, size, zdata, |_, store| {
+            store(&mut [], &mut row);
+            boxed.push(&row);
+        })?;
+        Some(Pixels::U16(boxed.finish()))
+    } else {
+        let (mut boxed, mut row) = (BoxRows::new((wu, hu, oc), factor), vec![0u8; row_len]);
+        let as_stored = info.depth == 8 && info.kind != 3 && oc == info.channels();
+        stream_rows(info, size, zdata, |raw, store| {
+            if as_stored {
+                boxed.push(raw);
+            } else {
+                store(&mut row, &mut []);
+                boxed.push(&row);
+            }
+        })?;
+        Some(Pixels::U8(boxed.finish()))
+    }
+}
+
+/// Inflates and unfilters the rows one by one; `each` gets the unfiltered row and a function that writes it into an
+/// 8-bit or a 16-bit destination.
+fn stream_rows(
+    info: &Info,
+    (wu, hu): (usize, usize),
+    zdata: &[u8],
+    mut each: impl FnMut(&[u8], &mut dyn FnMut(&mut [u8], &mut [u16])),
+) -> Option<()> {
     let stride = (wu * info.bits_per_pixel()).div_ceil(8);
     let bpp = info.bits_per_pixel().div_ceil(8);
-    let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let direct = info.depth >= 8 && info.kind != 3 && info.out_color().channels() == info.channels();
     let lut = info.indexed_lut();
-    let row_len = wu * oc;
     let mut rows = stream::RowStream::new(zdata, 1 + stride);
     let mut cur = vec![0u8; stride];
     let mut prev = vec![0u8; stride];
     let mut scratch = (Vec::new(), Vec::new());
-    let mut out8 = if wide { Vec::new() } else { vec![0u8; row_len * hu] };
-    let mut out16 = if wide { vec![0u16; row_len * hu] } else { Vec::new() };
-    for y in 0..hu {
+    for _ in 0..hu {
         let row = rows.next_row()?;
         cur.copy_from_slice(&row[1..]);
         if !filter::unfilter(row[0], bpp, &mut cur, &prev) {
             return None;
         }
-        let (dst8, dst16) = if wide {
-            (&mut [][..], &mut out16[y * row_len..(y + 1) * row_len])
-        } else {
-            (&mut out8[y * row_len..(y + 1) * row_len], &mut [][..])
-        };
-        store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch);
-        std::mem::swap(&mut cur, &mut prev);
+        each(&cur, &mut |dst8, dst16| {
+            store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch);
+        });
+        core::mem::swap(&mut cur, &mut prev);
     }
-    if !rows.finish() {
-        return None;
-    }
-    Some(if wide { Pixels::U16(out16) } else { Pixels::U8(out8) })
+    rows.finish().then_some(())
 }
 
 fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOptions) -> Result<(ColorType, Pixels)> {
@@ -1001,12 +1094,31 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }))
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+/// The image and whether `options.scale` is already applied: a non-interlaced well-formed picture is averaged in
+/// blocks while it is decoded, so a scaled decode never holds the full size.
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
     let parsed = parse(bytes, false, options.partial)?;
     let info = &parsed.info;
-    let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
     let bits = if info.depth == 16 { 16 } else { 8 };
-    Image::new(info.width, info.height, bits, color, pixels)
+    let color = info.out_color();
+    if let Some(factor) = options.scale.integer_factor().filter(|&f| f > 1)
+        && !info.interlaced
+        && !options.partial
+    {
+        options
+            .limits
+            .check(info.width, info.height, color.channels(), usize::from(bits / 8))?;
+        let size = (info.width as usize, info.height as usize);
+        if let Some(pixels) = decode_streaming_boxed(info, size, &parsed.idat, factor as usize) {
+            let side = |s: u32| s.div_ceil(factor);
+            return Ok((
+                Image::new(side(info.width), side(info.height), bits, color, pixels)?,
+                true,
+            ));
+        }
+    }
+    let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
+    Ok((Image::new(info.width, info.height, bits, color, pixels)?, false))
 }
 
 fn rgba8(color: ColorType, pixels: &Pixels, index: usize) -> [u8; 4] {
@@ -1030,7 +1142,7 @@ pub(crate) struct Frames {
     info: Info,
     idat: Vec<u8>,
     options: DecodeOptions,
-    pending: std::vec::IntoIter<AnimFrame>,
+    pending: alloc::vec::IntoIter<AnimFrame>,
     canvas: Vec<u8>,
     still: Option<crate::Frame>,
     produced: usize,
@@ -1057,7 +1169,7 @@ impl Frames {
         } else {
             options.limits.check(w as u32, h as u32, 4, 1)?;
             let count = parsed.animation_frames.unwrap_or(0) as usize;
-            pending = std::mem::take(&mut parsed.frames);
+            pending = core::mem::take(&mut parsed.frames);
             pending.truncate(count);
             if pending.is_empty() {
                 return Err(corrupt("no animation frames"));
@@ -1725,9 +1837,9 @@ pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
     out
 }
 
-fn pixel_bytes(image: &Image) -> (u8, std::borrow::Cow<'_, [u8]>) {
+fn pixel_bytes(image: &Image) -> (u8, alloc::borrow::Cow<'_, [u8]>) {
     match image.pixels() {
-        Pixels::U8(v) => (8, std::borrow::Cow::Borrowed(v)),
+        Pixels::U8(v) => (8, alloc::borrow::Cow::Borrowed(v)),
         Pixels::U16(v) => (16, v.iter().flat_map(|s| s.to_be_bytes()).collect()),
     }
 }

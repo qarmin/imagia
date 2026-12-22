@@ -1,4 +1,4 @@
-use crate::{Error, ErrorKind, Format, Image, Limits, Result, codecs};
+use crate::{Error, Format, Image, Limits, Result, codecs, prelude::*};
 
 /// Shrinking applied while decoding: the image becomes `numerator / 8` of its size, `ceil(side * numerator / 8)` per
 /// side as libjpeg's scaled decoding. JPEG does it in the DCT domain (only the needed coefficients are transformed, much
@@ -18,6 +18,10 @@ pub enum Scale {
 }
 
 const FULL_EIGHTHS: u32 = 8;
+#[cfg(feature = "svg")]
+mod svg_frames;
+#[cfg(feature = "svg")]
+pub use svg_frames::{MAX_SVG_FRAMES, SvgFrames};
 
 impl Scale {
     /// Every scale, from the largest output to the smallest.
@@ -120,13 +124,14 @@ pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
 }
 
 /// Reads a file of at most `max_bytes` bytes; the size is checked before anything is read and errors name the path.
+#[cfg(feature = "std")]
 pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Vec<u8>> {
     use std::io::Read;
     let path = path.as_ref();
     let file_error = |e: std::io::Error| Error::File {
         path: path.display().to_string(),
         message: e.to_string(),
-        kind: ErrorKind::Io,
+        kind: crate::ErrorKind::Io,
     };
     let file = std::fs::File::open(path).map_err(file_error)?;
     let size = file.metadata().map_err(file_error)?.len();
@@ -144,6 +149,7 @@ pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Ve
 
 /// The format of `bytes`, or when the content does not say (camera RAW files other than DNG have no usable magic
 /// bytes) the one the extension of `path` stands for.
+#[cfg(feature = "std")]
 fn detect_for_path(bytes: &[u8], path: &std::path::Path) -> Option<Format> {
     Format::detect(bytes).or_else(|| Format::from_extension(path.extension()?.to_str()?))
 }
@@ -151,6 +157,7 @@ fn detect_for_path(bytes: &[u8], path: &std::path::Path) -> Option<Format> {
 /// Decodes a file with the default options; the format comes from the content, camera RAW files also from the
 /// extension. Files above `Limits::default().max_bytes` are refused and errors name the path. For options use
 /// [`read_file`] and [`Decode`] (with [`Decode::format`]).
+#[cfg(feature = "std")]
 pub fn decode_file(path: impl AsRef<std::path::Path>) -> Result<Image> {
     let path = path.as_ref();
     let bytes = read_file(path, Limits::default().max_bytes)?;
@@ -191,13 +198,23 @@ const RGBA_CHANNELS: usize = 4;
 
 /// Number of images [`Decode::frames`] returns (animation frames, pages, mip levels); GIF, PNG and WebP are counted from the container without decoding, other formats decode every frame.
 pub fn frame_count(bytes: &[u8]) -> Result<usize> {
+    if let Some(count) = crate::custom::registered_frame_count(bytes) {
+        return count;
+    }
     if let Some(count) = Format::detect(bytes).and_then(|f| crate::frame_count::quick_frame_count(f, bytes)) {
         return Ok(count);
     }
     Ok(Decode::new(bytes).frames()?.len())
 }
 
+/// What [`decode`] would return (format, size, bits, channels). JPEG, PNG (the chunks before the first `IDAT`), TIFF
+/// (the tags of the first directory) and SVG are read without decoding pixels, so a file cut inside its image data
+/// still answers; other formats, and TIFF layouts whose output only the decode settles (JPEG or `SGILog` compression,
+/// CMYK, `CIELab`), are decoded.
 pub fn info(bytes: &[u8]) -> Result<Info> {
+    if let Some(info) = crate::custom::registered_info(bytes) {
+        return info;
+    }
     let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
     codecs::info(format, bytes)
 }
@@ -283,21 +300,25 @@ impl<'a> Decode<'a> {
     /// Adds a decoder for this call only; it is asked before the ones of [`crate::register_decoder`] and before the
     /// built-in formats, and applies to [`Decode::run`], [`Decode::run_with_metadata`] and [`Decode::frames`] (one
     /// frame) unless [`Decode::format`] is set.
-    pub fn decoder(mut self, decoder: std::sync::Arc<dyn crate::CustomDecoder>) -> Self {
+    pub fn decoder(mut self, decoder: alloc::sync::Arc<dyn crate::CustomDecoder>) -> Self {
         self.custom.push(decoder);
         self
+    }
+
+    fn custom_context(&self) -> crate::CustomContext {
+        crate::CustomContext {
+            limits: self.limits,
+            threads: self.threads,
+            strict: self.strict,
+            partial: self.partial,
+        }
     }
 
     fn custom_decode(&self) -> Option<Result<Image>> {
         if self.format.is_some() {
             return None;
         }
-        let context = crate::CustomContext {
-            limits: self.limits,
-            threads: self.threads,
-            strict: self.strict,
-            partial: self.partial,
-        };
+        let context = self.custom_context();
         let image = self.custom.decode(self.bytes, &context)?;
         Some(image.and_then(|image| {
             self.limits.check(
@@ -314,7 +335,7 @@ impl<'a> Decode<'a> {
         }))
     }
 
-    /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`] ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
+    /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`](crate::ColorType::Cmyk) ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
     pub fn keep_cmyk(mut self, on: bool) -> Self {
         self.keep_cmyk = on;
         self
@@ -387,6 +408,28 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// SVG: parses the document once into an [`crate::SvgTree`] that is drawn many times, at any size and with a transform. Uses the fonts, base directory, dpi, font size and limits of this call.
+    #[cfg(feature = "svg")]
+    pub fn svg_tree(&self) -> Result<crate::SvgTree> {
+        crate::SvgTree::parse(self.bytes, &self.options())
+    }
+
+    /// SVG: settings that are not part of the document (languages, aliasing, a style sheet, `currentColor`, background, default size and font family), see [`crate::SvgOptions`]. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_options(mut self, options: &crate::SvgOptions) -> Self {
+        self.svg_metrics.options = options.interned();
+        self
+    }
+
+    /// SVG: evaluates SMIL animations (`animate`, `set`, `animateTransform`, `animateMotion`) and CSS `@keyframes` animations at this moment in seconds; without it the document is drawn as written, with its animations ignored. Non-finite values are ignored. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_time(mut self, seconds: f64) -> Self {
+        if seconds.is_finite() {
+            self.svg_metrics.time = Some(seconds);
+        }
+        self
+    }
+
     /// SVG: the font size in pixels of the root element and of `em`/`ex` without a `font-size`, 12 by default. Values that are not finite and positive are ignored. Other formats ignore it.
     #[cfg(feature = "svg")]
     pub fn svg_font_size(mut self, size: f64) -> Self {
@@ -449,9 +492,9 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]); files without a
-    /// profile, with a profile this crate cannot apply (lookup tables, other colour spaces) or whose pixels are not
-    /// described by it come out unchanged.
+    /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]; CMYK JPEGs through
+    /// [`crate::cmyk_to_srgb`], also with [`Decode::scale`]); files without a profile, with a profile this crate
+    /// cannot read or whose pixels are not described by it come out unchanged.
     #[allow(clippy::wrong_self_convention)]
     pub fn to_srgb(mut self, srgb: bool) -> Self {
         self.srgb = srgb;
@@ -467,6 +510,11 @@ impl<'a> Decode<'a> {
     /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
+        if self.format.is_none()
+            && let Some(frames) = self.custom.frames(self.bytes, &self.custom_context())
+        {
+            return frames;
+        }
         if let Some(result) = self.clone().scale(Scale::Full).custom_decode() {
             return Ok(vec![crate::Frame {
                 image: result?,
@@ -484,7 +532,7 @@ impl<'a> Decode<'a> {
         crate::animation::decode_frames(format, self.bytes, &options)
     }
 
-    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, other formats
+    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF sequences one frame ahead on a helper thread, other formats
     /// decode everything up front.
     pub fn frame_iter(self) -> Result<crate::FrameIter> {
         let format = match self.format {
@@ -499,6 +547,11 @@ impl<'a> Decode<'a> {
     }
 
     pub fn run_float(self) -> Result<crate::FloatImage> {
+        if self.format.is_none()
+            && let Some(result) = self.custom.decode_float(self.bytes, &self.custom_context())
+        {
+            return result;
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -696,16 +749,27 @@ impl Decode<'_> {
     /// the file has a usable profile.
     #[cfg(feature = "jpeg")]
     fn cmyk_srgb(&self, format: Format) -> Option<Image> {
-        if !self.srgb || format != Format::Jpeg || self.scale != Scale::Full {
+        if !self.srgb || format != Format::Jpeg {
             return None;
         }
         const CMYK_CHANNELS: usize = 4;
+        const EIGHT_BITS: u8 = 8;
         let info = codecs::jpeg_family_info(format, self.bytes).ok()?;
         if info.channels != CMYK_CHANNELS {
             return None;
         }
         let icc = crate::metadata(self.bytes).ok()?.icc?;
-        let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
+        let (width, height, bits, inks) = if self.scale == Scale::Full {
+            crate::decode_jpeg_cmyk16(self.bytes).ok()?
+        } else {
+            let (width, height, inks) = codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits).ok()?;
+            (
+                width as u32,
+                height as u32,
+                EIGHT_BITS,
+                inks.into_iter().map(u16::from).collect(),
+            )
+        };
         crate::cmyk_to_srgb_with(width, height, bits, &inks, &icc, self.intent).ok()
     }
 

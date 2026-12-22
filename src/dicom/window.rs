@@ -2,7 +2,7 @@
 //! PS3.3 C.11.2.1.1 or the window functions of C.11.2.1.2: LINEAR, `LINEAR_EXACT`, SIGMOID), then MONOCHROME1 inversion.
 
 use super::Photometric;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 /// Rescale Slope (0028,1053) and Rescale Intercept (0028,1052).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -217,7 +217,7 @@ pub fn to_8bit(image: &Image, display: &Display) -> Result<Image> {
         }
     };
     let invert = display.photometric == Photometric::Monochrome1;
-    let mut cache = std::collections::HashMap::new();
+    let mut cache = crate::collections::HashMap::new();
     let out = samples
         .iter()
         .map(|&s| {

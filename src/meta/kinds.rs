@@ -1,4 +1,4 @@
-use std::ops::{BitOr, BitOrAssign, Sub};
+use core::ops::{BitOr, BitOrAssign, Sub};
 
 /// What a metadata block holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

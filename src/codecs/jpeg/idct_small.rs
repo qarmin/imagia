@@ -29,7 +29,7 @@ fn run<const N: usize>(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride:
     let cols = N.min(8);
     let mut ws = [[0_i64; 8]; N];
     for col in 0..cols {
-        let v = std::array::from_fn(|r| {
+        let v = core::array::from_fn(|r| {
             if r < cols {
                 i64::from(block[r * 8 + col]) * i64::from(q[r * 8 + col])
             } else {
@@ -63,7 +63,7 @@ fn kernel_7(v: [i64; 8], first: bool) -> [i64; 7] {
     t0 = mul(t0, fix(1.274162392)) + t13;
     t10 += t0 - mul(z3, fix(0.077722536));
     t12 += t0 - mul(z1, fix(2.470602249));
-    t13 += mul(z2, fix(std::f64::consts::SQRT_2));
+    t13 += mul(z2, fix(core::f64::consts::SQRT_2));
 
     let (z1, z2, z3) = (v[1], v[3], v[5]);
     let mut t1 = mul(z1 + z2, fix(0.935414347));
@@ -81,7 +81,7 @@ fn kernel_7(v: [i64; 8], first: bool) -> [i64; 7] {
 fn kernel_6(v: [i64; 8], first: bool) -> [i64; 6] {
     let sh = shift_of(first);
     let t0 = start(v[0], sh);
-    let t10 = mul(v[4], fix(std::f64::consts::FRAC_1_SQRT_2));
+    let t10 = mul(v[4], fix(core::f64::consts::FRAC_1_SQRT_2));
     let t1 = t0 + t10;
     let mut t11 = t0 - t10 - t10;
     if first {
@@ -128,7 +128,7 @@ fn kernel_5(v: [i64; 8], first: bool) -> [i64; 5] {
 fn kernel_3(v: [i64; 8], first: bool) -> [i64; 3] {
     let sh = shift_of(first);
     let t0 = start(v[0], sh);
-    let t12 = mul(v[2], fix(std::f64::consts::FRAC_1_SQRT_2));
+    let t12 = mul(v[2], fix(core::f64::consts::FRAC_1_SQRT_2));
     let t10 = t0 + t12;
     let t2 = t0 - t12 - t12;
     let t0 = mul(v[1], fix(1.224744871));

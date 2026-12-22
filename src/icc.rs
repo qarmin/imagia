@@ -6,16 +6,18 @@
 
 use lut::Lut;
 
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 mod b2a;
 mod convert;
 mod lut;
 mod space;
+mod transform;
 
 use convert::Adjust;
 pub use convert::{convert_profile, convert_profile_with};
 pub use space::{ColourSpace, colour_space};
+pub use transform::SrgbTransform;
 
 const CODEC: &str = "icc";
 const CMYK_CHANNELS: usize = 4;
@@ -296,6 +298,8 @@ fn srgb_encode(v: f64) -> f64 {
 }
 
 /// Converts `image` (whose pixels are described by the ICC profile `icc`) to sRGB, keeping the bit depth and alpha.
+/// 8-bit RGB images of 65536 pixels or more go through a [`SrgbTransform`] (about ten times faster, within 1 level of
+/// the floating point conversion for matrix profiles and 2 for lookup tables).
 pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     to_srgb_with(image, icc, RenderingIntent::default())
 }
@@ -316,6 +320,9 @@ pub fn to_srgb_with(image: &Image, icc: &[u8], intent: RenderingIntent) -> Resul
         return Err(Error::InvalidArgument(
             "the profile's colour space does not match the image".into(),
         ));
+    }
+    if let Some(converted) = rgb8_to_srgb(image, icc, intent)? {
+        return Ok(converted);
     }
     let max = f64::from(image.max_value());
     let steps = usize::from(image.max_value()) + 1;
@@ -378,9 +385,46 @@ pub fn to_srgb_with(image: &Image, icc: &[u8], intent: RenderingIntent) -> Resul
     Image::from_samples(image.width(), image.height(), image.bits(), color, out)
 }
 
+/// Images smaller than this convert each pixel in floating point; building a [`SrgbTransform`] costs more there.
+const MIN_TABLE_PIXELS: u64 = 1 << 16;
+
+/// 8-bit RGB and RGBA through a prebuilt [`SrgbTransform`] (tables instead of floating point per pixel; within 1 level
+/// of the exact conversion for matrix profiles, 2 for lookup tables); `None` for other images and for small ones, where
+/// building the tables costs more than converting each pixel.
+fn rgb8_to_srgb(image: &Image, icc: &[u8], intent: RenderingIntent) -> Result<Option<Image>> {
+    const EIGHT_BITS: u8 = 8;
+    let (Some(samples), EIGHT_BITS) = (image.as_u8(), image.bits()) else {
+        return Ok(None);
+    };
+    if u64::from(image.width()) * u64::from(image.height()) < MIN_TABLE_PIXELS {
+        return Ok(None);
+    }
+    let color = image.color();
+    let mut out = samples.to_vec();
+    match color {
+        ColorType::Rgb => SrgbTransform::shared(icc, intent)?.to_rgb(samples, &mut out),
+        ColorType::Rgba => {
+            let transform = SrgbTransform::shared(icc, intent)?;
+            let rgb: Vec<u8> = samples
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect();
+            let mut converted = vec![0; rgb.len()];
+            transform.to_rgb(&rgb, &mut converted);
+            for (pixel, colour) in out.as_chunks_mut::<4>().0.iter_mut().zip(converted.as_chunks::<3>().0) {
+                pixel[..3].copy_from_slice(colour);
+            }
+        }
+        _ => return Ok(None),
+    }
+    Image::from_u8(image.width(), image.height(), color, out).map(Some)
+}
+
 /// Converts interleaved C, M, Y, K ink amounts (0 none, `2^bits - 1` full, as `decode_jpeg_cmyk16` returns them) of
 /// `bits` (1 to 16) bits to an RGB sRGB image of the same depth with the CMYK ICC profile `icc` (a four-channel `A2B0`
-/// or `A2B1` lookup table).
+/// or `A2B1` lookup table). 8-bit inks of 65536 pixels or more go through a [`SrgbTransform`] (within 2 levels).
 pub fn cmyk_to_srgb(width: u32, height: u32, bits: u8, cmyk: &[u16], icc: &[u8]) -> Result<Image> {
     cmyk_to_srgb_with(width, height, bits, cmyk, icc, RenderingIntent::default())
 }
@@ -410,6 +454,13 @@ pub fn cmyk_to_srgb_with(
             "{} samples for a {width}x{height} CMYK image",
             cmyk.len()
         )));
+    }
+    const EIGHT_BITS: u8 = 8;
+    if bits == EIGHT_BITS && pixels as u64 >= MIN_TABLE_PIXELS {
+        let inks: Vec<u8> = cmyk.iter().map(|&v| v as u8).collect();
+        let mut rgb = vec![0; pixels * 3];
+        SrgbTransform::shared(icc, intent)?.to_rgb(&inks, &mut rgb);
+        return Image::from_u8(width, height, ColorType::Rgb, rgb);
     }
     let max = f64::from(crate::image::max_value(bits));
     let mut out = Vec::with_capacity(pixels * 3);

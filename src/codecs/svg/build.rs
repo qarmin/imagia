@@ -1,6 +1,7 @@
 //! From the XML tree to the render tree: structure (`g`, `use`, `symbol`, nested `svg`, `switch`) and shapes.
 
-use std::{collections::HashMap, rc::Rc};
+use alloc::sync::Arc;
+use std::collections::HashMap;
 
 use roxmltree::{Document, Node, NodeId};
 
@@ -35,7 +36,6 @@ const MAX_ELEMENTS: usize = 1 << 20;
 const MAX_DEPTH: usize = 256;
 /// The CSS initial origin of the root element; other elements default to 0 0.
 const ROOT_TRANSFORM_ORIGIN: &str = "50% 50%";
-const SUPPORTED_LANGUAGE: &str = "en";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tag {
@@ -117,9 +117,9 @@ pub(super) struct Builder<'a> {
     pub ids: HashMap<&'a str, Node<'a, 'a>>,
     pub sheet: StyleSheet<'a>,
     pub gradients: HashMap<&'a str, Option<Paint>>,
-    pub clips: HashMap<&'a str, Option<Rc<ClipPath>>>,
-    pub masks: HashMap<(&'a str, Option<MaskType>), Option<Rc<Mask>>>,
-    pub patterns: HashMap<&'a str, Option<Rc<tree::Pattern>>>,
+    pub clips: HashMap<&'a str, Option<Arc<ClipPath>>>,
+    pub masks: HashMap<(&'a str, Option<MaskType>), Option<Arc<Mask>>>,
+    pub patterns: HashMap<&'a str, Option<Arc<tree::Pattern>>>,
     pub cuts: Option<std::collections::HashSet<super::refs::PaintSlot>>,
     pub resolving: Vec<&'a str>,
     pub in_clip: bool,
@@ -128,6 +128,9 @@ pub(super) struct Builder<'a> {
     pub base_dir: Option<&'static std::path::Path>,
     pub metrics: Metrics,
     elements_left: usize,
+    pub max_elements: usize,
+    pub max_depth: usize,
+    pub max_text_chars: usize,
     pub segments_left: usize,
     pub text_chars_left: usize,
     depth: usize,
@@ -136,6 +139,9 @@ pub(super) struct Builder<'a> {
     pub font_set: Option<super::text::SvgFonts>,
     pub font_cache: Option<super::text::FontCache>,
 }
+
+/// The size of a document with neither a size nor content, as in resvg.
+const EMPTY_SIZE: f64 = 100.0;
 
 pub(super) fn transform(text: &str) -> Option<Transform> {
     let t = parse_transform(text)?;
@@ -206,6 +212,9 @@ impl<'a> Builder<'a> {
             base_dir: None,
             metrics: Metrics::default(),
             elements_left: MAX_ELEMENTS,
+            max_elements: MAX_ELEMENTS,
+            max_depth: MAX_DEPTH,
+            max_text_chars: super::text::MAX_CHARS,
             segments_left: shapes::MAX_SEGMENTS,
             text_chars_left: super::text::MAX_CHARS,
             depth: 0,
@@ -233,7 +242,7 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn props(&self, node: Node<'a, 'a>) -> Props<'a> {
-        props::collect(node, &self.sheet)
+        props::collect(node, &self.sheet, self.metrics.time)
     }
 
     /// The root style and the `width`/`height` the root states itself (a percentage needs the `viewBox`).
@@ -277,6 +286,10 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn root(&mut self, root: Node<'a, 'a>) -> Result<tree::Tree> {
+        let faces = super::text::font_faces(&self.sheet);
+        if !faces.is_empty() {
+            self.font_set = Some(self.font_set.clone().unwrap_or_default().with_faces(faces));
+        }
         let props = self.props(root);
         let (scope, view_box, width, height) = Self::intrinsic(root, &props, self.metrics);
         let mut scope = scope;
@@ -311,7 +324,7 @@ impl<'a> Builder<'a> {
             let origin = props.get("transform-origin").unwrap_or(ROOT_TRANSFORM_ORIGIN);
             group.transform = transform_at_origin(props.get("transform"), Some(origin), units);
         }
-        if props.get("display") != Some("none") && conditions_pass(root) {
+        if props.get("display") != Some("none") && conditions_pass(root, self.metrics.options) {
             if let Some(background) = props.get("background-color").and_then(parse_color)
                 && let Some(rect) = super::raster::Rect::from_xywh(0.0, 0.0, width as f32, height as f32)
             {
@@ -326,6 +339,7 @@ impl<'a> Builder<'a> {
                     anti_alias: true,
                     stroke_first: false,
                     paint_box: None,
+                    pointer: tree::Hit::default(),
                 }));
             }
             self.children(root, &scope, &mut inner.children)?;
@@ -373,7 +387,8 @@ impl<'a> Builder<'a> {
                     a.bottom().max(b.bottom()),
                 ),
             });
-        Ok(bounds.map_or((100.0, 100.0), |b| {
+        let fallback = self.metrics.options.default_size.unwrap_or((EMPTY_SIZE, EMPTY_SIZE));
+        Ok(bounds.map_or(fallback, |b| {
             (f64::from(b.right()).max(1.0), f64::from(b.bottom()).max(1.0))
         }))
     }
@@ -406,11 +421,11 @@ impl<'a> Builder<'a> {
         if !allowed {
             return Ok(());
         }
-        if self.depth >= MAX_DEPTH || self.elements_left == 0 {
+        if self.depth >= self.max_depth || self.elements_left == 0 {
             return Err(Error::LimitExceeded {
                 what: "svg elements",
-                value: MAX_ELEMENTS as u64,
-                limit: MAX_ELEMENTS as u64,
+                value: self.max_elements as u64,
+                limit: self.max_elements as u64,
             });
         }
         self.depth += 1;
@@ -418,6 +433,21 @@ impl<'a> Builder<'a> {
         let result = self.element_body(node, tag, parent, out, instance);
         self.depth -= 1;
         result
+    }
+
+    /// Applies the per-call limits of the options, which may only lower the built-in ones.
+    pub(super) fn apply_limits(&mut self, options: &super::options::SvgOptions) {
+        if let Some(max) = options.max_elements.filter(|m| *m < self.max_elements) {
+            self.max_elements = max;
+            self.elements_left = max;
+        }
+        if let Some(max) = options.max_depth.filter(|m| *m < self.max_depth) {
+            self.max_depth = max;
+        }
+        if let Some(max) = options.max_text_chars.filter(|m| *m < self.max_text_chars) {
+            self.max_text_chars = max;
+            self.text_chars_left = max;
+        }
     }
 
     fn element_body(
@@ -429,7 +459,7 @@ impl<'a> Builder<'a> {
         instance: Option<Instance>,
     ) -> Result<()> {
         let props = self.props(node);
-        if props.get("display") == Some("none") || !conditions_pass(node) {
+        if props.get("display") == Some("none") || !conditions_pass(node, parent.style.options) {
             return Ok(());
         }
         let mut scope = parent.clone();
@@ -443,6 +473,9 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         let mut group = Group::new(ts);
+        if self.use_stack.is_empty() {
+            group.id = node.attribute("id").filter(|id| !id.is_empty()).map(Arc::from);
+        }
         match tag {
             Tag::Shape(shape) => self.shape(shape, node, &scope, &mut group.children)?,
             Tag::G => self.children(node, &scope, &mut group.children)?,
@@ -450,7 +483,7 @@ impl<'a> Builder<'a> {
                 if let Some(child) = node
                     .children()
                     .filter(Node::is_element)
-                    .find(|c| Tag::of(*c) != Tag::Other && conditions_pass(*c))
+                    .find(|c| Tag::of(*c) != Tag::Other && conditions_pass(*c, scope.style.options))
                 {
                     self.element(child, &scope, &mut group.children)?;
                 }
@@ -502,6 +535,8 @@ impl<'a> Builder<'a> {
             && !self.cycle_cuts().contains(&(node.id(), Slot::Clip))
         {
             group.clip = self.clip_path(id, scope)?;
+        } else if let Some(value) = props.get("clip-path").filter(|v| !v.starts_with("url(")) {
+            group.clip = Self::shape_clip(group, value, scope);
         }
         if self.in_clip {
             return Ok(());
@@ -517,6 +552,39 @@ impl<'a> Builder<'a> {
         group.blend = props.get("mix-blend-mode").map_or(BlendMode::Normal, style::blend_mode);
         group.isolate = props.get("isolation") == Some("isolate");
         Ok(())
+    }
+
+    /// `clip-path` with a CSS basic shape; a value that is not one leaves the element unclipped.
+    fn shape_clip(group: &Group, value: &str, scope: &Scope) -> Option<Arc<ClipPath>> {
+        use super::css_shape::ReferenceBox;
+        let bbox = match super::css_shape::reference_box(value) {
+            ReferenceBox::Fill => super::render::object_bbox(&group.children)
+                .and_then(|b| super::raster::Rect::from_xywh(b.x, b.y, b.width, b.height)),
+            ReferenceBox::Stroke => {
+                let half_stroke = group
+                    .children
+                    .iter()
+                    .filter_map(|n| match n {
+                        tree::Node::Path(p) => p.stroke.as_ref().map(|s| s.width / 2.0),
+                        tree::Node::Group(_) => None,
+                    })
+                    .fold(0.0, f32::max);
+                super::render::object_bbox(&group.children)
+                    .and_then(|b| super::raster::Rect::from_xywh(b.x, b.y, b.width, b.height))
+                    .and_then(|b| b.inflate(half_stroke))
+            }
+            ReferenceBox::View => {
+                super::raster::Rect::from_xywh(0.0, 0.0, scope.viewport.width as f32, scope.viewport.height as f32)
+            }
+        };
+        let Some(bbox) = bbox else {
+            return Some(Arc::new(super::viewbox::clip_of_path(
+                None,
+                super::raster::FillRule::Winding,
+            )));
+        };
+        let (path, rule) = super::css_shape::parse(value, bbox, scope.units())?;
+        Some(Arc::new(super::viewbox::clip_of_path(Some(path), rule)))
     }
 
     fn use_element(&mut self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) -> Result<()> {
@@ -546,7 +614,7 @@ impl<'a> Builder<'a> {
             group.context = Some(tree::ContextFrame::Own);
         }
         let mut scope = scope.clone();
-        scope.style.context = Some(Rc::new(context));
+        scope.style.context = Some(Arc::new(context));
         let scope = &scope;
         let instance = Instance {
             width: units.attr(node, "width", Axis::X),
@@ -601,7 +669,7 @@ impl<'a> Builder<'a> {
         self.children(node, &inner_scope, &mut inner.children)?;
         let mut clipped = Group::new(Transform::identity());
         if props.get("overflow").is_none_or(|o| !matches!(o, "visible" | "auto")) {
-            clipped.clip = Some(Rc::new(viewbox::rect_clip(x, y, width, height)));
+            clipped.clip = Some(Arc::new(viewbox::rect_clip(x, y, width, height)));
         }
         clipped.children.push(tree::Node::Group(inner));
         group.children.push(tree::Node::Group(clipped));
@@ -621,6 +689,7 @@ impl<'a> Builder<'a> {
                 anti_alias: style.anti_alias,
                 stroke_first: style.stroke_first(),
                 paint_box: None,
+                pointer: style.pointer.hit(style.visible, style.stroke_width as f32),
             }));
             return Ok(());
         }
@@ -653,6 +722,7 @@ impl<'a> Builder<'a> {
                 anti_alias: style.anti_alias,
                 stroke_first: style.stroke_first(),
                 paint_box: None,
+                pointer: style.pointer.hit(style.visible, style.stroke_width as f32),
             })
         };
         let marker_group = |markers: Vec<tree::Node>| {
@@ -662,7 +732,7 @@ impl<'a> Builder<'a> {
             tree::Node::Group(group)
         };
         if markers.is_empty() {
-            if fill.is_some() || stroke.is_some() {
+            if fill.is_some() || stroke.is_some() || style.pointer.hit(style.visible, 0.0).needs_geometry() {
                 out.push(node_for(path, fill, stroke));
             }
             return Ok(());
@@ -734,7 +804,7 @@ impl<'a> Builder<'a> {
                 c.set_alpha(1.0);
                 Some(Paint::Color(c))
             }
-            Some(server @ (Paint::Gradient(..) | Paint::Pattern(_))) => Some(Paint::Context(Rc::new(server))),
+            Some(server @ (Paint::Gradient(..) | Paint::Pattern(_))) => Some(Paint::Context(Arc::new(server))),
             Some(context @ Paint::Context(_)) => Some(context),
             Some(Paint::Image(_)) | None => None,
         })
@@ -807,16 +877,15 @@ pub(super) fn aspect_ratio(node: Node) -> AspectRatio {
 }
 
 /// `systemLanguage`, `requiredExtensions` of a `switch` child.
-pub(super) fn conditions_pass(node: Node) -> bool {
-    if node.has_attribute("requiredExtensions") {
-        return false;
+pub(super) fn conditions_pass(node: Node, options: &super::options::SvgOptions) -> bool {
+    if let Some(required) = node.attribute("requiredExtensions") {
+        let mut uris = required.split_ascii_whitespace().peekable();
+        if uris.peek().is_none() || !uris.all(|uri| options.extensions.iter().any(|known| known == uri)) {
+            return false;
+        }
     }
-    node.attribute("systemLanguage").is_none_or(|langs| {
-        langs
-            .split(',')
-            .map(str::trim)
-            .any(|l| l == SUPPORTED_LANGUAGE || l.strip_prefix(SUPPORTED_LANGUAGE).is_some_and(|r| r.starts_with('-')))
-    })
+    node.attribute("systemLanguage")
+        .is_none_or(|langs| langs.split(',').map(str::trim).any(|l| options.language_matches(l)))
 }
 
 pub(super) fn parse_view_box(node: Node) -> Option<ViewBox> {

@@ -1,5 +1,7 @@
 //! Length-limited Huffman codes and the bit writer of the deflate encoder.
 
+use crate::prelude::*;
+
 #[derive(Default)]
 pub(super) struct BitWriter {
     bytes: Vec<u8>,

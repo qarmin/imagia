@@ -1,6 +1,6 @@
 //! The data of the laid out text: spans with their styles, chunks and the per-character offsets.
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
 use roxmltree::Node;
 
@@ -107,6 +107,8 @@ pub(super) struct DecorationStyle {
     pub stroke: Option<Stroke>,
     pub stroke_first: bool,
     pub line_style: super::decoration::LineStyle,
+    pub thickness: super::decoration::Extent,
+    pub offset: super::decoration::Extent,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,7 +162,7 @@ impl SpanStyle {
 pub(super) struct Span {
     pub start: usize,
     pub end: usize,
-    pub style: Rc<SpanStyle>,
+    pub style: Arc<SpanStyle>,
 }
 
 /// The geometry a `textPath` chunk follows.
@@ -172,7 +174,7 @@ pub(super) struct PathFlow {
 #[derive(Clone)]
 pub(super) enum Flow {
     Linear,
-    Path(Rc<PathFlow>),
+    Path(Arc<PathFlow>),
 }
 
 pub(super) struct Chunk {
@@ -204,7 +206,7 @@ impl Chunk {
         }
     }
 
-    pub fn push_char(&mut self, c: char, style: &Rc<SpanStyle>, new_span: bool) {
+    pub fn push_char(&mut self, c: char, style: &Arc<SpanStyle>, new_span: bool) {
         let (start, len) = (self.text.len(), c.len_utf8());
         if new_span || self.spans.is_empty() {
             self.spans.push(Span {
@@ -216,8 +218,8 @@ impl Chunk {
             span.end += len;
         }
         let span = u32::try_from(self.spans.len() - 1).unwrap_or(u32::MAX);
-        self.span_of_byte.extend(std::iter::repeat_n(span, len));
-        self.char_of_byte.extend(std::iter::repeat_n(self.chars, len));
+        self.span_of_byte.extend(core::iter::repeat_n(span, len));
+        self.char_of_byte.extend(core::iter::repeat_n(self.chars, len));
         self.chars += 1;
         self.text.push(c);
     }

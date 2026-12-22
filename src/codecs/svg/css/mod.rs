@@ -1,6 +1,6 @@
 //! A CSS 2.1 subset parser and selector matcher, derived from simplecss 0.2.2 (Apache-2.0 OR MIT, the `SimpleCSS` Authors), extended with the `^=`, `$=` and `*=` attribute operators, `:last-child`, `:only-child`, `:nth-child`, `:nth-last-child`, the `-of-type` forms, `:empty`, `:root`, `:not`, `:is` and `:where`, and the `~` combinator.
 
-use std::fmt;
+use core::fmt;
 
 mod selector;
 mod stream;
@@ -90,11 +90,25 @@ pub struct Rule<'a> {
 #[derive(Clone, Debug)]
 pub struct StyleSheet<'a> {
     pub rules: Vec<Rule<'a>>,
+    pub keyframes: Vec<Keyframes<'a>>,
+    /// The declarations of every `@font-face` rule.
+    pub font_faces: Vec<Vec<Declaration<'a>>>,
+}
+
+/// An `@keyframes` rule: frames at offsets 0 to 1, in source order.
+#[derive(Clone, Debug)]
+pub struct Keyframes<'a> {
+    pub name: &'a str,
+    pub frames: Vec<(f64, Vec<Declaration<'a>>)>,
 }
 
 impl<'a> StyleSheet<'a> {
     pub fn new() -> Self {
-        StyleSheet { rules: Vec::new() }
+        StyleSheet {
+            rules: Vec::new(),
+            keyframes: Vec::new(),
+            font_faces: Vec::new(),
+        }
     }
     pub fn parse_more(&mut self, text: &'a str) {
         let mut s = Stream::from(text);
@@ -108,7 +122,7 @@ impl<'a> StyleSheet<'a> {
                 break;
             }
 
-            let _ = consume_statement(&mut s, &mut self.rules);
+            let _ = consume_statement(&mut s, &mut self.rules, &mut self.keyframes, &mut self.font_faces);
         }
 
         s.at_end();
@@ -149,17 +163,36 @@ impl Default for StyleSheet<'_> {
     }
 }
 
-fn consume_statement<'a>(s: &mut Stream<'a>, rules: &mut Vec<Rule<'a>>) -> Result<(), Error> {
+fn consume_statement<'a>(
+    s: &mut Stream<'a>,
+    rules: &mut Vec<Rule<'a>>,
+    keyframes: &mut Vec<Keyframes<'a>>,
+    font_faces: &mut Vec<Vec<Declaration<'a>>>,
+) -> Result<(), Error> {
     if s.curr_byte() == Ok(b'@') {
         s.advance(1);
-        consume_at_rule(s)
+        consume_at_rule(s, keyframes, font_faces)
     } else {
         consume_rule_set(s, rules)
     }
 }
 
-fn consume_at_rule(s: &mut Stream<'_>) -> Result<(), Error> {
-    s.consume_ident()?;
+fn consume_at_rule<'a>(
+    s: &mut Stream<'a>,
+    keyframes: &mut Vec<Keyframes<'a>>,
+    font_faces: &mut Vec<Vec<Declaration<'a>>>,
+) -> Result<(), Error> {
+    let name = s.consume_ident()?;
+    if name.ends_with("keyframes") {
+        return consume_keyframes(s, keyframes);
+    }
+    if name == "font-face" {
+        s.skip_spaces_and_comments()?;
+        s.consume_byte(b'{')?;
+        font_faces.push(consume_declarations(s));
+        s.try_consume_byte(b'}');
+        return Ok(());
+    }
 
     s.skip_bytes(|c| c != b';' && c != b'{');
 
@@ -169,6 +202,46 @@ fn consume_at_rule(s: &mut Stream<'_>) -> Result<(), Error> {
         _ => {}
     }
 
+    Ok(())
+}
+
+fn consume_keyframes<'a>(s: &mut Stream<'a>, out: &mut Vec<Keyframes<'a>>) -> Result<(), Error> {
+    s.skip_spaces_and_comments()?;
+    let start = s.pos();
+    s.skip_bytes(|c| c != b'{');
+    let name = s.slice_back(start).trim().trim_matches(['"', '\'']);
+    s.consume_byte(b'{')?;
+    let mut frames = Vec::new();
+    loop {
+        s.skip_spaces_and_comments()?;
+        if s.at_end() || s.curr_byte()? == b'}' {
+            break;
+        }
+        let selector_start = s.pos();
+        s.skip_bytes(|c| c != b'{' && c != b'}');
+        let selectors = s.slice_back(selector_start);
+        if s.curr_byte()? != b'{' {
+            break;
+        }
+        s.advance(1);
+        let declarations = consume_declarations(s);
+        s.try_consume_byte(b'}');
+        for selector in selectors.split(',') {
+            let offset = match selector.trim() {
+                "from" => Some(0.0),
+                "to" => Some(1.0),
+                percent => percent
+                    .strip_suffix('%')
+                    .and_then(|p| p.trim().parse::<f64>().ok())
+                    .map(|p| p / 100.0),
+            };
+            if let Some(offset) = offset.filter(|o| (0.0..=1.0).contains(o)) {
+                frames.push((offset, declarations.clone()));
+            }
+        }
+    }
+    s.try_consume_byte(b'}');
+    out.push(Keyframes { name, frames });
     Ok(())
 }
 
@@ -394,7 +467,15 @@ fn consume_term(s: &mut Stream<'_>) -> Result<(), Error> {
 
             // Consume function.
             if s.curr_byte() == Ok(b'(') {
-                s.skip_bytes(|c| c != b')');
+                let mut depth = 0u32;
+                s.skip_bytes(|c| {
+                    match c {
+                        b'(' => depth += 1,
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth > 0
+                });
                 s.consume_byte(b')')?;
             }
         }

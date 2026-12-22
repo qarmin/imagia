@@ -1,9 +1,7 @@
 //! Elements referenced by id: gradients, clip paths and masks.
 
-use std::{
-    collections::{HashMap, HashSet},
-    rc::Rc,
-};
+use alloc::sync::Arc;
+use std::collections::{HashMap, HashSet};
 
 use roxmltree::{Node, NodeId};
 
@@ -189,7 +187,7 @@ impl<'a> Builder<'a> {
             }
         };
         Some(Paint::Gradient(
-            Rc::new(Gradient {
+            Arc::new(Gradient {
                 kind,
                 bbox_units,
                 transform,
@@ -201,7 +199,7 @@ impl<'a> Builder<'a> {
         ))
     }
 
-    pub(super) fn pattern(&mut self, id: &str, scope: &Scope) -> Result<Option<Rc<Pattern>>> {
+    pub(super) fn pattern(&mut self, id: &str, scope: &Scope) -> Result<Option<Arc<Pattern>>> {
         let Some((&key, &node)) = self.ids.get_key_value(id) else {
             return Ok(None);
         };
@@ -221,7 +219,7 @@ impl<'a> Builder<'a> {
         Ok(pattern)
     }
 
-    fn build_pattern(&mut self, node: Node<'a, 'a>, scope: &Scope) -> Result<Option<Rc<Pattern>>> {
+    fn build_pattern(&mut self, node: Node<'a, 'a>, scope: &Scope) -> Result<Option<Arc<Pattern>>> {
         let chain = self.href_chain(node);
         // an attribute with an invalid value counts as not given, the next pattern of the chain supplies it
         let attr_if = |name: &str, valid: &dyn Fn(&str) -> bool| {
@@ -265,14 +263,14 @@ impl<'a> Builder<'a> {
         });
         let inner = self.ancestors_scope(content, scope);
         let mut children = Group::new(Transform::identity());
-        let saved = std::mem::replace(&mut self.in_clip, false);
+        let saved = core::mem::replace(&mut self.in_clip, false);
         let result = self.children(content, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
         if children.children.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Rc::new(Pattern {
+        Ok(Some(Arc::new(Pattern {
             region: Region { rect, bbox_units },
             content_bbox_units: attr_if("patternContentUnits", &unit_kind) == Some(BOUNDING_BOX),
             view_box,
@@ -306,6 +304,8 @@ impl<'a> Builder<'a> {
             style: Style::new(Metrics {
                 dpi: scope.style.dpi,
                 font_size: DEFAULT_FONT_SIZE,
+                options: scope.style.options,
+                time: None,
             }),
             viewport: scope.viewport,
         };
@@ -318,7 +318,7 @@ impl<'a> Builder<'a> {
         inner
     }
 
-    pub(super) fn clip_path(&mut self, id: &str, scope: &Scope) -> Result<Option<Rc<ClipPath>>> {
+    pub(super) fn clip_path(&mut self, id: &str, scope: &Scope) -> Result<Option<Arc<ClipPath>>> {
         let Some((&key, &node)) = self.ids.get_key_value(id) else {
             return Ok(None);
         };
@@ -336,7 +336,7 @@ impl<'a> Builder<'a> {
         Ok(clip)
     }
 
-    fn build_clip(&mut self, node: Node<'a, 'a>, scope: &Scope) -> Result<Option<Rc<ClipPath>>> {
+    fn build_clip(&mut self, node: Node<'a, 'a>, scope: &Scope) -> Result<Option<Arc<ClipPath>>> {
         let transform = build::transform_at_origin(
             node.attribute("transform"),
             node.attribute("transform-origin"),
@@ -344,7 +344,7 @@ impl<'a> Builder<'a> {
         );
         if !transform.is_valid() {
             // an unusable transform clips everything away
-            return Ok(Some(Rc::new(ClipPath {
+            return Ok(Some(Arc::new(ClipPath {
                 transform: Transform::identity(),
                 bbox_units: false,
                 children: Group::new(Transform::identity()),
@@ -355,7 +355,7 @@ impl<'a> Builder<'a> {
         let props = self.props(node);
         let inner = self.ancestors_scope(node, scope);
         let mut children = Group::new(Transform::identity());
-        let saved = std::mem::replace(&mut self.in_clip, true);
+        let saved = core::mem::replace(&mut self.in_clip, true);
         let result = self.children(node, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
@@ -372,7 +372,7 @@ impl<'a> Builder<'a> {
             Some(id) if !self.cycle_cuts().contains(&(node.id(), Slot::Clip)) => self.clip_path(id, scope)?,
             _ => None,
         };
-        Ok(Some(Rc::new(ClipPath {
+        Ok(Some(Arc::new(ClipPath {
             transform,
             bbox_units: node.attribute("clipPathUnits") == Some("objectBoundingBox"),
             children,
@@ -381,7 +381,7 @@ impl<'a> Builder<'a> {
         })))
     }
 
-    pub(super) fn mask(&mut self, id: &str, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Rc<Mask>>> {
+    pub(super) fn mask(&mut self, id: &str, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Arc<Mask>>> {
         let Some((&key, &node)) = self.ids.get_key_value(id) else {
             return Ok(None);
         };
@@ -399,7 +399,7 @@ impl<'a> Builder<'a> {
         Ok(mask)
     }
 
-    fn build_mask(&mut self, node: Node<'a, 'a>, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Rc<Mask>>> {
+    fn build_mask(&mut self, node: Node<'a, 'a>, scope: &Scope, mode: Option<MaskType>) -> Result<Option<Arc<Mask>>> {
         let bbox_units = node.attribute("maskUnits") != Some("userSpaceOnUse");
         let units = scope.units();
         let value = |name: &str, axis: Axis, bbox_default: f64| -> f64 {
@@ -430,7 +430,7 @@ impl<'a> Builder<'a> {
         let props = self.props(node);
         let inner = self.ancestors_scope(node, scope);
         let mut children = Group::new(Transform::identity());
-        let saved = std::mem::replace(&mut self.in_clip, false);
+        let saved = core::mem::replace(&mut self.in_clip, false);
         let result = self.children(node, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
@@ -440,7 +440,7 @@ impl<'a> Builder<'a> {
             }
             _ => None,
         };
-        Ok(Some(Rc::new(Mask {
+        Ok(Some(Arc::new(Mask {
             region: Region { rect, bbox_units },
             content_bbox_units: node.attribute("maskContentUnits") == Some("objectBoundingBox"),
             linear_rgb: self.linear_rgb(node),

@@ -1,6 +1,7 @@
 use crate::{
     ColorType, Image, Pixels,
     image::{cmyk_to_rgb, rgb_to_cmyk},
+    prelude::*,
 };
 
 /// Linear VOI window as DICOM defines it (PS3.3 C.11.2.1.2.1): `center` and `width` in stored sample values.

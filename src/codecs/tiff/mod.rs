@@ -4,10 +4,13 @@
 //! bits, floating point samples are clamped to 0..1 and scaled to 16 bits. Only the first image is read. Encodes with
 //! Deflate.
 
+use crate::prelude::*;
+
 mod ccitt;
 mod colour;
 mod encode;
 mod ifd;
+mod info;
 mod lzw;
 mod sgilog;
 
@@ -16,13 +19,14 @@ use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
 const TAG_ICC_PROFILE: u16 = 34675;
 pub(crate) use encode::{encode, encode_big, encode_float, encode_pages, encode_tiled};
 use ifd::Ifd;
+pub(crate) use info::info;
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "tiff";
 
-fn corrupt(m: impl std::fmt::Display) -> Error {
+fn corrupt(m: impl core::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
@@ -361,7 +365,7 @@ fn thunderscan(data: &[u8], width: usize, rows: usize) -> Vec<u8> {
                 pixels.push(last);
             };
             match n >> 6 {
-                0 => pixels.extend(std::iter::repeat_n(last, usize::from(n & 0x3F))),
+                0 => pixels.extend(core::iter::repeat_n(last, usize::from(n & 0x3F))),
                 1 => {
                     for shift in [4, 2, 0] {
                         let code = (n >> shift) & 3;
@@ -704,7 +708,7 @@ fn unpack_chunky(g: &Geometry, plane: &[u8], stride: usize) -> Vec<u8> {
     let (per_byte, mask) = (8 / bits, (1u8 << bits) - 1);
     let mut out = vec![0u8; row_len * g.height];
     if bits == 1 {
-        let table: [[u8; 8]; 256] = std::array::from_fn(|byte| std::array::from_fn(|k| (byte >> (7 - k)) as u8 & 1));
+        let table: [[u8; 8]; 256] = core::array::from_fn(|byte| core::array::from_fn(|k| (byte >> (7 - k)) as u8 & 1));
         for (dst, row) in out.chunks_exact_mut(row_len).zip(plane.chunks(stride)) {
             let (whole, rest) = dst.as_chunks_mut::<8>();
             for (samples, &byte) in whole.iter_mut().zip(row) {
@@ -1058,7 +1062,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
 /// Every directory of the file as an image, with a limit on the total size like the other animations.
 pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     let mut images = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::collections::HashSet::new();
     let partial = options.partial;
     let mut ifd = Ifd::parse_with(bytes, None, partial)?;
     seen.insert(ifd.at);

@@ -2,6 +2,8 @@
 //! irreversible 9/7 on floats, in place on an interleaved signal (low-pass at even absolute positions).
 //! `parity` is the absolute position of the first sample modulo two (the tile-component origin `u0 & 1`).
 
+use crate::prelude::*;
+
 /// Whole-sample symmetric extension: index of the sample that stands for position `i` (may lie outside `0..n`).
 fn mirror(i: isize, n: usize) -> usize {
     let n = n as isize;
@@ -332,16 +334,31 @@ fn vertical_53(buf: &mut [i32], bw: usize, parity: usize) {
     }
     let first_even = parity & 1;
     for i in (first_even..h).step_by(2) {
-        let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
-        for k in 0..bw {
-            buf[i * bw + k] -= (buf[a * bw + k] + buf[b * bw + k] + 2) >> 2;
-        }
+        lift_row(buf, bw, i, |c, a, b| c - ((a + b + 2) >> 2));
     }
     for i in ((1 - first_even)..h).step_by(2) {
-        let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
-        for k in 0..bw {
-            buf[i * bw + k] += (buf[a * bw + k] + buf[b * bw + k]) >> 1;
+        lift_row(buf, bw, i, |c, a, b| c + ((a + b) >> 1));
+    }
+}
+
+/// Updates row `i` of a block of rows `bw` wide from its two mirrored neighbour rows (`h` is at least 2, so neither
+/// is row `i`); split into slices so the loop has no bounds checks and vectorises.
+#[inline(always)]
+fn lift_row<T: Copy>(buf: &mut [T], bw: usize, i: usize, update: impl Fn(T, T, T) -> T) {
+    let h = buf.len() / bw;
+    let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
+    let (before, from) = buf.split_at_mut(i * bw);
+    let (cur, after) = from.split_at_mut(bw);
+    let row = |r: usize| -> &[T] {
+        if r < i {
+            &before[r * bw..(r + 1) * bw]
+        } else {
+            &after[(r - i - 1) * bw..(r - i) * bw]
         }
+    };
+    let (ra, rb) = (row(a), row(b));
+    for ((c, &x), &y) in cur.iter_mut().zip(ra).zip(rb) {
+        *c = update(*c, x, y);
     }
 }
 
@@ -370,10 +387,7 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
         (first_odd, -ALPHA),
     ] {
         for i in (first..h).step_by(2) {
-            let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
-            for k in 0..bw {
-                buf[i * bw + k] += factor * (buf[a * bw + k] + buf[b * bw + k]);
-            }
+            lift_row(buf, bw, i, |c, a, b| c + factor * (a + b));
         }
     }
 }

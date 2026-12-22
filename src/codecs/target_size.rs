@@ -1,6 +1,6 @@
 //! Rate control for the lossy codecs that only have a quality knob: bisection for the best quality that fits a size.
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const MAX_QUALITY: u8 = 100;
 

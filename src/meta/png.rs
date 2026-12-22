@@ -2,7 +2,7 @@ use super::{
     Kind, Segment,
     util::{be32, corrupt},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const CODEC: &str = "png metadata";
 
@@ -52,7 +52,7 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
 }
 
 /// The text of an uncompressed iTXt chunk: behind the keyword, the flags, the language and the translated keyword.
-fn itxt_text(bytes: &[u8], data: std::ops::Range<usize>) -> Option<std::ops::Range<usize>> {
+fn itxt_text(bytes: &[u8], data: core::ops::Range<usize>) -> Option<core::ops::Range<usize>> {
     let chunk = bytes.get(data.clone())?;
     let keyword = chunk.iter().position(|&b| b == 0)?;
     if *chunk.get(keyword + 1)? != 0 {
@@ -130,7 +130,7 @@ fn raw_profile_compressed(rest: &[u8]) -> Option<Vec<u8>> {
 fn parse_raw_profile(text: &[u8]) -> Option<Vec<u8>> {
     let mut tokens = text.split(u8::is_ascii_whitespace).filter(|t| !t.is_empty());
     tokens.next()?;
-    let len: usize = std::str::from_utf8(tokens.next()?).ok()?.parse().ok()?;
+    let len: usize = core::str::from_utf8(tokens.next()?).ok()?.parse().ok()?;
     let nibbles = tokens
         .flatten()
         .map(|&b| char::from(b).to_digit(16).map(|d| d as u8))

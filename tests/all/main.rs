@@ -73,6 +73,9 @@ mod high_bit_depth;
 mod htj2k_openjph;
 mod icc;
 mod icc_convert;
+mod icc_transform;
+#[cfg(feature = "jpeg2000")]
+mod j2k_components;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
 mod j2k_partial;
@@ -84,6 +87,7 @@ mod j2k_subsampled;
 mod jpeg_12bit;
 mod jpeg_arithmetic_cmyk;
 mod jpeg_cmyk;
+mod jpeg_components;
 #[cfg(all(feature = "jpeg", feature = "jpeg-lossless", feature = "jpeg-ls"))]
 mod jpeg_damaged_files;
 mod jpeg_hierarchical;
@@ -138,20 +142,26 @@ mod metadata_write_jxl;
 ))]
 mod modern_damaged_files;
 mod ops_adjust;
+mod ops_alpha;
 mod ops_compose;
 mod ops_filter;
 mod ops_float;
+mod ops_orient;
 mod ops_resize;
 mod par;
 #[cfg(feature = "webp")]
 mod placed_frames;
 #[cfg(feature = "png")]
+mod png_info;
 #[cfg(feature = "png")]
 mod png_quantized;
 mod png_raw;
 mod png_resync;
+mod png_scaled;
+mod png_text;
 #[cfg(feature = "proc")]
 mod proc;
+mod proc_compare;
 mod proc_stats;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
@@ -167,11 +177,14 @@ mod report_extent;
 mod round_trip_large;
 #[cfg(all(feature = "common", feature = "professional"))]
 mod simple_formats;
+mod simple_info;
 #[cfg(feature = "svg")]
 mod svg;
 #[cfg(feature = "svg")]
+mod svg_animation;
 mod svg_hostile;
 mod svg_text;
+mod svg_tree;
 mod target_size;
 #[cfg(all(feature = "png", feature = "tiff"))]
 mod threading;
@@ -192,8 +205,9 @@ mod thumbnails;
 mod tiff_compressions;
 #[cfg(feature = "tiff")]
 mod tiff_damaged_files;
-mod tiff_old_jpeg;
 #[cfg(feature = "tiff")]
+mod tiff_info;
+mod tiff_old_jpeg;
 mod tiff_partial_ifd;
 mod tiff_planar_jpeg;
 #[cfg(feature = "tiff")]
@@ -203,6 +217,7 @@ mod tiff_reference_black_white;
 #[cfg(feature = "tiff")]
 mod tiff_variants;
 mod tiff_ycbcr;
+mod webp_info;
 mod webp_lossy_quality;
 #[cfg(feature = "webp")]
 mod webp_resync;

@@ -2,7 +2,7 @@
 //! 32 bits, any origin. 32-bit pixels are RGBA, 15/16-bit pixels become 8-bit RGB. Encodes uncompressed with a v2 footer.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "tga";
 const HEADER: usize = 18;

@@ -3,10 +3,10 @@
 // LICENSE_THIRD_PARTY. This port was changed (Rust, no libjpeg API, SIMD kernels) and is not endorsed by the original authors.
 
 //! AVX2 kernels with the same arithmetic as their portable versions (bit-identical results, checked by tests
-//! against them). Only reached after `is_x86_feature_detected!("avx2")`.
+//! against them). Only reached after `crate::cpu::cpu_has!("avx2")`.
 #![allow(unsafe_code)]
 
-use std::arch::x86_64::{
+use core::arch::x86_64::{
     __m128i, __m256i, _mm_add_epi16, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8, _mm_cvtepu8_epi16,
     _mm_cvtsi32_si128, _mm_cvtsi128_si64, _mm_extract_epi16, _mm_loadl_epi64, _mm_loadu_si128, _mm_movemask_epi8,
     _mm_mullo_epi16, _mm_or_si128, _mm_packs_epi16, _mm_packs_epi32, _mm_packus_epi16, _mm_set1_epi8, _mm_set1_epi16,
@@ -65,7 +65,7 @@ pub(crate) fn fdct_quantize_natural(plane: &[u8], at: usize, stride: usize, div:
     let block = &plane[at..at + 7 * stride + 8];
     // SAFETY: `r < 8`, so the 8 bytes at `r * stride` lie inside `block`; loadl needs no alignment.
     let bytes: [__m128i; 8] =
-        std::array::from_fn(|r| unsafe { _mm_loadl_epi64(block.as_ptr().add(r * stride).cast()) });
+        core::array::from_fn(|r| unsafe { _mm_loadl_epi64(block.as_ptr().add(r * stride).cast()) });
     let splat = _mm_shuffle_epi8(bytes[0], _mm_setzero_si128());
     let same = bytes
         .iter()
@@ -77,7 +77,7 @@ pub(crate) fn fdct_quantize_natural(plane: &[u8], at: usize, stride: usize, div:
         return;
     }
     let row = |r: usize| _mm_sub_epi16(_mm_cvtepu8_epi16(bytes[r]), _mm_set1_epi16(128));
-    let rows: [__m256i; 4] = std::array::from_fn(|r| _mm256_set_m128i(row(r + 4), row(r)));
+    let rows: [__m256i; 4] = core::array::from_fn(|r| _mm256_set_m128i(row(r + 4), row(r)));
     let [a, b, c, d] = fdct_transpose16(rows);
     let [y0, y1, y2, y3] = fdct_pass16::<false>(a, b, c, d);
     let y4 = _mm256_permute2x128_si256::<0x20>(y1, y3);
@@ -125,7 +125,7 @@ fn quantize_dc(x: i32, div: &[[u16; 64]; 3]) -> i16 {
 pub(crate) fn zigzag_sizes(coefs: &[i16; 64], zz: &mut [i16; 64], sizes: &mut [u8; 64]) -> u64 {
     // SAFETY: row r of `coefs` is 8 in-bounds i16 (16 bytes); loadu needs no alignment.
     let natural: [__m128i; 8] =
-        std::array::from_fn(|r| unsafe { _mm_loadu_si128(coefs[r * 8..r * 8 + 8].as_ptr().cast()) });
+        core::array::from_fn(|r| unsafe { _mm_loadu_si128(coefs[r * 8..r * 8 + 8].as_ptr().cast()) });
     // A flat block (only DC) is common in dark or smooth areas: the coder reads nothing but zz[0] then.
     let ac = natural[1..]
         .iter()
@@ -390,7 +390,7 @@ pub(crate) fn ycc_to_rgb(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) -> usiz
             m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15],
         )
     };
-    let masks: [[__m128i; 3]; 3] = std::array::from_fn(|k| std::array::from_fn(|c| mask(k, c)));
+    let masks: [[__m128i; 3]; 3] = core::array::from_fn(|k| core::array::from_fn(|c| mask(k, c)));
     let c128 = _mm256_set1_epi16(128);
     let one = _mm256_set1_epi16(1);
     // FIX(1.402) - FIX(1), -(FIX(2) - FIX(1.772)), (-FIX(0.34414), FIX(1) - FIX(0.71414)).
@@ -421,7 +421,7 @@ pub(crate) fn ycc_to_rgb(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) -> usiz
     // vectors and 8-15 and 24-31 in the others, so the final packs bring them back in order without a lane permute.
     let zero = _mm256_setzero_si256();
     let wide_masks: [[__m256i; 3]; 3] =
-        std::array::from_fn(|k| std::array::from_fn(|c| _mm256_broadcastsi128_si256(masks[k][c])));
+        core::array::from_fn(|k| core::array::from_fn(|c| _mm256_broadcastsi128_si256(masks[k][c])));
     let wide = n / 32 * 32;
     let groups = y[..wide]
         .as_chunks::<32>()
@@ -715,8 +715,8 @@ fn shuffle_mask(src: impl Fn(usize) -> Option<usize>) -> __m128i {
 pub(crate) fn rgb_to_ycc<const C: usize>(rgb: &[u8], y: &mut [u8], cb: &mut [u8], cr: &mut [u8]) -> usize {
     let n = y.len().min(cb.len()).min(cr.len()).min(rgb.len() / C) / 16 * 16;
     // Channel `ch` of pixel p sits at byte p*C+ch of the 16*C input bytes, read in C chunks of 16.
-    let masks: [[__m128i; 4]; 3] = std::array::from_fn(|ch| {
-        std::array::from_fn(|chunk| {
+    let masks: [[__m128i; 4]; 3] = core::array::from_fn(|ch| {
+        core::array::from_fn(|chunk| {
             shuffle_mask(|p| {
                 let at = p * C + ch;
                 (at / 16 == chunk).then_some(at % 16)

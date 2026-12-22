@@ -3,7 +3,7 @@
 //! 24-bit `LogLuv` (compression 34677) stores three bytes per pixel without run-length coding.
 
 use super::{CODEC, Ifd, corrupt};
-use crate::{ColorType, Error, FloatImage, Result};
+use crate::{ColorType, Error, FloatImage, Result, prelude::*};
 
 const UV_SCALE: f64 = 410.0;
 const XYZ_TO_RGB: [[f64; 3]; 3] = [[2.690, -1.276, -0.414], [-1.022, 1.978, 0.044], [0.061, -0.224, 1.163]];
@@ -250,7 +250,7 @@ fn log_l16_to_y(p: u32) -> f64 {
     if le == 0 {
         return 0.0;
     }
-    let y = (std::f64::consts::LN_2 / 256.0 * (f64::from(le) + 0.5) - std::f64::consts::LN_2 * 64.0).exp();
+    let y = (core::f64::consts::LN_2 / 256.0 * (f64::from(le) + 0.5) - core::f64::consts::LN_2 * 64.0).exp();
     if p & 0x8000 != 0 { -y } else { y }
 }
 
@@ -258,11 +258,11 @@ fn log_l10_to_y(p: u32) -> f64 {
     if p == 0 {
         return 0.0;
     }
-    (std::f64::consts::LN_2 / 64.0 * (f64::from(p) + 0.5) - std::f64::consts::LN_2 * 12.0).exp()
+    (core::f64::consts::LN_2 / 64.0 * (f64::from(p) + 0.5) - core::f64::consts::LN_2 * 12.0).exp()
 }
 
 fn uv_rows_cumulative() -> &'static [u16; 163] {
-    static CUMULATIVE: std::sync::OnceLock<[u16; 163]> = std::sync::OnceLock::new();
+    static CUMULATIVE: crate::sync::OnceLock<[u16; 163]> = crate::sync::OnceLock::new();
     CUMULATIVE.get_or_init(|| {
         let mut sum = 0;
         UV_ROWS.map(|(_, count)| {

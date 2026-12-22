@@ -1,7 +1,7 @@
 //! Reading the first directory of a `BigTIFF` file (20-byte entries, 8-byte offsets).
 
 use super::Metadata;
-use crate::ops::Orientation;
+use crate::{ops::Orientation, prelude::*};
 
 pub(crate) const HEADER_OFFSET_AT: usize = 8;
 pub(crate) const COUNT_SIZE: usize = 8;

@@ -1,5 +1,7 @@
 //! Bit-level writing of packet headers and the tag trees that code inclusion and zero bit planes.
 
+use crate::prelude::*;
+
 pub(super) struct BitWriter {
     out: Vec<u8>,
     current: u8,

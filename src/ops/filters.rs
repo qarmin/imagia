@@ -1,6 +1,6 @@
 //! Resampling kernels beyond the ones `fast_image_resize` ships, named after their `ImageMagick` counterparts.
 
-use std::f64::consts::PI;
+use core::f64::consts::PI;
 
 use fast_image_resize::{Filter as Kernel, FilterType};
 

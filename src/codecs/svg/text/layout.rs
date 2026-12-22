@@ -1,12 +1,13 @@
 //! Placing the glyphs of the chunks: clusters, letter and word spacing, `textLength`, anchors, offsets, rotation,
 //! baselines and decoration lines. Follows what resvg does (which follows Chrome) where the specification is vague.
 
-use std::{collections::HashMap, rc::Rc};
+use alloc::sync::Arc;
+use std::collections::HashMap;
 
 use unicode_script::{Script, UnicodeScript};
 
 use super::{
-    decoration::LineStyle,
+    decoration::{Extent, LineStyle},
     fonts::{FontCache, Metrics, Resolved},
     model::{Anchor, Baseline, Chunk, Flow, Layout, LengthAdjust, Line, Shift, SpanStyle, WritingMode},
     path_flow,
@@ -35,7 +36,7 @@ pub(super) fn is_zero(v: f32) -> bool {
 pub(super) struct PlacedGlyph {
     glyph_ts: Transform,
     pub id: u32,
-    pub font: Rc<Resolved>,
+    pub font: Arc<Resolved>,
     size: f32,
 }
 
@@ -43,6 +44,8 @@ pub(super) struct PlacedGlyph {
 pub(super) struct Cluster {
     pub byte_idx: usize,
     pub codepoint: char,
+    /// The characters of the source text the cluster stands for (a ligature has several).
+    pub chars: Vec<char>,
     pub width: f32,
     pub advance: f32,
     text_length_spacing: f32,
@@ -68,12 +71,12 @@ impl Cluster {
 /// A glyph with the transform that maps its outline (font units, y up) to the user space of the text.
 pub(super) struct DrawnGlyph {
     pub id: u32,
-    pub font: Rc<Resolved>,
+    pub font: Arc<Resolved>,
     pub transform: Transform,
 }
 
 pub(super) struct LaidSpan {
-    pub style: Rc<SpanStyle>,
+    pub style: Arc<SpanStyle>,
     pub glyphs: Vec<DrawnGlyph>,
     pub underline: Option<Path>,
     pub overline: Option<Path>,
@@ -82,6 +85,7 @@ pub(super) struct LaidSpan {
 
 pub(super) struct Laid {
     pub spans: Vec<LaidSpan>,
+    pub clusters: Vec<crate::codecs::svg::tree::TextCluster>,
     pub bbox: Option<Rect>,
 }
 
@@ -105,6 +109,9 @@ fn form_cluster(glyphs: &[Glyph], text: &str, size: f32) -> Cluster {
     Cluster {
         byte_idx: first.byte_idx,
         codepoint: shape::first_char(text, first.byte_idx),
+        chars: text
+            .get(first.byte_idx..first.byte_idx + first.cluster_len)
+            .map_or_else(Vec::new, |t| t.chars().collect()),
         width,
         advance,
         text_length_spacing: 0.0,
@@ -447,9 +454,13 @@ fn decoration(
     spans: &[DecorationSpan],
     span_ts: Transform,
 ) -> Option<Path> {
-    let line_style = style.decoration(line)?.line_style;
+    let dec = style.decoration(line)?;
+    let line_style = dec.line_style;
     let size = style.size;
     let offset = match (line, mode) {
+        (Line::Underline, WritingMode::LeftToRight) if dec.offset != Extent::Auto => {
+            dec.offset.resolve(0.0, size) + metrics.underline_thickness(size) / 2.0
+        }
         (Line::Underline, WritingMode::LeftToRight) => -metrics.underline_position(size),
         (Line::Underline, WritingMode::TopToBottom) => metrics.height(size) / 2.0,
         (Line::Overline, WritingMode::LeftToRight) => -metrics.ascent(size),
@@ -457,7 +468,13 @@ fn decoration(
         (Line::LineThrough, WritingMode::LeftToRight) => -metrics.line_through_position(size),
         (Line::LineThrough, WritingMode::TopToBottom) => 0.0,
     };
-    decoration_path(offset, metrics.underline_thickness(size), line_style, spans, span_ts)
+    decoration_path(
+        offset,
+        dec.thickness.resolve(metrics.underline_thickness(size), size),
+        line_style,
+        spans,
+        span_ts,
+    )
 }
 
 /// The union of the boxes (ascent to descent, advance wide) of the visible clusters of one span, before the span
@@ -479,6 +496,7 @@ fn clusters_box<'a>(clusters: impl Iterator<Item = &'a Cluster>) -> Option<Rect>
 
 pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
     let mut spans = Vec::new();
+    let mut cells = Vec::new();
     let mut bbox: Option<Rect> = None;
     let (mut char_offset, mut last_x, mut last_y) = (0usize, 0.0f32, 0.0f32);
     let union = |bbox: &mut Option<Rect>, r: Rect| *bbox = Some(bbox.map_or(r, |b| b.union(&r)));
@@ -542,6 +560,30 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
                 continue;
             };
             union(&mut bbox, span_bounds);
+            cells.extend(
+                members[span_index]
+                    .iter()
+                    .map(|i| &clusters[*i])
+                    .filter(|c| c.visible)
+                    .flat_map(|c| {
+                        let first = char_offset + chunk.text.get(..c.byte_idx).map_or(0, |head| head.chars().count());
+                        let split = c.chars.len() > 1 && layout.writing_mode == WritingMode::LeftToRight;
+                        let chars = if split { c.chars.clone() } else { vec![c.codepoint] };
+                        let share = c.advance / chars.len() as f32;
+                        let ts = span_ts.pre_concat(c.full_transform());
+                        chars
+                            .into_iter()
+                            .enumerate()
+                            .map(move |(k, ch)| crate::codecs::svg::tree::TextCluster {
+                                ch,
+                                index: first + k,
+                                transform: ts.pre_translate(share * k as f32, 0.0),
+                                advance: share,
+                                ascent: c.ascent,
+                                descent: -c.descent,
+                            })
+                    }),
+            );
             let glyphs = members[span_index]
                 .iter()
                 .map(|i| &clusters[*i])
@@ -577,5 +619,9 @@ pub(super) fn layout_text(layout: &Layout, fonts: &mut FontCache) -> Laid {
         last_x = x + current.0;
         last_y = y + current.1;
     }
-    Laid { spans, bbox }
+    Laid {
+        spans,
+        clusters: cells,
+        bbox,
+    }
 }

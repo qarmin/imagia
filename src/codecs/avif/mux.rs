@@ -20,7 +20,7 @@ pub(super) struct Av1Item<'a> {
 
 fn pixi(item: &Av1Item) -> Vec<u8> {
     let mut body = vec![item.channels];
-    body.extend(std::iter::repeat_n(item.bits, usize::from(item.channels)));
+    body.extend(core::iter::repeat_n(item.bits, usize::from(item.channels)));
     full_box(*b"pixi", &body)
 }
 

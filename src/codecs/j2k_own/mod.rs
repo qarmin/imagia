@@ -2,6 +2,7 @@
 //! the MQ coder and tag trees, and the encoders; `openjp2` is only the oracle of the tests.
 
 pub(crate) mod codestream;
+pub(crate) mod components;
 pub(crate) mod decoder;
 pub(crate) mod dwt;
 pub(crate) mod encoder;

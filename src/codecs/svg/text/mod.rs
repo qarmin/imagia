@@ -5,6 +5,7 @@ mod chunks;
 mod colr;
 mod decoration;
 mod features;
+mod font_face;
 mod fonts;
 mod layout;
 mod model;
@@ -15,8 +16,9 @@ mod source;
 mod spec;
 mod transform;
 
-use std::rc::Rc;
+use alloc::sync::Arc;
 
+pub(super) use font_face::from_sheet as font_faces;
 pub use fonts::{FontCache, GlyphBitmap, SvgFonts};
 use layout::LaidSpan;
 use model::{Line, SpanStyle};
@@ -44,12 +46,17 @@ impl<'a> Builder<'a> {
         group: &mut Group,
     ) -> Result<()> {
         let ids = |id: &str| self.ids.get(id).copied();
-        let tree = TextTree::new(node, &ids);
+        let white_space = |n: Node| {
+            super::props::collect(n, &self.sheet, None)
+                .get("white-space")
+                .map(str::to_owned)
+        };
+        let tree = TextTree::new(node, &ids, &white_space);
         let chars = tree.char_count(0);
         self.text_chars_left = self.text_chars_left.checked_sub(chars).ok_or(Error::LimitExceeded {
             what: "svg text characters",
-            value: MAX_CHARS as u64,
-            limit: MAX_CHARS as u64,
+            value: self.max_text_chars as u64,
+            limit: self.max_text_chars as u64,
         })?;
         let layout = self.text_layout(node, scope, &tree)?;
         if layout.chunks.is_empty() {
@@ -71,6 +78,7 @@ impl<'a> Builder<'a> {
             width: bbox.width(),
             height: bbox.height(),
         });
+        inner.text = Some(Arc::new(laid.clusters));
         for span in &laid.spans {
             emit_span(
                 span,
@@ -110,6 +118,7 @@ fn emit_span(
             anti_alias,
             stroke_first: decoration.stroke_first,
             paint_box: Some(bbox),
+            pointer: crate::codecs::svg::tree::Hit::default(),
         }))
     };
     out.extend(line_node(Line::Overline, &span.overline));
@@ -119,12 +128,13 @@ fn emit_span(
     let flush = |outline: &mut Path, out: &mut Vec<tree::Node>| {
         if !outline.is_empty() && (style.fill.is_some() || style.stroke.is_some()) {
             out.push(tree::Node::Path(PathNode {
-                path: std::mem::replace(outline, Path::empty()),
+                path: core::mem::replace(outline, Path::empty()),
                 fill: style.fill.clone(),
                 stroke: style.stroke.clone(),
                 anti_alias,
                 stroke_first: style.stroke_first,
                 paint_box: Some(bbox),
+                pointer: crate::codecs::svg::tree::Hit::default(),
             }));
         }
         *outline = Path::empty();
@@ -175,7 +185,7 @@ fn bitmap_group(bitmap: &GlyphBitmap, glyph: Transform) -> Group {
         group.children.push(tree::Node::Path(PathNode {
             path: PathBuilder::from_rect(rect),
             fill: Some(tree::Fill {
-                paint: tree::Paint::Image(Rc::new(tree::ImagePaint {
+                paint: tree::Paint::Image(Arc::new(tree::ImagePaint {
                     pixmap: bitmap.pixmap.clone(),
                     filter: Filter::Bicubic,
                 })),
@@ -186,6 +196,7 @@ fn bitmap_group(bitmap: &GlyphBitmap, glyph: Transform) -> Group {
             anti_alias: true,
             stroke_first: false,
             paint_box: None,
+            pointer: crate::codecs::svg::tree::Hit::default(),
         }));
     }
     group

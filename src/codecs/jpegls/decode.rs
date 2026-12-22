@@ -3,7 +3,7 @@ use super::{
     coder::{BitReader, J, Params, Preset, Stats},
     corrupt,
 };
-use crate::{ColorType, Error, Image, Result, codecs::DecodeOptions};
+use crate::{ColorType, Error, Image, Result, codecs::DecodeOptions, prelude::*};
 
 struct Frame {
     bits: u8,
@@ -285,7 +285,7 @@ fn decode_scan(
                 *dst = (v as u16) << shift;
             }
         }
-        std::mem::swap(&mut prev, &mut cur);
+        core::mem::swap(&mut prev, &mut cur);
         y += 1;
     }
     if dec.r.overrun() && !partial {

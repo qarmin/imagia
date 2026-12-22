@@ -195,3 +195,39 @@ fn lossless_wp_roundtrips_single_and_multi_group() {
         assert!(bytes.len() < plain.len(), "{w}x{h}: {} vs {}", bytes.len(), plain.len());
     }
 }
+
+fn flat_blocks(w: u32, h: u32, color: ColorType) -> Image {
+    let channels = color.channels();
+    let mut data = Vec::with_capacity((w * h) as usize * channels);
+    for y in 0..h {
+        for x in 0..w {
+            let shade = (((x / 23) + (y / 17)) % 5) as u8 * 50;
+            let mut pixel = vec![shade, 255 - shade, shade / 2 + 3];
+            if matches!(color, ColorType::Gray | ColorType::GrayAlpha) {
+                pixel.truncate(1);
+            }
+            if color.has_alpha() {
+                pixel.push(if (x / 40) % 2 == 0 { 255 } else { 90 });
+            }
+            data.extend(pixel);
+        }
+    }
+    Image::from_u8(w, h, color, data).unwrap()
+}
+
+#[test]
+fn lossless_wp_palette_pictures_roundtrip_and_shrink() {
+    for (w, h) in [(120, 90), (600, 300)] {
+        for color in [ColorType::Rgb, ColorType::Rgba, ColorType::Gray, ColorType::GrayAlpha] {
+            let image = flat_blocks(w, h, color);
+            let bytes = image.encode(Encode::JxlLosslessWp).unwrap();
+            let back = Decode::new(&bytes).run().unwrap();
+            assert_eq!(back.as_u8(), image.as_u8(), "{w}x{h} {color:?}");
+            assert!(
+                bytes.len() < w as usize * h as usize / 20,
+                "{w}x{h} {color:?}: {}",
+                bytes.len()
+            );
+        }
+    }
+}

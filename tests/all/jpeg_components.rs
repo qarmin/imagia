@@ -1,0 +1,104 @@
+//! `decode_jpeg_components`: the samples a PDF reader's `DCTDecode` filter needs.
+#![cfg(feature = "jpeg")]
+#![allow(clippy::unwrap_used)]
+
+use imagia::{ColorType, Encode, Image, Subsampling, YccOutput};
+
+const SIZE: (u32, u32) = (45, 29);
+
+fn picture(color: ColorType) -> Image {
+    let (w, h) = SIZE;
+    let n = color.channels();
+    let data = (0..(w * h) as usize * n)
+        .map(|i| {
+            let (x, y, c) = (i / n % w as usize, i / n / w as usize, i % n);
+            ((x * 255 / w as usize + y * 2 + c * 70) % 256) as u8
+        })
+        .collect();
+    Image::from_u8(w, h, color, data).unwrap()
+}
+
+fn jpeg(image: &Image, subsampling: Subsampling) -> Vec<u8> {
+    image
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling,
+        })
+        .unwrap()
+}
+
+fn inks() -> Vec<u8> {
+    let (w, h) = SIZE;
+    (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            [
+                x * 255 / (w - 1),
+                y * 255 / (h - 1),
+                (x + y) * 255 / (w + h - 2),
+                (x * 3 + y) % 64,
+            ]
+            .map(|v| v as u8)
+        })
+        .collect()
+}
+
+#[test]
+fn gray_and_converted_rgb_are_what_decode_gives() {
+    for (color, subsampling) in [
+        (ColorType::Gray, Subsampling::S444),
+        (ColorType::Rgb, Subsampling::S420),
+        (ColorType::Rgb, Subsampling::S444),
+    ] {
+        let bytes = jpeg(&picture(color), subsampling);
+        let decoded = imagia::decode(&bytes).unwrap();
+        let components = imagia::decode_jpeg_components(&bytes, YccOutput::Rgb).unwrap();
+        assert_eq!((components.width, components.height), SIZE);
+        assert_eq!(components.components, color.channels());
+        assert_eq!(components.data, decoded.as_u8().unwrap(), "{color:?} {subsampling:?}");
+    }
+}
+
+#[test]
+fn stored_ycbcr_converts_to_about_the_rgb_of_decode() {
+    let bytes = jpeg(&picture(ColorType::Rgb), Subsampling::S444);
+    let rgb = imagia::decode(&bytes).unwrap();
+    let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Stored).unwrap();
+    assert_eq!(stored.components, 3);
+    assert_ne!(stored.data, rgb.as_u8().unwrap(), "the samples stay YCbCr");
+    for (ycc, rgb) in stored
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(rgb.as_u8().unwrap().as_chunks::<3>().0)
+    {
+        let (y, cb, cr) = (f32::from(ycc[0]), f32::from(ycc[1]) - 128.0, f32::from(ycc[2]) - 128.0);
+        let converted = [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb];
+        for (value, expected) in converted.into_iter().zip(rgb) {
+            assert!(
+                (value.clamp(0.0, 255.0) - f32::from(*expected)).abs() <= 3.0,
+                "{ycc:?} -> {rgb:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cmyk_and_ycck_keep_the_samples_as_stored() {
+    let (w, h) = SIZE;
+    for ycck in [false, true] {
+        let bytes = imagia::encode_jpeg_cmyk(w, h, &inks(), 95, ycck).unwrap();
+        let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Rgb).unwrap();
+        assert_eq!((stored.width, stored.height, stored.components), (w, h, 4));
+        assert_eq!(stored.adobe_transform, Some(if ycck { 2 } else { 0 }));
+        let (_, _, ink) = imagia::decode_jpeg_cmyk(&bytes).unwrap();
+        let black_stored: Vec<u8> = stored.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+        let black_ink: Vec<u8> = ink.as_chunks::<4>().0.iter().map(|p| 255 - p[3]).collect();
+        assert_eq!(black_stored, black_ink, "K is stored inverted (Adobe), ycck {ycck}");
+        if !ycck {
+            let inverted: Vec<u8> = ink.iter().map(|v| 255 - v).collect();
+            assert_eq!(stored.data, inverted, "plain CMYK is every ink inverted");
+        }
+    }
+}

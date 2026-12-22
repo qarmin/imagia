@@ -27,7 +27,7 @@ impl Bits {
         }
     }
 
-    fn copy(&mut self, data: &[u8], range: std::ops::Range<usize>) {
+    fn copy(&mut self, data: &[u8], range: core::ops::Range<usize>) {
         for at in range {
             self.put(1, u32::from(data[at >> 3] >> (at & 7) & 1));
         }

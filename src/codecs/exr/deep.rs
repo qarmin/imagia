@@ -3,7 +3,7 @@
 //! one), without alpha the front sample is taken.
 
 use super::{Channel, ColorType, Reader, corrupt, half_to_f32, unpack_block};
-use crate::{Error, FloatImage, Result, codecs::DecodeOptions};
+use crate::{Error, FloatImage, Result, codecs::DecodeOptions, prelude::*};
 
 pub(super) struct Part<'a> {
     pub channels: &'a [Channel],

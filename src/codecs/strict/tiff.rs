@@ -1,5 +1,5 @@
 use super::broken;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const TAG_SUB_IFDS: u64 = 330;
 const TAG_EXIF_IFD: u64 = 34665;

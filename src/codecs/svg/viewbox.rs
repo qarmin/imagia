@@ -3,7 +3,7 @@
 use super::{
     attr::{Align, AspectRatio, ViewBox},
     raster::{FillRule, PathBuilder, Transform},
-    tree::{ClipPath, Fill, Group, Node, Paint, PathNode},
+    tree::{ClipPath, Fill, Group, Hit, Node, Paint, PathNode},
 };
 
 /// Maps the view box into a viewport of `width` x `height` (the viewport starts at the origin).
@@ -50,6 +50,7 @@ pub(super) fn rect_clip(x: f64, y: f64, width: f64, height: f64) -> ClipPath {
             anti_alias: true,
             stroke_first: false,
             paint_box: None,
+            pointer: Hit::default(),
         }));
     }
     ClipPath {
@@ -58,5 +59,32 @@ pub(super) fn rect_clip(x: f64, y: f64, width: f64, height: f64) -> ClipPath {
         children,
         clip: None,
         rect,
+    }
+}
+
+/// A clip path made of one shape (none clips everything away).
+pub(super) fn clip_of_path(path: Option<super::raster::Path>, rule: FillRule) -> ClipPath {
+    let mut children = Group::new(Transform::identity());
+    if let Some(path) = path {
+        children.children.push(Node::Path(PathNode {
+            path,
+            fill: Some(Fill {
+                paint: Paint::Color(super::raster::Color::BLACK),
+                opacity: 1.0,
+                rule,
+            }),
+            stroke: None,
+            anti_alias: true,
+            stroke_first: false,
+            paint_box: None,
+            pointer: Hit::default(),
+        }));
+    }
+    ClipPath {
+        transform: Transform::identity(),
+        bbox_units: false,
+        children,
+        clip: None,
+        rect: None,
     }
 }

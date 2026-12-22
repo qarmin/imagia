@@ -2,6 +2,7 @@
 //! matches with the code lengths of the previous one, and the tokens are cut into blocks with their own Huffman codes.
 
 use super::huffman::{BitWriter, code_lengths, codes_of};
+use crate::prelude::*;
 
 const WINDOW: usize = 32 * 1024;
 const MIN_MATCH: usize = 3;
@@ -99,7 +100,7 @@ impl Costs {
     /// Before the first pass: literals at 8 bits, short copies cheap.
     fn flat() -> Self {
         Self {
-            literal: std::array::from_fn(|s| if s < 256 { 8.0 } else { 7.0 }),
+            literal: core::array::from_fn(|s| if s < 256 { 8.0 } else { 7.0 }),
             distance: [5.0; DISTANCE_CODES],
         }
     }

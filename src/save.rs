@@ -1,8 +1,11 @@
 //! Writing an image to a file chosen by its extension, with a default encoder per format.
 
+#[cfg(feature = "std")]
 use std::path::Path;
 
-use crate::{Encode, Error, Format, Image, Result, Subsampling};
+use crate::{Encode, Format, Subsampling};
+#[cfg(feature = "std")]
+use crate::{Error, Image, Result};
 
 /// JPEG and lossy quality of [`Encode::for_format`], the CLI's default as well.
 pub const DEFAULT_QUALITY: u8 = 90;
@@ -51,6 +54,7 @@ impl Encode {
     }
 }
 
+#[cfg(feature = "std")]
 impl Image {
     /// Encodes with [`Encode::for_format`] of the path's extension and writes the file (replacing it), like
     /// `image::DynamicImage::save`. Fails with [`Error::InvalidArgument`] for a missing or unknown extension and
