@@ -17,7 +17,7 @@ pub use deflate::fuzz_parallel_deflate_roundtrip;
 pub use filter::fuzz_filters_match_scalar;
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, ops::BoxRows};
 
 const CODEC: &str = "png";
 const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -892,37 +892,79 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
 /// data, unknown filter, trailing data) so that the caller's whole-image path decides what to return.
 fn decode_streaming(info: &Info, size: (usize, usize), zdata: &[u8]) -> Option<Pixels> {
     let (wu, hu) = size;
+    let row_len = wu * info.out_color().channels();
+    if info.depth == 16 {
+        let mut out = vec![0u16; row_len * hu];
+        let mut rows = out.chunks_exact_mut(row_len.max(1));
+        stream_rows(info, size, zdata, |_, store| {
+            store(&mut [], rows.next().unwrap_or_default())
+        })?;
+        Some(Pixels::U16(out))
+    } else {
+        let mut out = vec![0u8; row_len * hu];
+        let mut rows = out.chunks_exact_mut(row_len.max(1));
+        stream_rows(info, size, zdata, |_, store| {
+            store(rows.next().unwrap_or_default(), &mut [])
+        })?;
+        Some(Pixels::U8(out))
+    }
+}
+
+/// [`decode_streaming`] averaging `factor` x `factor` blocks as the rows come, without the full-size picture.
+fn decode_streaming_boxed(info: &Info, size: (usize, usize), zdata: &[u8], factor: usize) -> Option<Pixels> {
+    let (wu, hu) = size;
     let oc = info.out_color().channels();
-    let wide = info.depth == 16;
+    let row_len = wu * oc;
+    if info.depth == 16 {
+        let (mut boxed, mut row) = (BoxRows::new((wu, hu, oc), factor), vec![0u16; row_len]);
+        stream_rows(info, size, zdata, |_, store| {
+            store(&mut [], &mut row);
+            boxed.push(&row);
+        })?;
+        Some(Pixels::U16(boxed.finish()))
+    } else {
+        let (mut boxed, mut row) = (BoxRows::new((wu, hu, oc), factor), vec![0u8; row_len]);
+        let as_stored = info.depth == 8 && info.kind != 3 && oc == info.channels();
+        stream_rows(info, size, zdata, |raw, store| {
+            if as_stored {
+                boxed.push(raw);
+            } else {
+                store(&mut row, &mut []);
+                boxed.push(&row);
+            }
+        })?;
+        Some(Pixels::U8(boxed.finish()))
+    }
+}
+
+/// Inflates and unfilters the rows one by one; `each` gets the unfiltered row and a function that writes it into an
+/// 8-bit or a 16-bit destination.
+fn stream_rows(
+    info: &Info,
+    (wu, hu): (usize, usize),
+    zdata: &[u8],
+    mut each: impl FnMut(&[u8], &mut dyn FnMut(&mut [u8], &mut [u16])),
+) -> Option<()> {
     let stride = (wu * info.bits_per_pixel()).div_ceil(8);
     let bpp = info.bits_per_pixel().div_ceil(8);
-    let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let direct = info.depth >= 8 && info.kind != 3 && info.out_color().channels() == info.channels();
     let lut = info.indexed_lut();
-    let row_len = wu * oc;
     let mut rows = stream::RowStream::new(zdata, 1 + stride);
     let mut cur = vec![0u8; stride];
     let mut prev = vec![0u8; stride];
     let mut scratch = (Vec::new(), Vec::new());
-    let mut out8 = if wide { Vec::new() } else { vec![0u8; row_len * hu] };
-    let mut out16 = if wide { vec![0u16; row_len * hu] } else { Vec::new() };
-    for y in 0..hu {
+    for _ in 0..hu {
         let row = rows.next_row()?;
         cur.copy_from_slice(&row[1..]);
         if !filter::unfilter(row[0], bpp, &mut cur, &prev) {
             return None;
         }
-        let (dst8, dst16) = if wide {
-            (&mut [][..], &mut out16[y * row_len..(y + 1) * row_len])
-        } else {
-            (&mut out8[y * row_len..(y + 1) * row_len], &mut [][..])
-        };
-        store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch);
+        each(&cur, &mut |dst8, dst16| {
+            store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch)
+        });
         std::mem::swap(&mut cur, &mut prev);
     }
-    if !rows.finish() {
-        return None;
-    }
-    Some(if wide { Pixels::U16(out16) } else { Pixels::U8(out8) })
+    rows.finish().then_some(())
 }
 
 fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOptions) -> Result<(ColorType, Pixels)> {
@@ -1050,12 +1092,31 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }))
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+/// The image and whether `options.scale` is already applied: a non-interlaced well-formed picture is averaged in
+/// blocks while it is decoded, so a scaled decode never holds the full size.
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
     let parsed = parse(bytes, false, options.partial)?;
     let info = &parsed.info;
-    let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
     let bits = if info.depth == 16 { 16 } else { 8 };
-    Image::new(info.width, info.height, bits, color, pixels)
+    let color = info.out_color();
+    if let Some(factor) = options.scale.integer_factor().filter(|&f| f > 1)
+        && !info.interlaced
+        && !options.partial
+    {
+        options
+            .limits
+            .check(info.width, info.height, color.channels(), usize::from(bits / 8))?;
+        let size = (info.width as usize, info.height as usize);
+        if let Some(pixels) = decode_streaming_boxed(info, size, &parsed.idat, factor as usize) {
+            let side = |s: u32| s.div_ceil(factor);
+            return Ok((
+                Image::new(side(info.width), side(info.height), bits, color, pixels)?,
+                true,
+            ));
+        }
+    }
+    let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
+    Ok((Image::new(info.width, info.height, bits, color, pixels)?, false))
 }
 
 fn rgba8(color: ColorType, pixels: &Pixels, index: usize) -> [u8; 4] {

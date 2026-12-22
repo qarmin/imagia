@@ -39,64 +39,121 @@ pub fn downscale_box(image: &Image, factor: u32) -> Image {
     let f = factor as usize;
     let (ow, oh) = (w.div_ceil(f), h.div_ceil(f));
     let pixels = match image.pixels() {
-        Pixels::U8(v) => Pixels::U8(box_means_of(v, (w, h, c), f, |sum| sum as u8)),
-        Pixels::U16(v) => Pixels::U16(box_means_of(v, (w, h, c), f, |sum| sum as u16)),
+        Pixels::U8(v) => Pixels::U8(box_means(v, (w, h, c), f)),
+        Pixels::U16(v) => Pixels::U16(box_means(v, (w, h, c), f)),
     };
     Image::new(ow as u32, oh as u32, image.bits(), image.color(), pixels).unwrap_or_else(|_| image.clone())
 }
 
-fn add_row<T: Copy + Into<u32>>(columns: &mut [u32], row: &[T]) {
-    for (s, &v) in columns.iter_mut().zip(row) {
-        *s += v.into();
+fn box_means<T: BoxSample>(samples: &[T], (w, h, c): (usize, usize, usize), f: usize) -> Vec<T> {
+    let mut boxed = BoxRows::new((w, h, c), f);
+    for row in samples.chunks_exact((w * c).max(1)) {
+        boxed.push(row);
+    }
+    boxed.finish()
+}
+
+/// A sample type [`BoxRows`] averages.
+pub(crate) trait BoxSample: Copy + Into<u32> {
+    /// A mean, already in range.
+    fn narrow(mean: u64) -> Self;
+}
+
+impl BoxSample for u8 {
+    fn narrow(mean: u64) -> Self {
+        mean as Self
     }
 }
 
-/// The rounded mean of every `f` x `f` block of interleaved samples, the blocks of the right and bottom edges cut
-/// to the picture. The rows of a block are summed first (contiguous, so vectorised), then each block's columns.
-fn box_means_of<T: Copy + Into<u32>>(
-    samples: &[T],
-    (w, h, c): (usize, usize, usize),
-    f: usize,
-    narrow: impl Fn(u64) -> T,
-) -> Vec<T> {
-    match c {
-        1 => box_means::<T, 1>(samples, (w, h), f, narrow),
-        2 => box_means::<T, 2>(samples, (w, h), f, narrow),
-        3 => box_means::<T, 3>(samples, (w, h), f, narrow),
-        _ => box_means::<T, 4>(samples, (w, h), f, narrow),
+impl BoxSample for u16 {
+    fn narrow(mean: u64) -> Self {
+        mean as Self
     }
 }
 
-fn box_means<T: Copy + Into<u32>, const C: usize>(
-    samples: &[T],
-    (w, h): (usize, usize),
-    f: usize,
-    narrow: impl Fn(u64) -> T,
-) -> Vec<T> {
-    let (ow, oh) = (w.div_ceil(f), h.div_ceil(f));
+/// Rows of interleaved samples (`c` per pixel) averaged in `f` x `f` blocks as they arrive, so a decoder can shrink
+/// without keeping the picture; the blocks of the right and bottom edges are cut to the picture. The rows of a block
+/// are summed first (contiguous, so vectorised), then each block's columns.
+pub(crate) struct BoxRows<T> {
     // f rows of samples up to 65535 stay below 2^32 for any f a picture can have
-    let mut columns = vec![0_u32; w * C];
-    let mut out = Vec::with_capacity(ow * oh * C);
-    for oy in 0..oh {
-        columns.fill(0);
-        let rows = oy * f..((oy + 1) * f).min(h);
-        let block_rows = rows.len() as u64;
-        for y in rows {
-            add_row(&mut columns, &samples[y * w * C..(y + 1) * w * C]);
-        }
-        for block in columns.chunks(f * C) {
-            let (pixels, _) = block.as_chunks::<C>();
-            let mut sum = [0_u64; C];
-            for pixel in pixels {
-                for (s, &v) in sum.iter_mut().zip(pixel) {
-                    *s += u64::from(v);
-                }
-            }
-            let n = pixels.len() as u64 * block_rows;
-            out.extend(sum.iter().map(|&s| narrow((s + n / 2) / n)));
+    columns: Vec<u32>,
+    out: Vec<T>,
+    channels: usize,
+    factor: usize,
+    rows: usize,
+}
+
+impl<T: BoxSample> BoxRows<T> {
+    pub(crate) fn new((w, h, c): (usize, usize, usize), factor: usize) -> Self {
+        Self {
+            columns: vec![0; w * c],
+            out: Vec::with_capacity(w.div_ceil(factor) * h.div_ceil(factor) * c),
+            channels: c,
+            factor,
+            rows: 0,
         }
     }
-    out
+
+    pub(crate) fn push(&mut self, row: &[T]) {
+        let columns = self.columns.iter_mut().zip(row);
+        if self.rows == 0 {
+            columns.for_each(|(s, &v)| *s = v.into());
+        } else {
+            columns.for_each(|(s, &v)| *s += v.into());
+        }
+        self.rows += 1;
+        if self.rows == self.factor {
+            self.emit();
+        }
+    }
+
+    pub(crate) fn finish(mut self) -> Vec<T> {
+        if self.rows > 0 {
+            self.emit();
+        }
+        self.out
+    }
+
+    fn emit(&mut self) {
+        let (columns, f, rows, out) = (&self.columns, self.factor, self.rows, &mut self.out);
+        // a block of up to 256 x 256 samples of 65535 still sums below 2^32
+        if f <= NARROW_SUM_MAX_FACTOR {
+            match self.channels {
+                1 => emit_blocks::<T, u32, 1>(columns, f, rows, out),
+                2 => emit_blocks::<T, u32, 2>(columns, f, rows, out),
+                3 => emit_blocks::<T, u32, 3>(columns, f, rows, out),
+                _ => emit_blocks::<T, u32, 4>(columns, f, rows, out),
+            }
+        } else {
+            match self.channels {
+                1 => emit_blocks::<T, u64, 1>(columns, f, rows, out),
+                2 => emit_blocks::<T, u64, 2>(columns, f, rows, out),
+                3 => emit_blocks::<T, u64, 3>(columns, f, rows, out),
+                _ => emit_blocks::<T, u64, 4>(columns, f, rows, out),
+            }
+        }
+        self.rows = 0;
+    }
+}
+
+const NARROW_SUM_MAX_FACTOR: usize = 256;
+
+fn emit_blocks<T, A, const C: usize>(columns: &[u32], f: usize, block_rows: usize, out: &mut Vec<T>)
+where
+    T: BoxSample,
+    A: Copy + Default + From<u32> + Into<u64> + std::ops::AddAssign,
+{
+    for block in columns.chunks(f * C) {
+        let (pixels, _) = block.as_chunks::<C>();
+        let mut sum = [A::default(); C];
+        for pixel in pixels {
+            for (s, &v) in sum.iter_mut().zip(pixel) {
+                *s += A::from(v);
+            }
+        }
+        let n = (pixels.len() * block_rows) as u64;
+        out.extend(sum.iter().map(|&s| T::narrow((s.into() + n / 2) / n)));
+    }
 }
 
 /// Resamples to `width` x `height` by area (box filter; bilinear without the `resize` feature), for scales that are not a whole divisor.

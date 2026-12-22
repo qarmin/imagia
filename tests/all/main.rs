@@ -157,6 +157,7 @@ mod png_info;
 mod png_quantized;
 mod png_raw;
 mod png_resync;
+mod png_scaled;
 mod png_text;
 #[cfg(feature = "proc")]
 mod proc;

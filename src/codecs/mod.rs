@@ -466,7 +466,7 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             #[cfg(feature = "jpeg-ls")]
             Format::JpegLs => full(jpegls::decode(bytes, options)),
             #[cfg(feature = "png")]
-            Format::Png => full(png::decode(bytes, options)),
+            Format::Png => png::decode(bytes, options),
             #[cfg(feature = "tiff")]
             Format::Tiff => full(tiff::decode(bytes, options)),
             #[cfg(feature = "webp")]
