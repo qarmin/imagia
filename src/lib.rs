@@ -37,27 +37,8 @@ use prelude::*;
 use {hashbrown as _, libm as _, spin as _};
 
 #[cfg(not(any(feature = "std", feature = "alloc")))]
-compile_error!("imagia without the `std` feature needs the `alloc` feature (libm, hashbrown and spin)");
-
-#[cfg(all(
-    not(feature = "std"),
-    any(
-        feature = "rayon",
-        feature = "catch-panics",
-        feature = "svg",
-        feature = "avif",
-        feature = "avif-encode",
-        feature = "heif",
-        feature = "jxl",
-        feature = "resize",
-        feature = "raw",
-        feature = "dicom-rs",
-        feature = "dicom-object",
-        feature = "proc",
-    )
-))]
 compile_error!(
-    "the features `rayon`, `catch-panics`, `svg`, `avif`, `avif-encode`, `heif`, `jxl`, `resize`, `raw`, `dicom-rs`, `dicom-object` and `proc` need the `std` feature"
+    "imagia without the `std` feature needs the `alloc` feature (libm, hashbrown and spin), every format feature implies it"
 );
 
 mod animation;

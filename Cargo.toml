@@ -4,7 +4,7 @@ description = "Pure-Rust image decoding and encoding in one crate: every format 
 readme = "README.md"
 keywords = ["image", "heic", "avif", "jpeg", "decoder"]
 categories = ["multimedia::images", "multimedia::encoding"]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG"
 authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
@@ -43,13 +43,14 @@ slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
 fuzzing = []
 # parallel loops of every codec use rayon's work stealing pool instead of std threads spawned per call; `Decode::threads(1)` still means no parallelism
-rayon = ["dep:rayon"]
+rayon = ["std", "dep:rayon"]
 # editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
-metadata = []
+metadata = ["alloc"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
-heif = ["pipeline", "hevc", "unci-compression", "jpeg"]
+heif = ["std", "pipeline", "hevc", "unci-compression", "jpeg"]
 # AVIF: the shared pipeline with the vendored rav1d as AV1 backend
 avif = [
+    "std",
     "pipeline",
     "bitdepth_8",
     "bitdepth_16",
@@ -67,52 +68,52 @@ avif = [
 avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
-jpeg = []
-png = ["dep:miniz_oxide", "dep:simd-adler32"]
-gif = []
-webp = []
-tiff = ["dep:miniz_oxide", "dep:simd-adler32"]
-bmp = []
+jpeg = ["alloc"]
+png = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
+gif = ["alloc"]
+webp = ["alloc"]
+tiff = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
+bmp = ["alloc"]
 ico = ["bmp"]
-tga = []
-qoi = []
-pnm = []
-hdr = []
-exr = ["dep:miniz_oxide", "dep:simd-adler32"]
-dds = []
+tga = ["alloc"]
+qoi = ["alloc"]
+pnm = ["alloc"]
+hdr = ["alloc"]
+exr = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
+dds = ["alloc"]
 # Zstandard compressor and decompressor (`imagia::zstd`), always present with `tiff`
-zstd = []
-jxl = ["dep:brotli-decompressor"]
+zstd = ["alloc"]
+jxl = ["std", "dep:brotli-decompressor"]
 # professional: medical, scientific, cinema and print imaging
-jpeg-lossless = []
-jpeg-ls = []
-jpeg2000 = []
+jpeg-lossless = ["alloc"]
+jpeg-ls = ["alloc"]
+jpeg2000 = ["alloc"]
 htj2k = ["jpeg2000"]
-rle = []
-dpx = []
-psd = ["dep:miniz_oxide"]
+rle = ["alloc"]
+dpx = ["alloc"]
+psd = ["alloc", "dep:miniz_oxide"]
 # Apple icon files (PNG icons); part of `common`
 icns = ["png"]
 # vector: own SVG renderer (parsing and style resolution are ours; XML, attribute grammar, CSS and the 2D rasteriser are crates)
-svg = ["dep:miniz_oxide", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fontdb", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-vo", "dep:kurbo"]
+svg = ["std", "dep:miniz_oxide", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fontdb", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-vo", "dep:kurbo"]
 # crates that do the work (not our own code)
 # clean-room camera raw decoder, see docs/FORMATS.md
-raw = ["jpeg", "jpeg-lossless", "dep:miniz_oxide", "resize"]
-resize = ["dep:fast_image_resize", "dep:zerocopy"]
+raw = ["std", "jpeg", "jpeg-lossless", "dep:miniz_oxide", "resize"]
+resize = ["std", "dep:fast_image_resize", "dep:zerocopy"]
 # imageproc-like processing: morphology, warps, components, contours, drawing, Canny, corners, Hough, template matching
-proc = []
+proc = ["std"]
 
 # --- groups of formats ---
 common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "avif-encode", "heif", "svg", "icns"]
 professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "dpx", "psd"]
 
 # --- adapters (not part of a group) ---
-dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dep:miniz_oxide", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
+dicom-rs = ["std", "dep:dicom-encoding", "dep:dicom-core", "dep:miniz_oxide", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
 dicom-object = ["dicom-rs", "dep:dicom-object", "dep:dicom-dictionary-std"]
 
 # --- behaviour ---
 # A panic inside a codec comes back as Error::Panic instead of unwinding into the caller (off by default)
-catch-panics = []
+catch-panics = ["std"]
 
 # internal switches
 pipeline = []

@@ -245,10 +245,15 @@ fuzz-seeds:
     bash scripts/seed_by_format.sh
 
 ## checks
-# the no_std build: every capable format alone and together without `std` (host and aarch64-unknown-none), the std-only features must be refused
+# the no_std build: every capable format alone and together without `std` (host and aarch64-unknown-none)
 [group('test')]
 check-no-std:
     bash scripts/check_no_std.sh
+
+# every feature alone and pairs of light features, with and without std (cargo-hack)
+[group('test')]
+check-features:
+    bash scripts/check_features.sh
 
 # every format of imagia-extras builds alone without warnings
 [group('test')]

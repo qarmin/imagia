@@ -78,12 +78,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Check every feature alone
-        run: |
-          for f in $(sed -n '/^\[features\]/,/^\[/p' Cargo.toml | grep -oP '^[a-z0-9-]+(?= *=)' | grep -vx default); do
-            echo "== $f"
-            cargo check --no-default-features --features "std,$f" || exit 1
-          done
+      - uses: taiki-e/install-action@cargo-hack
+      - name: Check every feature alone and the pairs of light features, with and without std
+        run: bash scripts/check_features.sh
 
   no-std:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -92,16 +89,16 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup rust
         run: rustup default stable
-      - name: Build every no_std capable format without std, refuse the std-only features
+      - name: Build every no_std capable format alone and together without std (host and bare metal)
         run: bash scripts/check_no_std.sh
 
       - name: Build every format of imagia-extras alone
         run: bash scripts/check_extras_features.sh
       - uses: taiki-e/install-action@nextest
       - name: Run the no_std round trips (libm, hashbrown, spin and cpuid detection instead of std)
-        run: cargo nextest run --cargo-profile release-checked --no-default-features --features alloc,jpeg,png,gif,webp,tiff,bmp,qoi --test no_std --no-fail-fast
+        run: cargo nextest run --cargo-profile release-checked --no-default-features --features jpeg,png,gif,webp,tiff,bmp,qoi --test no_std --no-fail-fast
       - name: Test the libm maths against std
-        run: cargo test --no-default-features --features alloc,png --lib fmath
+        run: cargo test --no-default-features --features png --lib fmath
 
   no-c-dependencies:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
