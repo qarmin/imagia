@@ -785,7 +785,7 @@ checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "imagia"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "aligned-vec",
  "arrayvec",
@@ -794,16 +794,19 @@ dependencies = [
  "brotli-decompressor 6.4.2",
  "cfg-if",
  "fast_image_resize",
- "fdeflate",
  "fontdb",
  "harfrust",
+ "hashbrown 0.16.1",
  "kurbo",
+ "libm",
  "miniz_oxide 0.9.1",
  "num-traits",
  "parking_lot",
  "paste",
  "roxmltree",
+ "simd-adler32",
  "skrifa",
+ "spin",
  "static_assertions",
  "strum",
  "thiserror",
@@ -1097,6 +1100,12 @@ dependencies = [
  "no_std_io2",
  "rle-decode-fast",
 ]
+
+[[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "linux-raw-sys"
@@ -1796,6 +1805,12 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "spin"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
 
 [[package]]
 name = "stable_deref_trait"

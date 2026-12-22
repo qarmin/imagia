@@ -37,7 +37,9 @@ use prelude::*;
 use {hashbrown as _, libm as _, spin as _};
 
 #[cfg(not(any(feature = "std", feature = "alloc")))]
-compile_error!("imagia without the `std` feature needs the `alloc` feature (libm, hashbrown and spin), every format feature implies it");
+compile_error!(
+    "imagia without the `std` feature needs the `alloc` feature (libm, hashbrown and spin), every format feature implies it"
+);
 
 mod animation;
 mod auxiliary;
