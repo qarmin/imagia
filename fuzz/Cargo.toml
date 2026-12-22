@@ -10,6 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+imagia-extras = { path = "../imagia-extras" }
 imagia = { path = "..", features = ["common", "professional", "raw", "resize", "metadata", "dicom-rs", "fuzzing"] }
 
 [workspace]
@@ -140,5 +141,11 @@ doc = false
 [[bin]]
 name = "dicom_frame"
 path = "fuzz_targets/dicom_frame.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "extras"
+path = "fuzz_targets/extras.rs"
 test = false
 doc = false

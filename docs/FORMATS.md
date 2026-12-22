@@ -63,6 +63,10 @@ Three-sample frames come back as RGB: YBR_FULL and YBR_FULL_422 JPEG by the JPEG
 
 JPEG 2000 and HTJ2K are also compared with OpenJPEG and OpenJPH on generated streams (`scripts/verify_j2k_openjpeg.py`, `scripts/verify_htj2k_openjph.py`: reversible identical, irreversible within 1, signed HTJ2K included; our lossless and lossy encoders decoded by the tools within 1 of our decoder). `dicom::window::to_8bit` turns a gray frame into 8-bit gray for display: Rescale Slope/Intercept or a Modality LUT table, a VOI LUT table or the LINEAR, LINEAR_EXACT and SIGMOID windows of PS3.3 C.11.2.1.2 (or the frame's own range), MONOCHROME1 inversion; same values as pydicom's `apply_voi` and `apply_windowing`.
 
+## Formats in `imagia-extras`
+
+The rarer formats (FITS, Cineon, MIFF, NRRD, MAT, Bio-Rad, PGX, farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, AVS, KTX/KTX2, VTF, ASTC, PKM/ETC and the retro and rare raster formats) are decoded and encoded by the separate crate `imagia-extras` (one feature per format, `register_all()` plugs the decoders into imagia); see its `README.md` for the list and `docs/DECISIONS.md` for how it is wired.
+
 ## Not planned for now
 
 `dicom_rs::display` (feature `dicom-object`) takes a parsed dataset: `display_frame` decodes a frame, expands PALETTE COLOR through `dicom::palette::Palette` or windows a gray frame (Modality LUT sequence or Rescale, the first Window or VOI LUT sequence item); `windows`, `display_settings` and `display_frame_with` let a viewer change the window without decoding again.

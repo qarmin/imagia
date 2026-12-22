@@ -67,8 +67,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imagia bench` on a real armv7 board (only run under `qemu-arm` so far).
 
 ## imagia-extras (`imagia-extras/`)
-- The old round trip and option tests of `tests/all/simple_formats.rs` (3000 lines, written against `Encode::*` and `Decode`) are replaced by `tests/round_trip.rs` and `tests/corpus.rs`; port the format specific checks (palette choices, RLE variants, damaged input) and the damaged file corpus (`tests/corpus_broken`).
-- Fuzz targets for the formats of `imagia-extras` (`fuzz/`) and a damaged file corpus.
+- The ImageMagick, Pillow and ffmpeg comparison tests of the old `tests/all/simple_formats.rs` (Cineon, MTV, VIFF, HRZ, Palm, OTB, MAT, DCX and others) are not ported; the corpus (`tests/corpus.rs`), round trips and `tests/format_details.rs` cover the decoders without the external tools.
 
 ## Damaged files (recovery for tools like czkawka)
 

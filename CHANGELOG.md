@@ -1,3 +1,12 @@
+## Version 0.4.0 - 22.12.2026r
+
+### Core
+- **Breaking:** new `Format::Custom` (reported by `info` for files read by a registered decoder, not in `Format::ALL`) and `FormatGroup::Custom`; exhaustive matches over `Format` and `FormatGroup` need a new arm
+- `CustomDecoder` gets the optional methods `info`, `frame_count`, `frames`, `decode_float` and `format_name`, used by `imagia::info`, `frame_count`, `Decode::frames`, `decode_float` and the new `imagia::custom_format_name`; `CustomInfo` is exported
+- `imagia::bcn` (BC1 to BC7 block codecs, feature `dds`) and `imagia::zstd` (`compress`, `decompress`, `decompress_partial`) are public
+- New feature `zstd` (the Zstandard codec without TIFF)
+- New crate `imagia-extras` with the formats removed in 0.3 (decoders and encoders, one feature per format, `register_all`), plus KTX/KTX2, VTF, ASTC and PKM/ETC texture formats
+
 ## Version 0.3.0 - 18.12.2026r
 
 ### Core
