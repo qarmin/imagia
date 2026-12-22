@@ -108,6 +108,7 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         let mut thumbnail = fit(embedded, max_width, max_height)?;
         thumbnail.original_width = width;
         thumbnail.original_height = height;
+        thumbnail.image = in_srgb(thumbnail.image, meta.as_ref());
         return Ok(thumbnail);
     }
     let scale = if format == Some(Format::Jpeg) {
@@ -119,7 +120,21 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     let mut thumbnail = fit(image, max_width, max_height)?;
     thumbnail.original_width = width;
     thumbnail.original_height = height;
+    thumbnail.image = in_srgb(thumbnail.image, meta.as_ref());
     Ok(thumbnail)
+}
+
+/// The thumbnail in sRGB when the file embeds an ICC profile that describes its pixels (an Adobe RGB or Display P3
+/// photo looks washed out otherwise); converted after shrinking, so it costs little. A thumbnail is shown and saved
+/// without a profile, so sRGB is what every viewer assumes. Profiles that do not fit (CMYK inks already turned to
+/// RGB by the decoder, a gray profile on colour pixels) leave it as decoded, and so does an sRGB profile.
+fn in_srgb(image: Image, meta: Option<&crate::Metadata>) -> Image {
+    match meta.and_then(|m| m.icc.as_deref()) {
+        Some(icc) if !matches!(crate::ColourSpace::from_icc(icc), Ok(crate::ColourSpace::Srgb)) => {
+            crate::to_srgb(&image, icc).unwrap_or(image)
+        }
+        _ => image,
+    }
 }
 
 /// Largest relative difference between the aspect ratios of the EXIF thumbnail and the picture; cameras that store a

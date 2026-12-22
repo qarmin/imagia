@@ -151,3 +151,34 @@ fn a_big_enough_exif_thumbnail_of_the_same_shape_is_used_upright() {
     let padded = imagia::thumbnail_image(&photo_with_thumbnail(1, (160, 90)), 128, 128).unwrap();
     assert!(!is_blue(&padded.image), "a thumbnail of another shape has bars");
 }
+
+#[test]
+fn a_thumbnail_of_a_wide_gamut_photo_is_converted_to_srgb() {
+    let wide = crate::icc::rgb_profile(
+        [0.6097, 0.3111, 0.0195],
+        [0.2053, 0.6257, 0.0609],
+        [0.1492, 0.0632, 0.7446],
+        &|| crate::icc::gamma(2.2),
+    );
+    let flat = Image::from_u8(128, 128, ColorType::Rgb, [40u8, 160, 60].repeat(128 * 128)).unwrap();
+    let plain = flat
+        .encode(Encode::Jpeg {
+            quality: 95,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let tagged = imagia::embed_metadata(
+        &plain,
+        &imagia::Metadata {
+            icc: Some(wide.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let untouched = imagia::thumbnail_image(&plain, 32, 32).unwrap().image;
+    let converted = imagia::thumbnail_image(&tagged, 32, 32).unwrap().image;
+    let expected = imagia::to_srgb(&untouched, &wide).unwrap();
+    let centre = |image: &Image| image.as_u8().unwrap()[(16 * 32 + 16) * 3..][..3].to_vec();
+    assert_eq!(centre(&converted), centre(&expected));
+    assert_ne!(centre(&converted), centre(&untouched));
+}
