@@ -78,12 +78,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Check every feature alone
-        run: |
-          for f in $(sed -n '/^\[features\]/,/^\[/p' Cargo.toml | grep -oP '^[a-z0-9-]+(?= *=)' | grep -vx default); do
-            echo "== $f"
-            cargo check --no-default-features --features "std,$f" || exit 1
-          done
+      - uses: taiki-e/install-action@cargo-hack
+      - name: Check every feature alone and the pairs of light features, with and without std
+        run: bash scripts/check_features.sh
 
   no-std:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
