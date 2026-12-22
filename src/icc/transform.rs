@@ -6,8 +6,7 @@
 use alloc::sync::Arc;
 
 use super::{CMYK_CHANNELS, RenderingIntent, XYZ_D50_TO_SRGB, convert::Adjust, parse_with, srgb_encode};
-use crate::sync::Mutex;
-use crate::{ColorType, Image, Result, prelude::*};
+use crate::{ColorType, Image, Result, prelude::*, sync::Mutex};
 
 const LEVELS: usize = 256;
 /// Fraction bits of the fixed point linear light and matrix (linear light 1.0 is `1 << LINEAR_BITS`).

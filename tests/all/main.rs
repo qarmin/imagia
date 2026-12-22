@@ -153,7 +153,6 @@ mod par;
 mod placed_frames;
 #[cfg(feature = "png")]
 mod png_info;
-mod simple_info;
 #[cfg(feature = "png")]
 mod png_quantized;
 mod png_raw;
@@ -178,6 +177,7 @@ mod report_extent;
 mod round_trip_large;
 #[cfg(all(feature = "common", feature = "professional"))]
 mod simple_formats;
+mod simple_info;
 #[cfg(feature = "svg")]
 mod svg;
 #[cfg(feature = "svg")]

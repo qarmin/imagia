@@ -174,7 +174,14 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
     } else if info.alpha_optional {
         let len = info.width.checked_mul(info.height)?.checked_mul(4)?;
         let pixels = bytes.get(info.data..)?.get(..len)?;
-        (8, if pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0) { 4 } else { 3 })
+        (
+            8,
+            if pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
+                4
+            } else {
+                3
+            },
+        )
     } else {
         (8, 4)
     };
