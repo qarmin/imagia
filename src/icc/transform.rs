@@ -1,0 +1,297 @@
+//! A conversion of 8-bit samples described by an ICC profile to 8-bit sRGB that is built once and then applied to any
+//! number of pixels with table lookups: per channel tables and a matrix for matrix/TRC profiles, one table for gray
+//! profiles, and a grid of colours interpolated between its nodes for profiles with lookup tables (RGB and CMYK).
+//! A PDF renderer converts every image and fill through one, so building costs once per profile.
+
+use super::{CMYK_CHANNELS, RenderingIntent, XYZ_D50_TO_SRGB, convert::Adjust, parse_with, srgb_encode};
+use crate::{ColorType, Image, Result};
+
+const LEVELS: usize = 256;
+/// Fraction bits of the fixed point linear light and matrix (linear light 1.0 is `1 << LINEAR_BITS`).
+const LINEAR_BITS: u32 = 14;
+const LINEAR_ONE: i32 = 1 << LINEAR_BITS;
+/// Nodes per input of the interpolated grid: 33^3 colours for RGB, 17^4 for CMYK.
+const RGB_SIDE: usize = 33;
+const CMYK_SIDE: usize = 17;
+const RGB_CHANNELS: usize = 3;
+const GRID_BITS: u8 = 16;
+const GRID_MAX: f64 = 65535.0;
+/// Fraction bits of a node value (8-bit sRGB times 16) and of the position inside a cell.
+const NODE_BITS: u32 = 4;
+const CELL_BITS: u32 = 12;
+
+enum Kind {
+    /// The sRGB value of each gray level.
+    Gray(Box<[u8; LEVELS]>),
+    /// Linear light of each level per channel and the matrix to linear sRGB, both in fixed point, and the sRGB
+    /// encoding of each fixed point linear value.
+    Matrix {
+        linear: Box<[[i32; LEVELS]; RGB_CHANNELS]>,
+        to_srgb: [[i32; RGB_CHANNELS]; RGB_CHANNELS],
+        encode: Box<[u8]>,
+    },
+    /// sRGB of `side^inputs` evenly spaced device colours (the first input changing slowest), in fixed point, and the
+    /// cell and position in it of each level.
+    Grid {
+        side: usize,
+        nodes: Vec<[i32; RGB_CHANNELS]>,
+        cells: Box<[(u32, i32); LEVELS]>,
+    },
+}
+
+/// Converts 8-bit samples of the colour space of an ICC profile (gray, RGB or CMYK) to 8-bit sRGB; built once per
+/// profile, then cheap per pixel. Out-of-gamut colours are clipped.
+pub struct SrgbTransform {
+    kind: Kind,
+    channels: usize,
+}
+
+impl std::fmt::Debug for SrgbTransform {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "SrgbTransform({} channels)", self.channels)
+    }
+}
+
+impl SrgbTransform {
+    /// The transform of `icc` with its perceptual tables.
+    pub fn new(icc: &[u8]) -> Result<Self> {
+        Self::with_intent(icc, RenderingIntent::default())
+    }
+
+    /// The transform of `icc` with the tables of `intent`.
+    pub fn with_intent(icc: &[u8], intent: RenderingIntent) -> Result<Self> {
+        let profile = parse_with(icc, intent)?;
+        let adjust = Adjust::to_srgb(&profile, icc, intent)?;
+        if profile.gray {
+            let levels: Vec<u8> = (0..=u8::MAX).collect();
+            let image = Image::from_samples(
+                LEVELS as u32,
+                1,
+                8,
+                ColorType::Gray,
+                levels.iter().map(|&v| u16::from(v)).collect(),
+            )?;
+            let gray = super::to_srgb_with(&image, icc, intent)?;
+            let mut table = Box::new([0; LEVELS]);
+            for (slot, value) in table.iter_mut().zip(gray.samples_u16()) {
+                *slot = value as u8;
+            }
+            return Ok(Self {
+                kind: Kind::Gray(table),
+                channels: 1,
+            });
+        }
+        if profile.lut.is_none() && adjust == Adjust::NONE {
+            let fixed = |v: f64| (v * f64::from(LINEAR_ONE)).round() as i32;
+            let mut linear = Box::new([[0; LEVELS]; RGB_CHANNELS]);
+            for (table, curve) in linear.iter_mut().zip(&profile.curves) {
+                for (level, slot) in table.iter_mut().enumerate() {
+                    *slot = fixed(curve.eval(level as f64 / (LEVELS - 1) as f64).clamp(0.0, 1.0));
+                }
+            }
+            let to_srgb = std::array::from_fn(|r| {
+                std::array::from_fn(|c| {
+                    fixed(
+                        (0..RGB_CHANNELS)
+                            .map(|k| XYZ_D50_TO_SRGB[r][k] * profile.matrix[k][c])
+                            .sum::<f64>(),
+                    )
+                })
+            });
+            let encode = (0..=LINEAR_ONE)
+                .map(|i| (srgb_encode(f64::from(i) / f64::from(LINEAR_ONE)) * 255.0 + 0.5) as u8)
+                .collect();
+            return Ok(Self {
+                kind: Kind::Matrix {
+                    linear,
+                    to_srgb,
+                    encode,
+                },
+                channels: RGB_CHANNELS,
+            });
+        }
+        let (inputs, side) = if profile.cmyk {
+            (CMYK_CHANNELS, CMYK_SIDE)
+        } else {
+            (RGB_CHANNELS, RGB_SIDE)
+        };
+        let count = side.pow(inputs as u32);
+        let mut samples = Vec::with_capacity(count * inputs);
+        for index in 0..count {
+            for axis in (0..inputs).rev() {
+                let step = (index / side.pow(axis as u32)) % side;
+                samples.push((step as f64 * GRID_MAX / (side - 1) as f64).round() as u16);
+            }
+        }
+        let converted = if profile.cmyk {
+            super::cmyk_to_srgb_with(count as u32, 1, GRID_BITS, &samples, icc, intent)?
+        } else {
+            let image = Image::from_samples(count as u32, 1, GRID_BITS, ColorType::Rgb, samples)?;
+            super::to_srgb_with(&image, icc, intent)?
+        };
+        let nodes = converted
+            .samples_u16()
+            .as_chunks::<RGB_CHANNELS>()
+            .0
+            .iter()
+            .map(|rgb| rgb.map(|v| (f64::from(v) * f64::from(255 << NODE_BITS) / GRID_MAX).round() as i32))
+            .collect();
+        Ok(Self {
+            kind: Kind::Grid {
+                side,
+                nodes,
+                cells: grid_cells(side),
+            },
+            channels: inputs,
+        })
+    }
+
+    /// CIE L*a*b* (D50, the ICC 8-bit encoding: L* times 255 / 100, a* and b* plus 128) to sRGB, as an ICC profile
+    /// of the Lab colour space or a PDF `Lab` colour space describes samples.
+    #[must_use]
+    pub fn lab() -> Self {
+        let side = RGB_SIDE;
+        let level = |step: usize| step as f64 * (LEVELS - 1) as f64 / (side - 1) as f64;
+        let mut nodes = Vec::with_capacity(side * side * side);
+        for l in 0..side {
+            for a in 0..side {
+                for b in 0..side {
+                    let lab = [level(l) * 100.0 / 255.0, level(a) - 128.0, level(b) - 128.0];
+                    let xyz = lab_to_xyz_d50(lab);
+                    nodes.push(std::array::from_fn(|i| {
+                        let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
+                        (srgb_encode(linear) * f64::from(255 << NODE_BITS)).round() as i32
+                    }));
+                }
+            }
+        }
+        Self {
+            kind: Kind::Grid {
+                side,
+                nodes,
+                cells: grid_cells(side),
+            },
+            channels: RGB_CHANNELS,
+        }
+    }
+
+    /// Samples per input pixel: 1 gray, 3 RGB or Lab, 4 CMYK (ink amounts, 255 full).
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
+    /// Converts the pixels of `input` (`channels` samples each) to sRGB in `output` (three samples each), as many
+    /// pixels as both hold.
+    pub fn to_rgb(&self, input: &[u8], output: &mut [u8]) {
+        let pixels = input
+            .chunks_exact(self.channels)
+            .zip(output.as_chunks_mut::<RGB_CHANNELS>().0);
+        match &self.kind {
+            Kind::Gray(table) => {
+                for (gray, rgb) in pixels {
+                    *rgb = [table[usize::from(gray[0])]; RGB_CHANNELS];
+                }
+            }
+            Kind::Matrix {
+                linear,
+                to_srgb,
+                encode,
+            } => {
+                for (device, rgb) in pixels {
+                    let lin = [0, 1, 2].map(|c| linear[c][usize::from(device[c])]);
+                    for (out, row) in rgb.iter_mut().zip(to_srgb) {
+                        let sum: i64 = row.iter().zip(&lin).map(|(&m, &l)| i64::from(m) * i64::from(l)).sum();
+                        *out = encode[(sum >> LINEAR_BITS).clamp(0, i64::from(LINEAR_ONE)) as usize];
+                    }
+                }
+            }
+            Kind::Grid { side, nodes, cells } => {
+                let round = 1 << (NODE_BITS - 1);
+                for (device, rgb) in pixels {
+                    let colour = if self.channels == CMYK_CHANNELS {
+                        simplex::<CMYK_CHANNELS>(nodes, *side, cells, device)
+                    } else {
+                        simplex::<RGB_CHANNELS>(nodes, *side, cells, device)
+                    };
+                    *rgb = colour.map(|v| ((v + round) >> NODE_BITS).clamp(0, 255) as u8);
+                }
+            }
+        }
+    }
+
+    /// Gray levels to the gray of sRGB in place (the luminance a soft mask needs); false and nothing changed for a
+    /// transform of more than one channel.
+    pub fn gray_in_place(&self, samples: &mut [u8]) -> bool {
+        let Kind::Gray(table) = &self.kind else {
+            return false;
+        };
+        for v in samples {
+            *v = table[usize::from(*v)];
+        }
+        true
+    }
+}
+
+/// The cell of a grid of `side` nodes each level falls in and its position there.
+fn grid_cells(side: usize) -> Box<[(u32, i32); LEVELS]> {
+    Box::new(std::array::from_fn(|level| {
+        let position = level as f64 * (side - 1) as f64 / (LEVELS - 1) as f64;
+        let low = (position as usize).min(side - 2);
+        (
+            low as u32,
+            ((position - low as f64) * f64::from(1 << CELL_BITS)).round() as i32,
+        )
+    }))
+}
+
+/// CIE L*a*b* to XYZ relative to the D50 white of the ICC connection space.
+fn lab_to_xyz_d50([l, a, b]: [f64; 3]) -> [f64; 3] {
+    const WHITE: [f64; 3] = [0.9642, 1.0, 0.8249];
+    const EPSILON: f64 = 6.0 / 29.0;
+    let inverse = |t: f64| {
+        if t > EPSILON {
+            t * t * t
+        } else {
+            3.0 * EPSILON * EPSILON * (t - 4.0 / 29.0)
+        }
+    };
+    let fy = (l + 16.0) / 116.0;
+    let f = [fy + a / 500.0, fy, fy - b / 200.0];
+    std::array::from_fn(|i| WHITE[i] * inverse(f[i]))
+}
+
+/// Simplex interpolation in a grid of `N` inputs (tetrahedral for three, five nodes for CMYK): from the lower corner
+/// of the cell, one step along each axis in the order of the largest position first. Node (i, j, ...) is at
+/// `i * side^(N-1) + j * side^(N-2) + ...`.
+fn simplex<const N: usize>(
+    nodes: &[[i32; RGB_CHANNELS]],
+    side: usize,
+    cells: &[(u32, i32); LEVELS],
+    device: &[u8],
+) -> [i32; RGB_CHANNELS] {
+    let mut base = 0;
+    let mut steps = [(0, 0); N];
+    let mut stride = 1;
+    for axis in (0..N).rev() {
+        let (low, position) = cells[usize::from(device[axis])];
+        base += low as usize * stride;
+        steps[axis] = (position, stride);
+        stride *= side;
+    }
+    steps.sort_unstable_by_key(|step| std::cmp::Reverse(step.0));
+    let start = nodes[base];
+    let mut previous = start;
+    let mut index = base;
+    let mut sum = [0; RGB_CHANNELS];
+    for (position, stride) in steps {
+        index += stride;
+        let next = nodes[index];
+        for c in 0..RGB_CHANNELS {
+            sum[c] += position * (next[c] - previous[c]);
+        }
+        previous = next;
+    }
+    let half = 1 << (CELL_BITS - 1);
+    std::array::from_fn(|c| start[c] + ((sum[c] + half) >> CELL_BITS))
+}

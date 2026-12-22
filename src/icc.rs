@@ -12,10 +12,12 @@ mod b2a;
 mod convert;
 mod lut;
 mod space;
+mod transform;
 
 use convert::Adjust;
 pub use convert::{convert_profile, convert_profile_with};
 pub use space::{ColourSpace, colour_space};
+pub use transform::SrgbTransform;
 
 const CODEC: &str = "icc";
 const CMYK_CHANNELS: usize = 4;

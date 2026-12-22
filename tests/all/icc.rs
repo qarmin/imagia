@@ -158,7 +158,7 @@ fn decode_applies_the_embedded_profile_on_request() {
 }
 
 /// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants.
-fn lut16_linear_srgb() -> Vec<u8> {
+pub(crate) fn lut16_linear_srgb() -> Vec<u8> {
     let mut d = b"mft2\0\0\0\0".to_vec();
     d.extend_from_slice(&[3, 3, 2, 0]);
     for i in 0..9 {
@@ -220,7 +220,7 @@ fn truncated_lookup_table_is_an_error() {
 
 /// A lut16 `A2B0` for CMYK with XYZ PCS: the linear RGB `(1-c)(1-k)`, `(1-m)(1-k)`, `(1-y)(1-k)` on a 2x2x2x2 CLUT,
 /// which multilinear interpolation reproduces exactly.
-fn lut16_cmyk() -> Vec<u8> {
+pub(crate) fn lut16_cmyk() -> Vec<u8> {
     let mut d = b"mft2\0\0\0\0".to_vec();
     d.extend_from_slice(&[4, 3, 2, 0]);
     for i in 0..9 {
