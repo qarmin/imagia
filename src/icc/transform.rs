@@ -115,27 +115,35 @@ impl SrgbTransform {
         } else {
             (RGB_CHANNELS, RGB_SIDE)
         };
-        let count = side.pow(inputs as u32);
-        let mut samples = Vec::with_capacity(count * inputs);
-        for index in 0..count {
-            for axis in (0..inputs).rev() {
-                let step = (index / side.pow(axis as u32)) % side;
-                samples.push((step as f64 * GRID_MAX / (side - 1) as f64).round() as u16);
-            }
-        }
-        let converted = if profile.cmyk {
-            super::cmyk_to_srgb_with(count as u32, 1, GRID_BITS, &samples, icc, intent)?
+        let nodes = if let Some(lut) = &profile.lut {
+            lut.grid_to_xyz(side)
+                .into_iter()
+                .map(|xyz| {
+                    let xyz = adjust.apply(xyz);
+                    std::array::from_fn(|i| {
+                        let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
+                        node_value(srgb_encode(linear))
+                    })
+                })
+                .collect()
         } else {
+            let count = side.pow(inputs as u32);
+            let mut samples = Vec::with_capacity(count * inputs);
+            for index in 0..count {
+                for axis in (0..inputs).rev() {
+                    let step = (index / side.pow(axis as u32)) % side;
+                    samples.push((step as f64 * GRID_MAX / (side - 1) as f64).round() as u16);
+                }
+            }
             let image = Image::from_samples(count as u32, 1, GRID_BITS, ColorType::Rgb, samples)?;
             super::to_srgb_with(&image, icc, intent)?
+                .samples_u16()
+                .as_chunks::<RGB_CHANNELS>()
+                .0
+                .iter()
+                .map(|rgb| rgb.map(|v| node_value(f64::from(v) / GRID_MAX)))
+                .collect()
         };
-        let nodes = converted
-            .samples_u16()
-            .as_chunks::<RGB_CHANNELS>()
-            .0
-            .iter()
-            .map(|rgb| rgb.map(|v| (f64::from(v) * f64::from(255 << NODE_BITS) / GRID_MAX).round() as i32))
-            .collect();
         Ok(Self {
             kind: grid(nodes, side, inputs),
             channels: inputs,
@@ -156,7 +164,7 @@ impl SrgbTransform {
                     let xyz = lab_to_xyz_d50(lab);
                     nodes.push(std::array::from_fn(|i| {
                         let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
-                        (srgb_encode(linear) * f64::from(255 << NODE_BITS)).round() as i32
+                        node_value(srgb_encode(linear))
                     }));
                 }
             }
@@ -219,6 +227,11 @@ impl SrgbTransform {
         }
         true
     }
+}
+
+/// A node of the grid from an sRGB value 0..1.
+fn node_value(srgb: f64) -> i32 {
+    (srgb * f64::from(255 << NODE_BITS)).round() as i32
 }
 
 /// A grid of `side` nodes per input: per input and level the offset of the cell the level falls in (its stride times
