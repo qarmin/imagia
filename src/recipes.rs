@@ -118,7 +118,9 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     } else {
         Scale::fitting_integer(width, height, target_width, target_height)
     };
-    let image = decode.scale(scale).run()?;
+    // the inks of a CMYK JPEG are gone once the decoder has made RGB of them, so its profile is applied while decoding
+    let cmyk_profile = header.channels == CMYK_CHANNELS && meta.as_ref().is_some_and(|m| m.icc.is_some());
+    let image = decode.scale(scale).to_srgb(cmyk_profile).run()?;
     let mut thumbnail = fit(image, max_width, max_height)?;
     thumbnail.original_width = width;
     thumbnail.original_height = height;
@@ -129,7 +131,7 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
 /// The thumbnail in sRGB when the file embeds an ICC profile that describes its pixels (an Adobe RGB or Display P3
 /// photo looks washed out otherwise); converted after shrinking, so it costs little. A thumbnail is shown and saved
 /// without a profile, so sRGB is what every viewer assumes. Profiles that do not fit (CMYK inks already turned to
-/// RGB by the decoder, a gray profile on colour pixels) leave it as decoded, and so does an sRGB profile.
+/// RGB by the decoder, a gray profile on colour pixels) leave it as decoded, and so does an sRGB profile. A CMYK JPEG's profile is applied by the decoder instead (`Decode::to_srgb`).
 fn in_srgb(image: Image, meta: Option<&crate::Metadata>) -> Image {
     match meta.and_then(|m| m.icc.as_deref()) {
         Some(icc) if !matches!(crate::ColourSpace::from_icc(icc), Ok(crate::ColourSpace::Srgb)) => {
@@ -138,6 +140,8 @@ fn in_srgb(image: Image, meta: Option<&crate::Metadata>) -> Image {
         _ => image,
     }
 }
+
+const CMYK_CHANNELS: usize = 4;
 
 /// Largest relative difference between the aspect ratios of the EXIF thumbnail and the picture; cameras that store a
 /// 4:3 thumbnail of a 3:2 picture pad it with black bars, which must not end up in the file manager.

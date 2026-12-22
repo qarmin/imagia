@@ -214,3 +214,34 @@ fn an_avif_thumbnail_is_converted_too() {
     assert_eq!(converted, expected);
     assert_ne!(converted, untouched);
 }
+
+#[test]
+fn a_cmyk_jpeg_thumbnail_goes_through_its_profile() {
+    let inks = [20u8, 140, 200, 30];
+    let plain = imagia::encode_jpeg_cmyk(256, 256, &inks.repeat(256 * 256), 95, false).unwrap();
+    let profile = crate::icc::profile(*b"CMYK", &[(b"A2B0", crate::icc::lut16_cmyk())]);
+    let tagged = imagia::embed_metadata(
+        &plain,
+        &imagia::Metadata {
+            icc: Some(profile.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let wide: Vec<u16> = inks.iter().map(|&v| u16::from(v)).collect();
+    let expected = imagia::cmyk_to_srgb(1, 1, 8, &wide, &profile).unwrap();
+    let expected = expected.as_u8().unwrap();
+    let centre = |bytes: &[u8]| {
+        let image = imagia::thumbnail_image(bytes, 32, 32)
+            .unwrap()
+            .image
+            .to_color(ColorType::Rgb);
+        image.as_u8().unwrap()[(16 * 32 + 16) * 3..][..3].to_vec()
+    };
+    let converted = centre(&tagged);
+    assert!(
+        converted.iter().zip(expected).all(|(&a, &b)| a.abs_diff(b) <= 3),
+        "{converted:?} {expected:?}"
+    );
+    assert_ne!(converted, centre(&plain));
+}

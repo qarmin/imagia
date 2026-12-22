@@ -726,16 +726,27 @@ impl Decode<'_> {
     /// the file has a usable profile.
     #[cfg(feature = "jpeg")]
     fn cmyk_srgb(&self, format: Format) -> Option<Image> {
-        if !self.srgb || format != Format::Jpeg || self.scale != Scale::Full {
+        if !self.srgb || format != Format::Jpeg {
             return None;
         }
         const CMYK_CHANNELS: usize = 4;
+        const EIGHT_BITS: u8 = 8;
         let info = codecs::jpeg_family_info(format, self.bytes).ok()?;
         if info.channels != CMYK_CHANNELS {
             return None;
         }
         let icc = crate::metadata(self.bytes).ok()?.icc?;
-        let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
+        let (width, height, bits, inks) = if self.scale == Scale::Full {
+            crate::decode_jpeg_cmyk16(self.bytes).ok()?
+        } else {
+            let (width, height, inks) = codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits).ok()?;
+            (
+                width as u32,
+                height as u32,
+                EIGHT_BITS,
+                inks.into_iter().map(u16::from).collect(),
+            )
+        };
         crate::cmyk_to_srgb_with(width, height, bits, &inks, &icc, self.intent).ok()
     }
 

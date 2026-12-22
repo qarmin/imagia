@@ -218,20 +218,27 @@ pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize
 
 /// The four components of a stream as the own decoder reads them, as `target` (`Cmyk` or `CmykStored`) asks.
 pub(super) fn own_inks(bytes: &[u8], limits: &crate::Limits, target: dec::Target) -> Result<(usize, usize, Vec<u8>)> {
-    let huffman = dec::decode_into(
-        bytes,
-        crate::Scale::Full,
-        limits,
-        dec::Damage::Tolerate,
-        1,
-        None,
-        target,
-        Vec::new(),
-    );
+    own_inks_scaled(bytes, crate::Scale::Full, limits, target)
+}
+
+/// 8-bit ink amounts of a CMYK or YCCK JPEG at `scale` (the reduced IDCT, as for RGB): width, height and samples.
+pub(crate) fn decode_cmyk_scaled(
+    bytes: &[u8],
+    scale: crate::Scale,
+    limits: &crate::Limits,
+) -> Result<(usize, usize, Vec<u8>)> {
+    own_inks_scaled(bytes, scale, limits, dec::Target::Cmyk)
+}
+
+fn own_inks_scaled(
+    bytes: &[u8],
+    scale: crate::Scale,
+    limits: &crate::Limits,
+    target: dec::Target,
+) -> Result<(usize, usize, Vec<u8>)> {
+    let huffman = dec::decode_into(bytes, scale, limits, dec::Damage::Tolerate, 1, None, target, Vec::new());
     let decoded = match huffman {
-        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => {
-            arithmetic_scaled(bytes, crate::Scale::Full, limits, target)
-        }
+        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => arithmetic_scaled(bytes, scale, limits, target),
         other => other,
     }?;
     Ok((decoded.width, decoded.height, decoded.data))
