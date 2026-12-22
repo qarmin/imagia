@@ -21,6 +21,7 @@ fn webp_info_from_the_headers_matches_the_decoded_picture() {
         webp_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join(dir), &mut files);
     }
     assert!(files.len() > 20, "{} files", files.len());
+    let mut from_the_start = 0;
     for file in files {
         let bytes = std::fs::read(&file).unwrap();
         let Ok(image) = imagia::decode(&bytes) else {
@@ -30,5 +31,15 @@ fn webp_info_from_the_headers_matches_the_decoded_picture() {
         let what = file.display();
         assert_eq!((info.width, info.height), (image.width(), image.height()), "{what}");
         assert_eq!((info.channels, info.bits), (image.channels(), image.bits()), "{what}");
+        // a file manager reads only the start of a big file for its size
+        if let Ok(from_head) = imagia::info(&bytes[..bytes.len() * 2 / 3]) {
+            assert_eq!(
+                (from_head.width, from_head.height, from_head.channels),
+                (info.width, info.height, info.channels),
+                "{what}"
+            );
+            from_the_start += 1;
+        }
     }
+    assert!(from_the_start > 20, "{from_the_start} sizes from the first two thirds");
 }
