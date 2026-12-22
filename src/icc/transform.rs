@@ -3,6 +3,8 @@
 //! profiles, and a grid of colours interpolated between its nodes for profiles with lookup tables (RGB and CMYK).
 //! A PDF renderer converts every image and fill through one, so building costs once per profile.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use super::{CMYK_CHANNELS, RenderingIntent, XYZ_D50_TO_SRGB, convert::Adjust, parse_with, srgb_encode};
 use crate::{ColorType, Image, Result};
 
@@ -39,6 +41,12 @@ enum Kind {
     },
 }
 
+/// Transforms built last by [`SrgbTransform::shared`]: a folder of photos usually shares one profile, and a CMYK grid
+/// costs about 10 ms to build.
+const SHARED_KEPT: usize = 4;
+type SharedEntry = (Box<[u8]>, RenderingIntent, Arc<SrgbTransform>);
+static SHARED: Mutex<Vec<SharedEntry>> = Mutex::new(Vec::new());
+
 /// Converts 8-bit samples of the colour space of an ICC profile (gray, RGB or CMYK) to 8-bit sRGB; built once per
 /// profile, then cheap per pixel. Out-of-gamut colours are clipped.
 pub struct SrgbTransform {
@@ -56,6 +64,26 @@ impl SrgbTransform {
     /// The transform of `icc` with its perceptual tables.
     pub fn new(icc: &[u8]) -> Result<Self> {
         Self::with_intent(icc, RenderingIntent::default())
+    }
+
+    /// [`SrgbTransform::with_intent`] kept for the next call with the same profile and intent (the last few are kept).
+    pub(crate) fn shared(icc: &[u8], intent: RenderingIntent) -> Result<Arc<Self>> {
+        let found = SHARED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(profile, kept, _)| **profile == *icc && *kept == intent)
+            .map(|(_, _, transform)| Arc::clone(transform));
+        if let Some(transform) = found {
+            return Ok(transform);
+        }
+        let transform = Arc::new(Self::with_intent(icc, intent)?);
+        let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if shared.len() == SHARED_KEPT {
+            shared.remove(0);
+        }
+        shared.push((icc.into(), intent, Arc::clone(&transform)));
+        Ok(transform)
     }
 
     /// The transform of `icc` with the tables of `intent`.

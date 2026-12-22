@@ -402,9 +402,9 @@ fn rgb8_to_srgb(image: &Image, icc: &[u8], intent: RenderingIntent) -> Result<Op
     let color = image.color();
     let mut out = samples.to_vec();
     match color {
-        ColorType::Rgb => SrgbTransform::with_intent(icc, intent)?.to_rgb(samples, &mut out),
+        ColorType::Rgb => SrgbTransform::shared(icc, intent)?.to_rgb(samples, &mut out),
         ColorType::Rgba => {
-            let transform = SrgbTransform::with_intent(icc, intent)?;
+            let transform = SrgbTransform::shared(icc, intent)?;
             let rgb: Vec<u8> = samples
                 .as_chunks::<4>()
                 .0
@@ -459,7 +459,7 @@ pub fn cmyk_to_srgb_with(
     if bits == EIGHT_BITS && pixels as u64 >= MIN_TABLE_PIXELS {
         let inks: Vec<u8> = cmyk.iter().map(|&v| v as u8).collect();
         let mut rgb = vec![0; pixels * 3];
-        SrgbTransform::with_intent(icc, intent)?.to_rgb(&inks, &mut rgb);
+        SrgbTransform::shared(icc, intent)?.to_rgb(&inks, &mut rgb);
         return Image::from_u8(width, height, ColorType::Rgb, rgb);
     }
     let max = f64::from(crate::image::max_value(bits));
