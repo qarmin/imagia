@@ -19,6 +19,21 @@ pub(crate) fn idct4x4(block: &mut [i32]) {
         block[..16].fill(flat);
         return;
     }
+    #[cfg(target_arch = "x86_64")]
+    if let Ok(block) = <&mut [i32; 16]>::try_from(&mut block[..16])
+        && super::transform_sse2::idct4x4(block)
+    {
+        return;
+    }
+    idct4x4_scalar(block);
+}
+
+/// The transform in 64-bit arithmetic: right for any coefficients.
+pub(crate) fn idct4x4_scalar(block: &mut [i32]) {
+    fn fetch(block: &[i32], idx: usize) -> i64 {
+        i64::from(block[idx])
+    }
+    assert!(block.len() >= 16);
 
     for i in 0usize..4 {
         let a1 = fetch(block, i) + fetch(block, 8 + i);

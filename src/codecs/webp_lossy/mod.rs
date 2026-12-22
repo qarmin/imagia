@@ -36,6 +36,8 @@ mod loop_filter_sse2;
 mod prediction;
 mod support;
 mod transform;
+#[cfg(target_arch = "x86_64")]
+mod transform_sse2;
 mod yuv;
 
 #[derive(Clone, Copy)]
