@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "imagia"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "aligned-vec",
  "arrayvec",
@@ -1099,7 +1099,7 @@ dependencies = [
 
 [[package]]
 name = "imagia-cli"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "clap",
  "imagia",

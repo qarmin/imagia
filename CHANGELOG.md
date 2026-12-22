@@ -1,3 +1,8 @@
+## Version 0.4.1 - 22.12.2026r
+
+### Core
+- Every format feature implies `alloc` and every feature that needs `std` (`svg`, `avif`, `heif`, `jxl`, `resize`, `raw`, `proc`, `rayon`, `catch-panics`, `dicom-rs`) implies `std`, so `default-features = false` with a single feature builds instead of stopping with a compile error
+
 ## Version 0.4.0 - 22.12.2026r
 
 ### Core
