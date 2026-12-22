@@ -1435,7 +1435,8 @@ fn decode_sequential_banded<const AVX2: bool>(
     threads: usize,
 ) -> Result<Option<()>> {
     let restart = scan.restart_interval;
-    let big = out.width * out.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
+    // the entropy decoding of every coefficient dominates a scaled decode, so the source decides, not the output
+    let big = frame.width * frame.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
     if restart == 0 || !big || geo.mcus_y < 4 {
         return Ok(None);
     }

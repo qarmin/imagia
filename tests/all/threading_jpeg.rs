@@ -66,3 +66,27 @@ fn restart_jpeg_decode_bands_match_the_serial_decode() {
         }
     }
 }
+
+/// A scaled decode is banded by the size of the source (the entropy decoding of every coefficient is most of its
+/// work), so the bands of a small output must match the serial decode too.
+#[test]
+fn scaled_restart_jpeg_decode_bands_match_the_serial_decode() {
+    use imagia::Scale;
+    for subsampling in [Subsampling::S420, Subsampling::S422, Subsampling::S444] {
+        let bytes = picture(1203, 907, ColorType::Rgb)
+            .encode(Encode::JpegRestart {
+                quality: 80,
+                subsampling,
+                interval: 1,
+                optimize: false,
+            })
+            .unwrap();
+        for scale in [Scale::Half, Scale::ThreeEighths, Scale::Quarter, Scale::Eighth] {
+            let single = Decode::new(&bytes).scale(scale).threads(1).run().unwrap();
+            for threads in [2, 5] {
+                let banded = Decode::new(&bytes).scale(scale).threads(threads).run().unwrap();
+                assert_eq!(single, banded, "{subsampling:?} {scale:?} {threads} threads");
+            }
+        }
+    }
+}
