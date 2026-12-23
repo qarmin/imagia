@@ -307,3 +307,61 @@ fn process_turns_a_photo_upright_unless_told_not_to() {
     ok(&["process", path(&input), path(&output), "--no-orient"]);
     assert!(ok(&["info", path(&output)]).contains("36x48"));
 }
+
+/// The header of an ICC profile of a colour space, enough to tell what it describes.
+fn profile(space: [u8; 4]) -> Vec<u8> {
+    let mut icc = vec![0; 132];
+    icc[..4].copy_from_slice(&132_u32.to_be_bytes());
+    icc[16..20].copy_from_slice(&space);
+    icc[36..40].copy_from_slice(b"acsp");
+    icc
+}
+
+fn icc_of(file: &std::path::Path) -> Option<Vec<u8>> {
+    imagia::metadata(&std::fs::read(file).unwrap()).unwrap().icc
+}
+
+#[test]
+fn a_kept_profile_describes_the_colours_of_the_output() {
+    let dir = out_dir("profiles");
+    let with_profile = |name: &str, color: imagia::ColorType, how: imagia::Encode, space: [u8; 4]| {
+        let samples = vec![90; 16 * 16 * color.channels()];
+        let file = imagia::Image::from_u8(16, 16, color, samples)
+            .unwrap()
+            .encode(how)
+            .unwrap();
+        let metadata = imagia::Metadata {
+            icc: Some(profile(space)),
+            ..Default::default()
+        };
+        let input = dir.join(name);
+        std::fs::write(&input, imagia::embed_metadata(&file, &metadata).unwrap()).unwrap();
+        input
+    };
+    let cmyk = imagia::Encode::Jpeg {
+        quality: 90,
+        subsampling: imagia::Subsampling::S444,
+    };
+    let inks = with_profile("inks.jpg", imagia::ColorType::Cmyk, cmyk, *b"CMYK");
+    let rgb = with_profile("rgb.png", imagia::ColorType::Rgb, imagia::Encode::Png, *b"RGB ");
+    let convert = |input: &std::path::Path, name: &str, more: &[&str]| {
+        let output = dir.join(name);
+        let args = [&["convert", path(input), path(&output), "--keep-metadata"], more].concat();
+        ok(&args);
+        output
+    };
+
+    assert_eq!(icc_of(&convert(&inks, "a.png", &[])), None);
+    let kept = convert(&inks, "b.jpg", &["--keep-cmyk"]);
+    assert_eq!(icc_of(&kept), Some(profile(*b"CMYK")));
+    let decoded = imagia::Decode::new(&std::fs::read(&kept).unwrap())
+        .keep_cmyk(true)
+        .run()
+        .unwrap();
+    assert_eq!(decoded.color(), imagia::ColorType::Cmyk);
+
+    assert_eq!(icc_of(&convert(&rgb, "c.jpg", &[])), Some(profile(*b"RGB ")));
+    let bilevel = ["--encoder", "tiff-with", "--compression", "ccitt-g4"];
+    assert_eq!(icc_of(&convert(&rgb, "d.tif", &bilevel)), None);
+    assert_eq!(icc_of(&convert(&rgb, "e.jpg", &["--encoder", "jpeg-ycck"])), None);
+}

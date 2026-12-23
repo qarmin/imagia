@@ -263,11 +263,12 @@ pub struct EncodeArgs {
     /// Lossy HTJ2K with significance propagation and magnitude refinement passes (smaller files, tiny samples may be lost); with `--layers 2` they go to a second layer [default: false]
     #[arg(long)]
     pub ht_refine: Option<bool>,
-    /// Lossy JPEG 2000 and HTJ2K: highest quality whose file is at most this many bytes
+    /// Lossy JPEG 2000 and HTJ2K: highest quality whose file is at most this many bytes (not with --quality)
     #[arg(long)]
     pub max_bytes: Option<u64>,
 }
 
+const DEFAULT_QUALITY: u8 = 90;
 const AVIF_SPEED: u8 = 6;
 const AVIF_BITS: u8 = 8;
 
@@ -502,7 +503,16 @@ impl Reader<'_> {
     }
 
     fn quality(&self) -> u8 {
-        self.take(Param::Quality, self.args.quality, 90)
+        self.take(Param::Quality, self.args.quality, DEFAULT_QUALITY)
+    }
+
+    /// The quality of an encoder that looks for it itself when `--max-bytes` is given.
+    fn quality_or_size(&self) -> u8 {
+        if self.args.max_bytes.is_some() {
+            DEFAULT_QUALITY
+        } else {
+            self.quality()
+        }
     }
 
     fn subsampling(&self) -> Subsampling {
@@ -801,11 +811,11 @@ impl Reader<'_> {
                 quality: self.quality(),
             },
             Encoder::Jpeg2000 => self.jpeg2000(None),
-            Encoder::Jpeg2000Lossy => self.jpeg2000(Some(self.quality())),
+            Encoder::Jpeg2000Lossy => self.jpeg2000(Some(self.quality_or_size())),
             Encoder::Htj2k | Encoder::Htj2kLossy => {
                 let lossy = matches!(encoder, Encoder::Htj2kLossy);
                 let decompositions = self.take(Param::Decompositions, a.decompositions, 5);
-                let quality = lossy.then(|| self.quality());
+                let quality = lossy.then(|| self.quality_or_size());
                 let rpcl = if lossy {
                     false
                 } else {
@@ -818,7 +828,12 @@ impl Reader<'_> {
                     };
                 }
                 if let (Some(quality), true) = (quality, self.take(Param::HtRefine, a.ht_refine, false)) {
-                    return if self.take(Param::Layers, a.layers, 1) == 2 {
+                    // one or two layers; any other count stays unused and is reported
+                    let layers = a.layers.filter(|l| (1..=2).contains(l));
+                    if layers.is_some() {
+                        self.take(Param::Layers, layers, 1);
+                    }
+                    return if layers == Some(2) {
                         Encode::Htj2kLossyRefinedLayers {
                             quality,
                             decompositions,
@@ -1205,6 +1220,25 @@ mod tests {
             ..EncodeArgs::default()
         };
         lossless_size.build(Encoder::Jpeg2000).unwrap_err();
+    }
+
+    #[test]
+    fn options_that_would_be_ignored_are_refused() {
+        let refused = |args: EncodeArgs, encoder: Encoder| args.build(encoder).unwrap_err().to_string();
+        for encoder in [Encoder::Jpeg2000Lossy, Encoder::Htj2kLossy] {
+            let sized = EncodeArgs {
+                quality: Some(50),
+                max_bytes: Some(5000),
+                ..EncodeArgs::default()
+            };
+            assert!(refused(sized, encoder).contains("--quality"));
+        }
+        let layers = EncodeArgs {
+            ht_refine: Some(true),
+            layers: Some(3),
+            ..EncodeArgs::default()
+        };
+        assert!(refused(layers, Encoder::Htj2kLossy).contains("--layers"));
     }
 
     #[test]

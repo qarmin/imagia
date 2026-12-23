@@ -4,7 +4,10 @@ use std::{
 };
 
 use clap::{Args, ValueEnum};
-use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Metadata, Scale, encode_frames, ops::Filter};
+use imagia::{
+    ColorType, ColourSpace, Decode, Encode, EncodeFloat, Format, Frame, Image, Metadata, Scale, Subsampling,
+    encode_frames, ops::Filter,
+};
 
 #[cfg(feature = "svg")]
 const DEFAULT_SVG_DPI: f64 = 96.0;
@@ -103,7 +106,7 @@ pub struct ConvertArgs {
     /// Do not apply the EXIF orientation
     #[arg(long)]
     pub no_orient: bool,
-    /// Copy EXIF, ICC and XMP into the output (dropped by default)
+    /// Copy EXIF, ICC (when it describes the colours of the output) and XMP into the output (dropped by default)
     #[arg(long)]
     pub keep_metadata: bool,
     /// Return what could be decoded from a damaged file
@@ -275,10 +278,44 @@ fn has_frames(format: Format) -> bool {
     )
 }
 
-fn with_metadata(encoded: Vec<u8>, metadata: Option<&Metadata>) -> Result<Vec<u8>> {
-    match metadata {
-        Some(metadata) => imagia::embed_metadata(&encoded, metadata).map_err(CliError::EmbedMetadata),
-        None => Ok(encoded),
+/// Whether `encoder` stores inks for this picture (the decoded size of such a file says RGB).
+fn writes_cmyk(encoder: Encoder, image: &Image) -> bool {
+    encoder == Encoder::JpegYcck || (encoder.format() == Format::Jpeg && image.color() == ColorType::Cmyk)
+}
+
+/// Whether a profile describes the channels of an encoded file; one that cannot be read is not judged.
+fn profile_fits(icc: &[u8], encoded: &[u8], cmyk: bool) -> bool {
+    let gray = imagia::info(encoded).is_ok_and(|i| i.channels < ColorType::Rgb.channels());
+    match ColourSpace::from_icc(icc) {
+        Ok(ColourSpace::Cmyk) => cmyk,
+        Ok(ColourSpace::Gray) => gray && !cmyk,
+        Ok(_) => !gray && !cmyk,
+        Err(_) => true,
+    }
+}
+
+fn with_metadata(encoded: Vec<u8>, metadata: Option<&Metadata>, cmyk: bool) -> Result<Vec<u8>> {
+    let Some(metadata) = metadata else { return Ok(encoded) };
+    let mut metadata = metadata.clone();
+    if metadata.icc.take_if(|icc| !profile_fits(icc, &encoded, cmyk)).is_some() {
+        eprintln!("ICC profile dropped: it does not describe the colours of the output");
+    }
+    if metadata.exif.is_none() && metadata.icc.is_none() && metadata.xmp.is_none() && metadata.iptc.is_none() {
+        return Ok(encoded);
+    }
+    imagia::embed_metadata(&encoded, &metadata).map_err(CliError::EmbedMetadata)
+}
+
+/// Plain CMYK JPEG has no subsampling, so the default one would turn the inks into RGB.
+fn keep_inks(how: Encode, image: &Image, args: &EncodeArgs) -> Encode {
+    match how {
+        Encode::Jpeg { quality, .. } if image.color() == ColorType::Cmyk && args.subsampling.is_none() => {
+            Encode::Jpeg {
+                quality,
+                subsampling: Subsampling::S444,
+            }
+        }
+        other => other,
     }
 }
 
@@ -323,6 +360,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
         let out = image
             .encode_threaded(float_how, args.threads)
             .map_err(CliError::Encode)?;
+        let out = with_metadata(out, args.metadata_to_keep(&bytes)?.as_ref(), false)?;
         write(&args.output, &out)?;
         eprintln!(
             "{input_format} {}x{} float -> {} {} bytes (decode {decoded}, encode {})",
@@ -349,13 +387,14 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
     let decoded = ms(start);
     let source = describe(&image);
     let image = args.transform(image)?;
+    let how = keep_inks(how, &image, &args.encode);
 
     let start = Instant::now();
     let fitted = fit_and_encode(&image, encoder, how, args.threads).map_err(|source| CliError::EncodeAs {
         encoder: encoder.name(),
         source,
     })?;
-    let out = with_metadata(fitted.bytes, metadata.as_ref())?;
+    let out = with_metadata(fitted.bytes, metadata.as_ref(), writes_cmyk(encoder, &fitted.image))?;
     write(&args.output, &out)?;
     let note = if fitted.note.is_empty() {
         String::new()
@@ -386,23 +425,22 @@ fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encod
 
     let metadata = args.metadata_to_keep(bytes)?;
     if let [frame] = frames.as_slice() {
+        let how = keep_inks(how, &frame.image, &args.encode);
         let fitted = fit_and_encode(&frame.image, encoder, how, args.threads)?;
-        let out = with_metadata(fitted.bytes, metadata.as_ref())?;
+        let out = with_metadata(fitted.bytes, metadata.as_ref(), writes_cmyk(encoder, &fitted.image))?;
         write(&args.output, &out)?;
         eprintln!("1 frame -> {} {} bytes", encoder.name(), out.len());
     } else if has_frames(how.format()) {
         let loops = imagia::animation_loops(bytes).unwrap_or(LOOP_FOREVER);
         let out = encode_frames(&frames, how, loops).map_err(CliError::EncodeFrames)?;
-        let out = with_metadata(out, metadata.as_ref())?;
+        let out = with_metadata(out, metadata.as_ref(), false)?;
         write(&args.output, &out)?;
         eprintln!("{} frames -> {} {} bytes", frames.len(), encoder.name(), out.len());
     } else {
         for (i, frame) in frames.iter().enumerate() {
             let fitted = fit_and_encode(&frame.image, encoder, how, args.threads)?;
-            write(
-                &numbered(&args.output, i),
-                &with_metadata(fitted.bytes, metadata.as_ref())?,
-            )?;
+            let out = with_metadata(fitted.bytes, metadata.as_ref(), writes_cmyk(encoder, &fitted.image))?;
+            write(&numbered(&args.output, i), &out)?;
         }
         eprintln!(
             "{} frames -> {} files {}",
