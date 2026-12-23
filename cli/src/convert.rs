@@ -5,8 +5,8 @@ use std::{
 
 use clap::{Args, ValueEnum};
 use imagia::{
-    ColorType, ColourSpace, Decode, Encode, EncodeFloat, Format, Frame, Image, Metadata, Scale, Subsampling,
-    encode_frames, ops::Filter,
+    ColorType, ColourSpace, Decode, Encode, EncodeFloat, FloatImage, Format, Frame, Image, Metadata, Scale,
+    Subsampling, encode_frames, ops::Filter,
 };
 
 #[cfg(feature = "svg")]
@@ -263,12 +263,29 @@ fn float_encoder(encoder: Encoder) -> Option<EncodeFloat> {
     }
 }
 
-fn is_float_input(bytes: &[u8]) -> bool {
-    match Format::detect(bytes) {
+/// The picture of a file whose samples a 16-bit image would clamp or round, with the time its decoding took.
+fn float_input(args: &ConvertArgs, bytes: &[u8]) -> Result<Option<(FloatImage, String)>> {
+    let always_float = match Format::detect(bytes) {
         Some(Format::Exr | Format::Hdr) => true,
         Some(Format::Pnm) => bytes.starts_with(b"PF") || bytes.starts_with(b"Pf"),
-        _ => false,
+        Some(Format::Tiff | Format::Dds | Format::Psd | Format::Jxl) => false,
+        _ => return Ok(None),
+    };
+    let start = Instant::now();
+    match args.decoder(bytes)?.run_float() {
+        Ok(image) if always_float || !fits_16_bits(&image) => Ok(Some((image, ms(start)))),
+        Err(e) if always_float => Err(CliError::Decode(e)),
+        _ => Ok(None),
     }
+}
+
+fn fits_16_bits(image: &FloatImage) -> bool {
+    const TOLERANCE: f32 = 0.02;
+    let max = f32::from(u16::MAX);
+    image
+        .data()
+        .iter()
+        .all(|v| (0.0..=1.0).contains(v) && (v * max - (v * max).round()).abs() < TOLERANCE)
 }
 
 fn has_frames(format: Format) -> bool {
@@ -351,11 +368,8 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 
     if let Some(float_how) = float_encoder(encoder)
         && args.keeps_float()
-        && is_float_input(&bytes)
+        && let Some((image, decoded)) = float_input(args, &bytes)?
     {
-        let start = Instant::now();
-        let image = args.decoder(&bytes)?.run_float().map_err(CliError::Decode)?;
-        let decoded = ms(start);
         let start = Instant::now();
         let out = image
             .encode_threaded(float_how, args.threads)

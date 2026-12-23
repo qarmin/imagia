@@ -365,3 +365,18 @@ fn a_kept_profile_describes_the_colours_of_the_output() {
     assert_eq!(icc_of(&convert(&rgb, "d.tif", &bilevel)), None);
     assert_eq!(icc_of(&convert(&rgb, "e.jpg", &["--encoder", "jpeg-ycck"])), None);
 }
+
+#[test]
+fn float_files_keep_values_above_one_between_float_formats() {
+    let dir = out_dir("float");
+    let samples = vec![0.0, 0.25, 7.5, 1.0 / 1024.0, 1.0, 40.0];
+    let picture = imagia::FloatImage::new(2, 1, imagia::ColorType::Rgb, samples.clone()).unwrap();
+    let input = dir.join("in.tif");
+    std::fs::write(&input, picture.encode(imagia::EncodeFloat::Tiff).unwrap()).unwrap();
+    for extension in ["exr", "pfm"] {
+        let output = dir.join(format!("out.{extension}"));
+        ok(&["convert", path(&input), path(&output)]);
+        let back = imagia::decode_float(&std::fs::read(&output).unwrap()).unwrap();
+        assert_eq!(back.data(), samples, "{extension}");
+    }
+}

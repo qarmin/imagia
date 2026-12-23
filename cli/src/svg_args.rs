@@ -51,7 +51,7 @@ pub struct SvgArgs {
 fn hex(text: &str, digits: &[usize]) -> Result<Vec<u8>> {
     let bad = || CliError::Imagia(imagia::Error::InvalidArgument(format!("not a hex colour: {text}")));
     let text = text.trim_start_matches('#');
-    if !digits.contains(&text.len()) || !text.is_ascii() {
+    if !digits.contains(&text.len()) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(bad());
     }
     text.as_bytes()
