@@ -1,13 +1,15 @@
 //! Output lookup tables: `B2A0` (or `B2A1`) of type `mft1` (lut8), `mft2` (lut16) or `mBA ` (lutBtoA), from D50 XYZ to one (gray), three
-//! (RGB) or four (CMYK) device channels, evaluated with multilinear interpolation.
+//! (RGB) or four (CMYK) device channels, evaluated with tetrahedral (XYZ) or multilinear (Lab) interpolation.
 
 use super::{
     CODEC, Curve, be32, fixed,
-    lut::{Pcs, identity, interpolate, read_clut, read_curves, short, table_curve},
+    lut::{Interpolation, Pcs, identity, interpolate, read_clut, read_curves, short, table_curve},
 };
 use crate::{Error, Result, prelude::*};
 
 const PCS_INPUTS: usize = 3;
+/// Offset of the 3x3 matrix of `mft1` and `mft2`.
+const MFT_MATRIX: usize = 12;
 pub(super) const MAX_OUTPUTS: usize = 4;
 
 pub(super) struct B2a {
@@ -97,10 +99,20 @@ impl B2a {
             (true, false) => Pcs::Lab,
             (false, _) => Pcs::Xyz,
         };
+        // the matrix comes before the input curves and is only defined for XYZ input
+        let matrix = if pcs_is_lab {
+            None
+        } else {
+            let mut m = [0.0; 12];
+            for (i, v) in m.iter_mut().take(9).enumerate() {
+                *v = fixed(d, MFT_MATRIX + 4 * i)?;
+            }
+            Some(m)
+        };
         Ok(Self {
-            b_curves: tables(&input, in_entries),
-            matrix: None,
-            m_curves: Vec::new(),
+            b_curves: identity(inputs),
+            matrix,
+            m_curves: tables(&input, in_entries),
             grid: vec![grid; inputs],
             clut,
             a_curves: tables(&output, out_entries),
@@ -198,7 +210,11 @@ impl B2a {
         if self.clut.is_empty() {
             device[..3].copy_from_slice(&v);
         } else {
-            device = interpolate(&self.grid, &self.clut, self.outputs, &v);
+            let interpolation = match self.pcs {
+                Pcs::Xyz => Interpolation::Tetrahedral,
+                Pcs::Lab | Pcs::LabLegacy16 => Interpolation::Multilinear,
+            };
+            device = interpolate(&self.grid, &self.clut, self.outputs, &v, interpolation);
         }
         for (i, slot) in device.iter_mut().enumerate().take(self.outputs) {
             *slot = self.a_curves[i].eval(*slot).clamp(0.0, 1.0);

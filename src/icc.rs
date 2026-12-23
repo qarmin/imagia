@@ -182,14 +182,16 @@ fn curve(d: &[u8]) -> Result<Curve> {
 /// A profile without the chosen table falls back to the perceptual one, then to the relative colorimetric one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RenderingIntent {
+    /// The black that version 4 profiles define for their perceptual tables is mapped to the black of the other profile.
     #[default]
     Perceptual,
     RelativeColorimetric,
     Saturation,
-    /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent).
+    /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent and for display
+    /// profiles before version 4).
     AbsoluteColorimetric,
     /// The relative colorimetric tables with black point compensation: the XYZ range between the black of the source and the
-    /// black of the target (the device black seen through the lookup table, zero for matrix profiles) is mapped linearly.
+    /// black of the target (the darkest colour of the device seen through the lookup table, zero for matrix profiles) is mapped linearly.
     RelativeColorimetricBlackPoint,
 }
 
