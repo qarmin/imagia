@@ -868,34 +868,37 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
 }
 
 fn expand_palette(buf: &Buf, map: &[u64], bits: u8, w: usize, h: usize) -> Result<Image> {
-    let indices: Vec<usize> = match buf {
-        Buf::U8(v) => v.iter().map(|&i| usize::from(i)).collect(),
-        Buf::U16(v) => v.iter().map(|&i| usize::from(i)).collect(),
-    };
     let n = map.len() / 3;
     if n == 0 || bits > 16 {
         return Err(corrupt("bad colour map"));
     }
     // old writers store 8-bit entries, libtiff tells them by their size too
     let shift = if map.iter().all(|&v| v <= 0xFF) { 0 } else { 8 };
-    let color = |i: usize| {
-        let i = i.min(n - 1);
-        [map[i], map[n + i], map[2 * n + i]].map(|v| (v >> shift) as u8)
+    let indices = match buf {
+        Buf::U8(_) => 1usize << u8::BITS,
+        Buf::U16(_) => 1 << u16::BITS,
     };
-    if (0..n).all(|i| map[i] == map[n + i] && map[i] == map[2 * n + i]) {
-        return Image::from_u8(
-            w as u32,
-            h as u32,
-            ColorType::Gray,
-            indices.iter().map(|&i| color(i)[0]).collect(),
-        );
+    // indices past the end of the map take its last colour
+    let table: Vec<[u8; 3]> = (0..indices)
+        .map(|i| i.min(n - 1))
+        .map(|i| [map[i], map[n + i], map[2 * n + i]].map(|v| (v >> shift) as u8))
+        .collect();
+    let gray = (0..n).all(|i| map[i] == map[n + i] && map[i] == map[2 * n + i]);
+    let (color, samples) = match (gray, buf) {
+        (true, Buf::U8(v)) => (ColorType::Gray, look_up(v, |i| [table[i][0]])),
+        (true, Buf::U16(v)) => (ColorType::Gray, look_up(v, |i| [table[i][0]])),
+        (false, Buf::U8(v)) => (ColorType::Rgb, look_up(v, |i| table[i])),
+        (false, Buf::U16(v)) => (ColorType::Rgb, look_up(v, |i| table[i])),
+    };
+    Image::from_u8(w as u32, h as u32, color, samples)
+}
+
+fn look_up<const N: usize, T: Copy + Into<usize>>(indices: &[T], color: impl Fn(usize) -> [u8; N]) -> Vec<u8> {
+    let mut out = vec![0; indices.len() * N];
+    for (slot, &index) in out.as_chunks_mut::<N>().0.iter_mut().zip(indices) {
+        *slot = color(index.into());
     }
-    Image::from_u8(
-        w as u32,
-        h as u32,
-        ColorType::Rgb,
-        indices.iter().flat_map(|&i| color(i)).collect(),
-    )
+    out
 }
 
 fn finish(

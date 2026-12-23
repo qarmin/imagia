@@ -138,16 +138,17 @@ impl Layout {
         if self.columns { self.height } else { self.width }
     }
 
-    const fn scanlines(&self) -> usize {
-        if self.columns { self.width } else { self.height }
-    }
-
-    /// Index in the top-down picture of pixel `at` of scanline `line`.
-    const fn target(&self, line: usize, at: usize) -> usize {
-        let (x, y) = if self.columns { (line, at) } else { (at, line) };
+    /// Index in the top-down picture of the first pixel of scanline `line`, and the distance to the next one.
+    const fn placement(&self, line: usize) -> (usize, isize) {
+        let (x, y) = if self.columns { (line, 0) } else { (0, line) };
         let x = if self.flip_x { self.width - 1 - x } else { x };
         let y = if self.flip_y { self.height - 1 - y } else { y };
-        y * self.width + x
+        let (forward, reversed) = if self.columns {
+            (self.width as isize, self.flip_y)
+        } else {
+            (1, self.flip_x)
+        };
+        (y * self.width + x, if reversed { -forward } else { forward })
     }
 
     /// Reports the rows of a picture cut after `lines` scanlines; whole rows are missing only when scanlines are rows.
@@ -233,11 +234,11 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     }
     let scales: [f32; 256] = core::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];
-    for n in 0..layout.scanlines() {
-        for at in 0..layout.scanline_len() {
-            let rgbe = pixels[n * layout.scanline_len() + at];
+    for (n, scanline) in pixels.chunks_exact(layout.scanline_len()).enumerate() {
+        let (first, step) = layout.placement(n);
+        for (at, rgbe) in scanline.iter().enumerate() {
             let scale = scales[usize::from(rgbe[3])];
-            let dest = &mut out[layout.target(n, at) * 3..][..3];
+            let dest = &mut out[first.wrapping_add_signed(at as isize * step) * 3..][..3];
             for c in 0..3 {
                 dest[c] = f32::from(rgbe[c]) * scale;
             }
