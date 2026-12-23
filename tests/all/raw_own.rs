@@ -413,7 +413,7 @@ fn thirty_two_bit_integers_are_scaled_by_the_default_white_level() {
     let file = build_dng(
         &wide_layout(w, h, 32, 8, 2),
         &[miniz_oxide::deflate::compress_to_vec_zlib(&data, 6)],
-        Vec::new(),
+        vec![longs(50717, &[])],
     );
     let mosaic = raw::decode_mosaic(&file).unwrap();
     let expected: Vec<u16> = values
@@ -1575,4 +1575,69 @@ fn a_scanner_tiff_with_a_raw_makers_name_is_a_plain_picture() {
     let named = imagia::edit_exif(&plain, |e| e.set("Make", "EPSON")).unwrap();
     assert_ne!(&*named, &plain[..]);
     assert_eq!(imagia::decode(&named).unwrap(), picture);
+}
+
+#[test]
+fn compressed_planes_of_different_lengths_use_their_own_byte_counts() {
+    let (w, h) = (16_u32, 12_u32);
+    let layout = Layout {
+        compression: 8,
+        chunk: (w, h / 2),
+        ..wide_layout(w, h, 16, 8, 1)
+    };
+    let plane = |p: u32, i: u32| match p {
+        0 => 7,
+        1 => (i * 7919 % 65521) as u16,
+        _ => (i * 3) as u16,
+    };
+    let pixels = w * h;
+    let chunks: Vec<Vec<u8>> = (0..3)
+        .flat_map(|p| [0..pixels / 2, pixels / 2..pixels].map(|part| (p, part)))
+        .map(|(p, part)| {
+            let raw: Vec<u8> = part.flat_map(|i| plane(p, i).to_le_bytes()).collect();
+            miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6)
+        })
+        .collect();
+    assert!(chunks[0].len() < chunks[2].len());
+    let extra = vec![
+        shorts(262, &[34892]),
+        shorts(277, &[3]),
+        shorts(258, &[16, 16, 16]),
+        shorts(284, &[2]),
+    ];
+    let mosaic = raw::decode_mosaic(&build_dng(&layout, &chunks, extra)).unwrap();
+    let expected: Vec<u16> = (0..pixels).flat_map(|i| [0, 1, 2].map(|p| plane(p, i))).collect();
+    assert_eq!(mosaic.samples, expected);
+}
+
+#[test]
+fn a_crop_that_wraps_around_is_ignored() {
+    let (w, h) = (16, 6);
+    let payload: Vec<u8> = test_samples(w, h, 14).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let crop = vec![longs(50719, &[u32::MAX, 0]), longs(50720, &[3, h])];
+    let mosaic = raw::decode_mosaic(&sony_file(w, h, 14, &payload, crop)).unwrap();
+    assert_eq!(mosaic.crop, [0, 0, w, h]);
+    mosaic.develop(Tone::Srgb).unwrap();
+}
+
+#[test]
+fn a_nikon_file_of_one_row_decodes() {
+    // smoother most significant bit first than in 32-bit words, which starts the test for interlaced rows
+    let samples: Vec<u16> = (0..16).map(|i| 0x123 + i).collect();
+    let payload = pack_bits(&samples, 12, samples.len());
+    let tags = vec![
+        ascii(271, "NIKON CORPORATION"),
+        ascii(272, "NIKON TEST"),
+        longs(256, &[samples.len() as u32]),
+        longs(257, &[1]),
+        shorts(258, &[12]),
+        shorts(259, &[1]),
+        shorts(262, &[32803]),
+        longs(273, &[0]),
+        longs(279, &[payload.len() as u32]),
+        shorts(33421, &[2, 2]),
+        bytes(33422, &[0, 1, 1, 2]),
+    ];
+    let mosaic = raw::decode_mosaic(&build_tiff(b"II*\0\0\0\0\0", tags, &payload)).unwrap();
+    assert_eq!((mosaic.width, mosaic.height), (16, 1));
 }

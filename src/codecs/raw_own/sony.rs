@@ -11,7 +11,7 @@ use super::{
     RawMosaic,
     bayer::{self, Bayer, GREEN, RED},
     corrupt, dng, sony_arw1,
-    tiff::{Ifd, Tiff, first_uint, uints, words},
+    tiff::{Ifd, Tiff, first_uint, pixel_count, uints, words},
     unsupported,
 };
 use crate::{Result, codecs::DecodeOptions};
@@ -91,7 +91,7 @@ fn craw(data: &[u8], width: usize, height: usize, curve: &[u16]) -> Result<Vec<u
 fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
     ifds.iter()
         .filter(|i| first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA))
-        .max_by_key(|i| first_uint(tiff, i, 256).unwrap_or(0) * first_uint(tiff, i, 257).unwrap_or(0))
+        .max_by_key(|i| pixel_count(tiff, i))
 }
 
 /// DSLR-A100: no CFA directory; IFD0 tag 330 holds the offset of the data (not of a directory) and a Minolta style
@@ -209,7 +209,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         let origin = uints(tiff, raw, 50719);
         let size = uints(tiff, raw, 50720);
         match (origin.as_slice(), size.as_slice()) {
-            ([x, y], [w, h]) => Some([*x as u32, *y as u32, *w as u32, *h as u32]),
+            (&[x, y], &[w, h]) => Some([x, y, w, h].map(|v| u32::try_from(v).unwrap_or(u32::MAX))),
             _ => None,
         }
     };

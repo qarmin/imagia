@@ -45,7 +45,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - DNG `MapTable`, `DeltaPerRow`, `DeltaPerColumn` (`opcodes.rs`): table index rounding of the normalised value and the delta units against Adobe's reference SDK; only hand-built lists tested.
 - DNG `WarpRectilinear` (`warp.rs`, applied in list order with `TrimBounds`): the coefficient formula, the normalisation radius (farthest corner) and the pixel centre convention against the Adobe SDK; only an identity and a scaling test.
 - DNG `WarpFisheye` (`warp.rs` `warp_fisheye`, opcode 2): the `atan` radius polynomial `atan(r)*(k0+k1 t^2+...)/r` is from memory of the Adobe SDK; only a hand-built list tested.
-- DNG planar LinearRaw (`dng.rs` `read_image`, PlanarConfiguration 2, one chunk list per plane): only a hand-built uncompressed file tested.
+- DNG planar LinearRaw (`dng.rs` `read_image`, PlanarConfiguration 2, one chunk list per plane): only hand-built uncompressed and Deflate files tested.
 - DNG `CFAPlaneColor` (`dng.rs` `build_cfa`): the pattern values index the plane colour list; only a hand-built file tested.
 - DNG `TrimBounds` (`develop.rs` `develop`): crop of the developed picture from list 3 before `DefaultScale`; only a hand-built file tested, compare with the Adobe SDK.
 - DNG `DefaultScale` (`develop.rs` `develop`): the developed picture is resized with Lanczos3 by the factors; only a hand-built file tested, compare the output size with LibRaw/Adobe on a non-square pixel DNG.

@@ -108,7 +108,7 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
     Ok(mosaic)
 }
 
-/// Decodes the sensor data of a camera raw file without developing it. Only DNG is supported so far.
+/// Decodes the sensor data of a camera raw file without developing it.
 pub fn decode_mosaic(bytes: &[u8]) -> Result<RawMosaic> {
     decode_mosaic_limited(bytes, Limits::default())
 }

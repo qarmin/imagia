@@ -12,7 +12,7 @@ use super::{
     RawMosaic,
     bayer::{self, BLUE, Bayer, GREEN, RED},
     corrupt, dng, samples,
-    tiff::{Ifd, Tiff, first_uint, floats, uints, words},
+    tiff::{Ifd, Tiff, first_uint, floats, pixel_count, strip_bytes_total, uints, words},
     unsupported,
 };
 use crate::{Result, codecs::DecodeOptions};
@@ -372,7 +372,6 @@ fn sixteen_bit_words(
     Ok(out)
 }
 
-/// Packed samples of little-endian files: most significant bit first inside 32-bit little-endian words.
 /// Coolpix E8800: one strip of 12-bit samples most significant bit first, the even rows first and then the odd rows.
 /// Told apart from the 32-bit word packing by a smoother first row and by its first two stored rows holding the same
 /// colours per column.
@@ -388,7 +387,7 @@ fn interlaced_msb12(
     let (&[offset], &[len]) = (offsets, counts) else {
         return None;
     };
-    if bits != 12 || !width.is_multiple_of(2) || len != (stride * height) as u64 {
+    if bits != 12 || height < 2 || !width.is_multiple_of(2) || len != (stride * height) as u64 {
         return None;
     }
     let data = tiff.data.get(usize::try_from(offset).ok()?..)?.get(..stride * height)?;
@@ -424,6 +423,7 @@ fn interlaced_msb12(
     Some(out)
 }
 
+/// Packed samples of little-endian files: most significant bit first inside 32-bit little-endian words.
 fn packed_in_little_words(
     tiff: &Tiff<'_>,
     offsets: &[u64],
@@ -456,7 +456,7 @@ fn packed_in_little_words(
 fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
     ifds.iter()
         .filter(|i| first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA))
-        .max_by_key(|i| first_uint(tiff, i, 256).unwrap_or(0) * first_uint(tiff, i, 257).unwrap_or(0))
+        .max_by_key(|i| pixel_count(tiff, i))
 }
 
 /// The TIFF structure embedded in the maker note after the `Nikon\0` header.
@@ -583,7 +583,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         Some(1) => {
             let offsets = uints(tiff, raw, 273);
             let counts = uints(tiff, raw, 279);
-            let whole_words = counts.iter().sum::<u64>() >= (width * height * 2) as u64;
+            let whole_words = strip_bytes_total(tiff, raw) >= (width * height * 2) as u64;
             if whole_words && bits > 8 && offsets.len() == counts.len() {
                 sixteen_bit_words(tiff, &offsets, &counts, width, height)?
             } else if let Some(rows) = interlaced_msb12(tiff, &offsets, &counts, width, height, bits) {

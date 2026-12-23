@@ -322,6 +322,17 @@ impl<'a> Tiff<'a> {
     }
 }
 
+/// `ImageWidth` times `ImageLength`, 0 when one is missing.
+pub(super) fn pixel_count(tiff: &Tiff<'_>, ifd: &Ifd) -> u64 {
+    let size = |tag| first_uint(tiff, ifd, tag).unwrap_or(0);
+    size(256).saturating_mul(size(257))
+}
+
+/// The sum of `StripByteCounts`.
+pub(super) fn strip_bytes_total(tiff: &Tiff<'_>, ifd: &Ifd) -> u64 {
+    uints(tiff, ifd, 279).into_iter().fold(0, u64::saturating_add)
+}
+
 pub(super) fn first_uint(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {
     ifd.get(tag).and_then(|e| tiff.uints(e).first().copied())
 }

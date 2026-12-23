@@ -19,7 +19,7 @@ use super::{
     RawMosaic,
     bayer::{self, BLUE, Bayer, Pattern, RED},
     corrupt, preview_fit, samples,
-    tiff::{Entry, Ifd, Tiff, first_uint, uints},
+    tiff::{Entry, Ifd, Tiff, first_uint, strip_bytes_total, uints},
     unsupported,
 };
 use crate::{Result, codecs::DecodeOptions};
@@ -223,9 +223,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         return Err(corrupt("ORF image size"));
     };
     let offsets = uints(tiff, &ifd0, 273);
-    let counts = uints(tiff, &ifd0, 279);
     let pixels = width * height;
-    let total = usize::try_from(counts.iter().sum::<u64>()).unwrap_or(usize::MAX);
+    let total = usize::try_from(strip_bytes_total(tiff, &ifd0)).unwrap_or(usize::MAX);
     let start = offsets
         .first()
         .and_then(|&o| usize::try_from(o).ok())

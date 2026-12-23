@@ -11,7 +11,7 @@ use super::{
     RawMosaic,
     bayer::{self, Bayer, GREEN, RED},
     corrupt,
-    tiff::{Ifd, Tiff, first_uint, floats, uints, words},
+    tiff::{Ifd, Tiff, first_uint, floats, pixel_count, uints, words},
     unsupported,
 };
 use crate::{Result, codecs::DecodeOptions};
@@ -29,7 +29,7 @@ const BLOCK: usize = 256;
 fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
     ifds.iter()
         .filter(|i| first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA) && first_uint(tiff, i, 259) == Some(COMPRESSION))
-        .max_by_key(|i| first_uint(tiff, i, 256).unwrap_or(0) * first_uint(tiff, i, 257).unwrap_or(0))
+        .max_by_key(|i| pixel_count(tiff, i))
 }
 
 pub(super) fn is_dcr(tiff: &Tiff<'_>) -> bool {
@@ -46,8 +46,7 @@ fn kodak_ifd(tiff: &Tiff<'_>, ifds: &[Ifd]) -> Option<Ifd> {
 fn sensor_crop(tiff: &Tiff<'_>, kodak: &Ifd, width: usize, height: usize) -> Option<[u32; 4]> {
     let [x, y, w, h] = SENSOR_AREA.map(|tag| first_uint(tiff, kodak, tag).and_then(|v| u32::try_from(v).ok()));
     let crop = [x?, y?, w?, h?];
-    (crop[2] > 0 && crop[3] > 0 && crop[0] + crop[2] <= width as u32 && crop[1] + crop[3] <= height as u32)
-        .then_some(crop)
+    bayer::fits(crop, width as u32, height as u32).then_some(crop)
 }
 
 /// Least significant bit first over 16-bit big-endian words; reads past the end as zeros.
