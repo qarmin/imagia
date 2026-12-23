@@ -8,6 +8,8 @@ use crate::{Options, support::unsupported};
 
 const CODEC: &str = "xwd";
 const HEADER: usize = 100;
+/// The byte of a pixel outside the channel masks; ffmpeg takes it for alpha, so zero would make the picture transparent there.
+const UNUSED: u8 = 0xFF;
 
 fn corrupt(m: &str) -> Error {
     crate::support::corrupt(CODEC, m)
@@ -233,7 +235,7 @@ pub fn encode(image: &Image) -> Result<Vec<u8>> {
         } else {
             (px[0], px[1], px[2])
         };
-        out.extend_from_slice(&[0, r, g, b]);
+        out.extend_from_slice(&[UNUSED, r, g, b]);
     }
     Ok(out)
 }
