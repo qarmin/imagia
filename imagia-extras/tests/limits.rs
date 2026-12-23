@@ -26,3 +26,26 @@ fn every_corpus_picture_larger_than_the_limits_is_refused() {
     }
     assert!(checked > 100);
 }
+
+#[cfg(feature = "mat")]
+#[test]
+fn a_compressed_mat_element_is_not_unpacked_past_the_limits() {
+    const HEADER: usize = 128;
+    const MI_COMPRESSED: u32 = 15;
+    let dot = imagia::Image::from_u8(1, 1, imagia::ColorType::Gray, vec![77]).unwrap();
+    let plain = imagia_extras::Format::Mat.encode(&dot).unwrap();
+    let with_trailing = |zeros: usize| {
+        let element = [&plain[HEADER..], &vec![0; zeros]].concat();
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&element, 6);
+        let mut file = plain[..HEADER].to_vec();
+        file.extend_from_slice(&MI_COMPRESSED.to_le_bytes());
+        file.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+        file.extend_from_slice(&packed);
+        file
+    };
+    let decode = |file: &[u8], limits| Decode::new(file).decoder(Arc::new(Extras)).limits(limits).run();
+    let bomb = with_trailing(4 << 20);
+    assert_eq!(decode(&with_trailing(0), TINY).unwrap(), dot);
+    assert_eq!(decode(&bomb, Limits::default()).unwrap(), dot);
+    decode(&bomb, TINY).unwrap_err();
+}
