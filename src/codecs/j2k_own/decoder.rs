@@ -59,11 +59,30 @@ struct Channel {
     depth: u32,
 }
 
-/// Origin and size of component `c` without its `reduce` finest resolution levels.
-fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, usize) {
-    let (dx, dy) = (siz.comps[c].dx << reduce, siz.comps[c].dy << reduce);
+/// The subsampling every component shares (`OpenJPEG` and Kakadu then write the components at their own size), else 1x1.
+fn common_subsampling(siz: &Siz) -> (usize, usize) {
+    let first = &siz.comps[0];
+    if siz.comps.iter().all(|c| (c.dx, c.dy) == (first.dx, first.dy)) {
+        (first.dx, first.dy)
+    } else {
+        (1, 1)
+    }
+}
+
+/// Origin and size of the picture without its `reduce` finest resolution levels.
+fn picture_rect(siz: &Siz, reduce: usize) -> (usize, usize, usize, usize) {
+    let (dx, dy) = common_subsampling(siz);
+    grid_rect(siz, dx << reduce, dy << reduce)
+}
+
+fn grid_rect(siz: &Siz, dx: usize, dy: usize) -> (usize, usize, usize, usize) {
     let (x0, y0) = (siz.x0.div_ceil(dx), siz.y0.div_ceil(dy));
     (x0, y0, siz.x1.div_ceil(dx) - x0, siz.y1.div_ceil(dy) - y0)
+}
+
+/// Origin and size of component `c` without its `reduce` finest resolution levels.
+fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, usize) {
+    grid_rect(siz, siz.comps[c].dx << reduce, siz.comps[c].dy << reduce)
 }
 
 /// `round_ties_even` without the `rintf` call it compiles to on baseline x86-64: adding 1.5 * 2^23 leaves no fraction
@@ -146,7 +165,8 @@ fn levels_to_skip(stream: &codestream::Codestream, fit: Option<(u32, u32)>) -> u
             .and_then(usize::checked_ilog2)
             .unwrap_or(0)
     };
-    let wanted = skip(siz.x1 - siz.x0, fit_w).min(skip(siz.y1 - siz.y0, fit_h)) as usize;
+    let (_, _, width, height) = picture_rect(siz, 0);
+    let wanted = skip(width, fit_w).min(skip(height, fit_h)) as usize;
     let available = stream
         .tiles
         .iter()
@@ -220,10 +240,11 @@ pub(crate) fn info(format: crate::Format, bytes: &[u8]) -> Option<crate::Info> {
     let siz = codestream::leading_siz(codestream_bytes(bytes).ok()?)?;
     let jp2 = jp2::parse(bytes).ok()?;
     let (channels, precision) = channels_and_precision(&siz, &jp2, Some(MAX_CHANNELS)).ok()?;
+    let (_, _, width, height) = picture_rect(&siz, 0);
     Some(crate::Info {
         format,
-        width: u32::try_from(siz.x1 - siz.x0).ok()?,
-        height: u32::try_from(siz.y1 - siz.y0).ok()?,
+        width: u32::try_from(width).ok()?,
+        height: u32::try_from(height).ok()?,
         bits: precision as u8,
         channels: if ink_colourspace(&jp2, channels).is_some() {
             ColorType::Rgb.channels()
@@ -252,8 +273,11 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
     }
     let (channel_count, precision) = channels_and_precision(siz, &jp2, request.max_channels)?;
     let reduce = levels_to_skip(&stream, request.fit);
-    let reduced = |v: usize| v.div_ceil(1 << reduce);
-    let (width, height) = (reduced(siz.x1) - reduced(siz.x0), reduced(siz.y1) - reduced(siz.y0));
+    let (common_dx, common_dy) = common_subsampling(siz);
+    let (_, top, width, height) = picture_rect(siz, reduce);
+    if width == 0 || height == 0 {
+        return Err(corrupt("empty component"));
+    }
     options.limits.check(
         width as u32,
         height as u32,
@@ -357,7 +381,7 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         && let Some(first) = bad_tiles.iter().position(|&bad| bad)
     {
         let tile_top = siz.tile_y0 + first / siz.tiles_across() * siz.tile_h;
-        crate::report::record_rows(reduced(tile_top.max(siz.y0)) - reduced(siz.y0), height);
+        crate::report::record_rows(tile_top.max(siz.y0).div_ceil(common_dy << reduce) - top, height);
     }
     let max = (1i32 << precision) - 1;
     let mut channels: Vec<Channel> = comps
@@ -365,8 +389,8 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         .zip(&siz.comps)
         .map(|(component, info)| Channel {
             component,
-            dx: info.dx,
-            dy: info.dy,
+            dx: info.dx / common_dx,
+            dy: info.dy / common_dy,
             shift: if info.signed { 1i32 << (info.precision - 1) } else { 0 },
             depth: info.precision,
         })
