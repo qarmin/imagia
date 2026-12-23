@@ -257,10 +257,11 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result
     let (mut x, mut y, mut pos) = (0usize, 0usize, 0usize);
     let four = info.compression == Compression::Rle4;
     let unit = rle_unit(info);
-    let mut put = |x: usize, y: usize, v: &[u8]| {
-        if x < w && y < h {
-            out[(y * w + x) * unit..][..unit].copy_from_slice(v);
-        }
+    // The place of `count` pixels from (x, y) on, cut at the right edge.
+    let place = |x: usize, y: usize, count: usize| {
+        let (from, to) = if y < h { (x.min(w), (x + count).min(w)) } else { (0, 0) };
+        let row = y.min(h) * w;
+        (row + from) * unit..(row + to) * unit
     };
     let nibble = |byte: u8, k: usize| if k.is_multiple_of(2) { byte >> 4 } else { byte & 15 };
     let truncated = || Error::corrupt(CODEC, "truncated RLE data").with_kind(crate::ErrorKind::Truncated);
@@ -273,14 +274,19 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result
         if count > 0 {
             let pixel = data.get(pos + 1..pos + 1 + unit).ok_or_else(truncated)?;
             pos += 1 + unit;
-            for k in 0..usize::from(count) {
-                if four {
-                    put(x, y, &[nibble(value, k)]);
-                } else {
-                    put(x, y, pixel);
+            let target = &mut out[place(x, y, usize::from(count))];
+            if four {
+                for (k, slot) in target.iter_mut().enumerate() {
+                    *slot = nibble(value, k);
                 }
-                x += 1;
+            } else if unit == 1 {
+                target.fill(value);
+            } else {
+                for slot in target.chunks_exact_mut(unit) {
+                    slot.copy_from_slice(pixel);
+                }
             }
+            x += usize::from(count);
             continue;
         }
         pos += 2;
@@ -299,14 +305,15 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result
                 let n = usize::from(n);
                 let bytes = if four { n.div_ceil(2) } else { n * unit };
                 let run = data.get(pos..pos + bytes).ok_or_else(truncated)?;
-                for k in 0..n {
-                    if four {
-                        put(x, y, &[nibble(run[k / 2], k)]);
-                    } else {
-                        put(x, y, &run[k * unit..][..unit]);
+                let target = &mut out[place(x, y, n)];
+                if four {
+                    for (k, slot) in target.iter_mut().enumerate() {
+                        *slot = nibble(run[k / 2], k);
                     }
-                    x += 1;
+                } else {
+                    target.copy_from_slice(&run[..target.len()]);
                 }
+                x += n;
                 pos += bytes + (bytes & 1);
             }
         }
@@ -446,8 +453,11 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
         let rows = pixel_rows(data, stride, h, info.top_down, partial)?;
         let mut v = Vec::with_capacity(w * h);
         for row in rows.chunks_exact(stride) {
+            if bpp == 8 {
+                v.extend_from_slice(&row[..w]);
+                continue;
+            }
             v.extend((0..w).map(|x| match bpp {
-                8 => row[x],
                 4 => (row[x / 2] >> (4 * (1 - x % 2))) & 15,
                 2 => (row[x / 4] >> (2 * (3 - x % 4))) & 3,
                 _ => (row[x / 8] >> (7 - x % 8)) & 1,
@@ -455,7 +465,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
         }
         v
     };
-    let color_of = |i: u8| info.palette.get(usize::from(i)).copied().unwrap_or([0; 3]);
+    let table: [[u8; 3]; 256] = core::array::from_fn(|i| info.palette.get(i).copied().unwrap_or([0; 3]));
     let (gray, one_bit) = (info.gray(), info.one_bit());
     let channels = if gray { 1 } else { 3 };
     let mut out = vec![0u8; w * h * channels];
@@ -463,7 +473,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
         let src = &indices[r * w..][..w];
         let dst = &mut out[row_of(r) * w * channels..][..w * channels];
         for (x, &i) in src.iter().enumerate() {
-            let c = color_of(i);
+            let c = table[usize::from(i)];
             if gray {
                 dst[x] = if one_bit { u8::from(c[0] == 255) } else { c[0] };
             } else {
