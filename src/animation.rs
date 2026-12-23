@@ -107,6 +107,14 @@ enum FrameSource {
     Avif(Box<crate::codecs::AvifFrames>),
 }
 
+impl FrameIter {
+    pub(crate) fn decoded(frames: Vec<Frame>) -> Self {
+        Self {
+            inner: FrameSource::Eager(frames.into_iter()),
+        }
+    }
+}
+
 impl Iterator for FrameIter {
     type Item = Result<Frame>;
 
@@ -160,9 +168,7 @@ pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) 
             inner: FrameSource::Webp(Box::new(crate::codecs::webp_frame_iter(bytes, options)?)),
         });
     }
-    Ok(FrameIter {
-        inner: FrameSource::Eager(decode_frames(format, bytes, options)?.into_iter()),
-    })
+    Ok(FrameIter::decoded(decode_frames(format, bytes, options)?))
 }
 
 pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Frame>> {

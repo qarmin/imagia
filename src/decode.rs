@@ -335,6 +335,16 @@ impl<'a> Decode<'a> {
         }))
     }
 
+    fn custom_frames(&self) -> Option<Result<Vec<crate::Frame>>> {
+        if self.format.is_some() {
+            return None;
+        }
+        self.custom.frames(self.bytes, &self.custom_context()).or_else(|| {
+            let image = self.clone().scale(Scale::Full).custom_decode()?;
+            Some(image.map(|image| vec![crate::Frame { image, delay_ms: 0 }]))
+        })
+    }
+
     /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`](crate::ColorType::Cmyk) ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
     pub fn keep_cmyk(mut self, on: bool) -> Self {
         self.keep_cmyk = on;
@@ -510,16 +520,8 @@ impl<'a> Decode<'a> {
     /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
-        if self.format.is_none()
-            && let Some(frames) = self.custom.frames(self.bytes, &self.custom_context())
-        {
+        if let Some(frames) = self.custom_frames() {
             return frames;
-        }
-        if let Some(result) = self.clone().scale(Scale::Full).custom_decode() {
-            return Ok(vec![crate::Frame {
-                image: result?,
-                delay_ms: 0,
-            }]);
         }
         let format = match self.format {
             Some(f) => f,
@@ -535,6 +537,9 @@ impl<'a> Decode<'a> {
     /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF sequences one frame ahead on a helper thread, other formats
     /// decode everything up front.
     pub fn frame_iter(self) -> Result<crate::FrameIter> {
+        if let Some(frames) = self.custom_frames() {
+            return Ok(crate::FrameIter::decoded(frames?));
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -576,11 +581,10 @@ impl<'a> Decode<'a> {
     /// may be left empty. Unlike `run`, a file whose format is not detected fails even with `partial` (no search for
     /// a later image signature).
     pub fn run_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
-        let format = self.detected()?;
-        if let Some(info) = self.direct_into(format, false, buffer)? {
-            return Ok(info);
-        }
-        let image = self.run()?;
+        let (format, image) = match self.run_or_write(false, buffer)? {
+            Written::Direct(info) => return Ok(info),
+            Written::Image(format, image) => (format, image),
+        };
         buffer.clear();
         match image.pixels() {
             crate::Pixels::U8(samples) => buffer.extend_from_slice(samples),
@@ -601,11 +605,10 @@ impl<'a> Decode<'a> {
     /// 8 bits. Baseline and progressive JPEG are decoded straight into it under the conditions of [`Decode::run_into`];
     /// other formats are decoded as usual and converted in one pass. On an error `buffer` may be left empty.
     pub fn run_rgba_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
-        let format = self.detected()?;
-        if let Some(info) = self.direct_into(format, true, buffer)? {
-            return Ok(info);
-        }
-        let image = self.run()?;
+        let (format, image) = match self.run_or_write(true, buffer)? {
+            Written::Direct(info) => return Ok(info),
+            Written::Image(format, image) => (format, image),
+        };
         buffer.clear();
         buffer.resize(image.pixel_count() * 4, 0);
         image.write_rgba8(buffer)?;
@@ -616,6 +619,18 @@ impl<'a> Decode<'a> {
             bits: 8,
             channels: 4,
         })
+    }
+
+    /// The picture decoded into `buffer` where a decoder can do that, else as an image to copy from.
+    fn run_or_write(self, rgba: bool, buffer: &mut Vec<u8>) -> Result<Written> {
+        if let Some(image) = self.custom_decode() {
+            return Ok(Written::Image(Format::Custom, image?));
+        }
+        let format = self.detected()?;
+        if let Some(info) = self.direct_into(format, rgba, buffer)? {
+            return Ok(Written::Direct(info));
+        }
+        Ok(Written::Image(format, self.run()?))
     }
 
     fn detected(&self) -> Result<Format> {
@@ -700,6 +715,10 @@ impl<'a> Decode<'a> {
         let inks = self.cmyk_inks(format);
         let cmyk = if inks.is_some() { None } else { self.cmyk_srgb(format) };
         let converted = cmyk.is_some() || inks.is_some();
+        if converted && self.strict {
+            // the ink decoders tolerate damage
+            codecs::decode(format, self.bytes, &options)?;
+        }
         let (image, scaled) = match (inks, cmyk) {
             (Some(image), _) => (image, false),
             (None, Some(image)) => (image, true),
@@ -735,8 +754,14 @@ impl Decode<'_> {
         if !self.keep_cmyk || format != Format::Jpeg {
             return None;
         }
-        let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
+        let (width, height, bits, inks) = self.full_size_inks()?;
         Image::from_samples(width, height, bits, crate::ColorType::Cmyk, inks).ok()
+    }
+
+    #[cfg(feature = "jpeg")]
+    fn full_size_inks(&self) -> Option<(u32, u32, u8, Vec<u16>)> {
+        let (width, height, bits, inks) = codecs::jpeg::decode_cmyk16(self.bytes, &self.limits).ok()?;
+        Some((width as u32, height as u32, bits as u8, inks))
     }
 
     #[cfg(not(feature = "jpeg"))]
@@ -760,7 +785,7 @@ impl Decode<'_> {
         }
         let icc = crate::metadata(self.bytes).ok()?.icc?;
         let (width, height, bits, inks) = if self.scale == Scale::Full {
-            crate::decode_jpeg_cmyk16(self.bytes).ok()?
+            self.full_size_inks()?
         } else {
             let (width, height, inks) = codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits).ok()?;
             (
@@ -778,6 +803,11 @@ impl Decode<'_> {
     fn cmyk_srgb(&self, _format: Format) -> Option<Image> {
         None
     }
+}
+
+enum Written {
+    Direct(Info),
+    Image(Format, Image),
 }
 
 const CARVE_SIGNATURES: [&[u8]; 7] = [

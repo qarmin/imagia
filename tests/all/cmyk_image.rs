@@ -132,3 +132,18 @@ fn colour_conversions_round_trip_pure_inks() {
     assert_eq!(gray.as_u8().unwrap()[0], 255);
     assert_eq!(rgb.to_color(ColorType::Cmyk).to_color(ColorType::Rgb), rgb);
 }
+
+#[test]
+fn strict_and_limits_apply_to_kept_inks() {
+    let file = imagia::encode_jpeg_cmyk(32, 16, &[10u8, 200, 90, 0].repeat(32 * 16), 90, false).unwrap();
+    let keep = |bytes| Decode::new(bytes).keep_cmyk(true);
+    keep(&file).strict(true).run().unwrap();
+    let cut = &file[..file.len() - 2];
+    keep(cut).run().unwrap();
+    keep(cut).strict(true).run().unwrap_err();
+    let limits = imagia::Limits {
+        max_side: 16,
+        ..imagia::Limits::default()
+    };
+    keep(&file).limits(limits).run().unwrap_err();
+}
