@@ -352,3 +352,52 @@ fn partial_grid_of_the_public_api() {
     let img = imagia::Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((img.width(), img.height()), (64, 64));
 }
+
+/// An `iden` item (id 2) with the properties `own` over a coded item with the properties `source`.
+fn identity_derivation(source: &[Vec<u8>], own: &[Vec<u8>]) -> Vec<u8> {
+    let item = coded_item(SIZE_40X24, *b"hvcC");
+    let mut props = vec![bx(*b"hvcC", &item.config)];
+    props.extend_from_slice(source);
+    props.extend_from_slice(own);
+    let own_start = 2 + source.len() as u8;
+    let items = [
+        ItemSpec {
+            id: 1,
+            kind: b"hvc1",
+            payload: item.payload,
+            props: (1..own_start).collect(),
+        },
+        ItemSpec {
+            id: 2,
+            kind: b"iden",
+            payload: Vec::new(),
+            props: (own_start..own_start + own.len() as u8).collect(),
+        },
+    ];
+    build(&items, &props, &[(b"dimg", 2, vec![1])], 2)
+}
+
+/// The picture an `iden` item starts from is the turned and cropped one, as libheif reads it.
+#[test]
+fn identity_derivation_keeps_the_transforms_of_its_source() {
+    let turned = bx(*b"irot", &[1]);
+    let mirrored = bx(*b"imir", &[1]);
+    let cropped = clap(20, 24, 0, 0);
+    for (source, own, size) in [
+        (vec![], vec![turned.clone()], (24, 40)),
+        (vec![turned.clone()], vec![], (24, 40)),
+        (vec![turned.clone()], vec![mirrored.clone()], (24, 40)),
+        (vec![cropped, turned], vec![mirrored], (24, 20)),
+    ] {
+        let direct = heic(SIZE_40X24, (40, 24), [source.clone(), own.clone()].concat());
+        let expected = decode_heic(&direct).unwrap();
+        assert_eq!((expected.width, expected.height), size);
+        let derived = identity_derivation(&source, &own);
+        assert_eq!(decode_heic(&derived).unwrap().data, expected.data, "{size:?}");
+        let wide = |file: &[u8]| {
+            let decoder = Decoder::new(file, HevcBackend::default(), Limits::default()).unwrap();
+            decoder.decode_primary_16().unwrap().data
+        };
+        assert_eq!(wide(&derived), wide(&direct), "{size:?}");
+    }
+}
