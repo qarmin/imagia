@@ -87,6 +87,13 @@ struct Texture<'a> {
 }
 
 impl Texture<'_> {
+    /// Memory for every image of the level at `per_pixel` bytes.
+    fn decoded_bytes(&self, per_pixel: u64) -> u64 {
+        (self.w as u64 * self.h as u64)
+            .saturating_mul(per_pixel)
+            .saturating_mul(self.images as u64)
+    }
+
     fn view(&self, index: usize) -> Texture<'_> {
         let at = (index / self.slices) * self.chunk + (index % self.slices) * self.full;
         Texture {
@@ -318,6 +325,31 @@ struct Pick {
     all: bool,
 }
 
+/// Rounded up to a multiple of 4 (the padding of KTX 1), saturating.
+fn padded(size: usize) -> usize {
+    size.checked_next_multiple_of(4).unwrap_or(usize::MAX - 3)
+}
+
+/// Images in one level: array elements (or layers) times faces times depth slices.
+fn image_count(elements: usize, faces: usize, slices: usize) -> Result<usize> {
+    elements
+        .checked_mul(faces)
+        .and_then(|n| n.checked_mul(slices))
+        .ok_or_else(|| corrupt(CODEC, "image count overflow"))
+}
+
+/// Refuses a buffer that is sized by the header alone, before it is filled in or inflated.
+fn check_buffer(len: usize, options: &Options) -> Result<()> {
+    if len as u64 > options.limits.max_bytes {
+        return Err(Error::LimitExceeded {
+            what: "texture bytes",
+            value: len as u64,
+            limit: options.limits.max_bytes,
+        });
+    }
+    Ok(())
+}
+
 fn level_dim(size: usize, level: usize) -> usize {
     size.checked_shr(level as u32).unwrap_or(0).max(1)
 }
@@ -371,11 +403,11 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &Options, pick: Pick) -> Result<Text
     for _ in 0..pick.level {
         let size = u32_at(bytes, start, little)? as usize;
         let span = if faces > 1 && elements == 0 {
-            size.next_multiple_of(4).saturating_mul(faces)
+            padded(size).saturating_mul(faces)
         } else {
             size
         };
-        start = start.saturating_add(4).saturating_add(span.next_multiple_of(4));
+        start = start.saturating_add(4).saturating_add(padded(span));
     }
     let (w, h, full) = level_layout(pick.level)?;
     let image_size = match u32_at(bytes, start, little) {
@@ -392,10 +424,10 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &Options, pick: Pick) -> Result<Text
         return Err(corrupt(CODEC, "image size smaller than the pixel data"));
     }
     let slice_depth = level_dim(depth, pick.level);
-    let chunk = full.saturating_mul(slice_depth).next_multiple_of(4);
-    let images = elements.max(1) * faces * slice_depth;
+    let chunk = padded(full.saturating_mul(slice_depth));
+    let images = image_count(elements.max(1), faces, slice_depth)?;
     let len = if pick.all && faces > 1 && elements == 0 {
-        image_size.next_multiple_of(4).saturating_mul(faces)
+        padded(image_size).saturating_mul(faces)
     } else {
         image_size
     };
@@ -409,8 +441,11 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &Options, pick: Pick) -> Result<Text
         None => return Err(truncated()),
     };
     let target = if pick.all { wanted } else { needed };
-    if data.len() < target && !options.partial {
-        return Err(truncated());
+    if data.len() < target {
+        if !options.partial {
+            return Err(truncated());
+        }
+        check_buffer(target, options)?;
     }
     Ok(Texture {
         payload,
@@ -481,13 +516,15 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &Options, pick: Pick) -> Result<Text
     }
     .ok_or_else(|| corrupt(CODEC, "image size overflow"))?;
     let slice_depth = level_dim(depth, pick.level);
-    let images = layers * faces * slice_depth;
+    let images = image_count(layers, faces, slice_depth)?;
     let required = if pick.all {
         full.checked_mul(images)
             .ok_or_else(|| corrupt(CODEC, "image size overflow"))?
     } else {
         needed
     };
+    // other schemes inflate, up to the length in the level index
+    check_buffer(if scheme == 0 { required } else { required.max(full_len) }, options)?;
     let data = match scheme {
         0 => zero_padded(level, required, options.partial),
         2 if options.partial => Cow::Owned(imagia::zstd::decompress_partial(level, required)),
@@ -524,7 +561,7 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &Options, pick: Pick) -> Result<Text
         levels,
         images,
         slices: slice_depth,
-        chunk: full * slice_depth,
+        chunk: full.saturating_mul(slice_depth),
         full,
     })
 }
@@ -660,7 +697,7 @@ pub fn decode_pages(bytes: &[u8], options: &Options) -> Result<Vec<Image>> {
             Some(parse(bytes, options, Pick { level, all: true })?)
         };
         let texture = texture.as_ref().unwrap_or(&first);
-        total += (texture.w * texture.h * 4 * texture.images) as u64;
+        total = total.saturating_add(texture.decoded_bytes(4));
         if total > options.limits.max_bytes {
             return Err(Error::LimitExceeded {
                 what: "texture bytes",
@@ -720,7 +757,7 @@ pub fn decode_pages_float(bytes: &[u8], options: &Options) -> Result<Vec<FloatIm
             Some(parse(bytes, options, Pick { level, all: true })?)
         };
         let texture = texture.as_ref().unwrap_or(&first);
-        total += (texture.w * texture.h * 16 * texture.images) as u64;
+        total = total.saturating_add(texture.decoded_bytes(16));
         if total > options.limits.max_bytes {
             return Err(Error::LimitExceeded {
                 what: "texture bytes",
