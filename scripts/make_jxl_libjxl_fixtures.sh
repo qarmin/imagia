@@ -1,0 +1,39 @@
+#!/bin/bash
+# JPEG XL files with rarely used cjxl options and their decoding by djxl, for tests/all/jxl_libjxl.rs (needs cjxl, djxl, ImageMagick).
+set -euo pipefail
+out="$(cd "$(dirname "$0")/.." && pwd)/tests/data/jxl_libjxl"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$out"
+cd "$tmp"
+
+magick -size 40x28 -seed 3 plasma:red-blue -depth 8 PNG24:rgb.png
+magick -size 40x40 -seed 7 xc:gray -attenuate 3 +noise Random -depth 8 PNG24:random.png
+magick -size 37x26 gradient:yellow-navy -depth 8 PNG24:gradient.png
+magick rgb.png -colorspace Gray -depth 8 PNG:gray.png
+magick rgb.png \( -size 40x28 radial-gradient:white-black \) -compose CopyOpacity -composite -depth 8 PNG32:rgba.png
+magick -size 200x60 xc:white -fill navy -pointsize 14 -gravity center \
+    -annotate 0 "abcabc aabbcc abc\nabcabc bacabac cab\nabcabc aabbcc abc" -colorspace Gray -depth 8 PNG:text.png
+magick -delay 10 -size 40x28 -seed 1 plasma:red-blue -seed 2 plasma:green-white -seed 3 plasma:yellow-navy -loop 0 anim.gif
+
+rgb="--disable_perceptual_optimizations"
+fixture() {
+    local name="$1" source="$2" reference="$1.png"
+    shift 2
+    [ "$source" = anim.gif ] && reference="$name.apng"
+    # cjxl 0.11.1 built with assertions fails now and then on images that are not XYB encoded.
+    until cjxl --quiet "$source" "$out/$name.jxl" "$@"; do echo "retry $name"; done
+    djxl --quiet "$out/$name.jxl" "$reference"
+    mv "$reference" "$out/$name.png"
+}
+fixture lf_frame_rgb rgb.png -d 1 -e 4 --progressive_dc=1 $rgb
+fixture delta_palette random.png -d 0 -e 5 --modular_lossy_palette
+fixture palette_index_past_the_end gradient.png -d 25 -e 4 -m 1 --progressive_ac $rgb
+fixture noise_resampled rgb.png -d 1 --resampling=2 --photon_noise_iso=6400
+fixture noise_lf_frame rgb.png -d 1 --progressive_dc=1 --photon_noise_iso=6400
+fixture noise_gray_rgb gray.png -d 0.3 -e 1 --photon_noise_iso=6400 $rgb
+fixture noise_modular_rgb rgb.png -d 1 -e 4 -m 1 --photon_noise_iso=6400 $rgb
+fixture noise_animation anim.gif -d 1 --photon_noise_iso=6400
+fixture alpha_resampled_more rgba.png -d 1 --resampling=2 --ec_resampling=8
+fixture patches_gray_rgb text.png -d 1 -e 7 --patches=1 $rgb
+ls -la "$out"

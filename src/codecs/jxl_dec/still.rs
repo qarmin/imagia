@@ -39,8 +39,41 @@ pub(crate) struct FrameStream {
     icc: Option<Vec<u8>>,
     options: DecodeOptions,
     compositor: Compositor,
-    lf_frames: [Option<[SamplePlane; 3]>; 4],
+    lf_frames: LfFrames,
+    counts: FrameCounts,
     finished: bool,
+}
+
+type LfFrames = [Option<[SamplePlane; 3]>; 4];
+
+/// The position of a frame in the stream, the seed of its noise: the visible frames up to and including it, and the invisible ones since the last visible one.
+#[derive(Clone, Copy, Default)]
+struct FrameCounts {
+    visible: usize,
+    invisible: usize,
+}
+
+impl FrameCounts {
+    fn including(self, header: &FrameHeader) -> Self {
+        if header.is_visible() {
+            Self {
+                visible: self.visible + 1,
+                invisible: 0,
+            }
+        } else {
+            Self {
+                invisible: self.invisible + 1,
+                ..self
+            }
+        }
+    }
+}
+
+/// What earlier frames leave for the next one.
+struct Earlier<'a> {
+    store: &'a ReferenceStore,
+    lf_frames: &'a LfFrames,
+    counts: FrameCounts,
 }
 
 impl FrameStream {
@@ -64,6 +97,7 @@ impl FrameStream {
             options: *options,
             compositor,
             lf_frames: Default::default(),
+            counts: FrameCounts::default(),
             finished: false,
         })
     }
@@ -88,7 +122,7 @@ impl FrameStream {
             let Ok(toc) = Toc::parse(&mut reader, &header) else {
                 break;
             };
-            if header.frame_type.is_normal() && (header.is_last || header.duration > 0) {
+            if header.is_visible() {
                 count += 1;
             }
             at += reader.bit_position() / 8 + toc.total_size;
@@ -107,10 +141,14 @@ impl FrameStream {
                 self.at,
                 &self.header,
                 &self.options,
-                self.compositor.store(),
-                &self.lf_frames,
+                &Earlier {
+                    store: self.compositor.store(),
+                    lf_frames: &self.lf_frames,
+                    counts: self.counts,
+                },
             )
             .inspect_err(|_| self.finished = true)?;
+            self.counts = self.counts.including(&rendered.header);
             self.at += rendered.size;
             let (last, duration) = (rendered.header.is_last, rendered.header.duration);
             self.finished = last || self.at >= self.body.len();
@@ -201,8 +239,7 @@ fn render_frame(
     at: usize,
     image: &ImageHeader,
     options: &DecodeOptions,
-    store: &ReferenceStore,
-    lf_frames: &[Option<[SamplePlane; 3]>; 4],
+    earlier: &Earlier,
 ) -> Result<Rendered> {
     let probe = FrameHeader::parse(
         &mut BitReader::new(
@@ -211,11 +248,21 @@ fn render_frame(
         ),
         image,
     )?;
-    if image.metadata.xyb_encoded || probe.encoding == Encoding::VarDct {
-        render_vardct_frame(body, at, image, options, store, lf_frames, &probe)
+    if image.metadata.xyb_encoded || probe.encoding == Encoding::VarDct || needs_filters(&probe) {
+        render_filtered_frame(body, at, image, options, earlier, &probe)
     } else {
-        render_plain_frame(body, at, image, options, store)
+        render_plain_frame(body, at, image, options, earlier.store)
     }
+}
+
+/// Whether a modular frame needs its colour channels as three planes: for the filters and features drawn on them, for the YCbCr conversion or as an LF image.
+fn needs_filters(header: &FrameHeader) -> bool {
+    header.frame_type == FrameType::LfFrame
+        || header.do_ycbcr
+        || header.flags.noise()
+        || header.flags.splines()
+        || header.restoration.gaborish.is_some()
+        || header.restoration.epf.as_ref().is_some_and(|p| p.iterations > 0)
 }
 
 /// Crops `plane` to its top-left `width` x `height` samples.
@@ -323,37 +370,45 @@ fn apply_patches(
     Ok(())
 }
 
-/// Plane of an extra channel at the coded colour size: channels coded smaller (extra channel upsampling above the colour one) are upsampled, subsampled ones become zeros.
+/// Plane of extra channel `index`. One coded smaller than the colour channels is upsampled to the frame size in one step, or, when `patched`, only to the coded colour size the patches are drawn at; subsampled ones become zeros.
 fn extra_plane(
     channel: &Channel,
-    format: SampleFormat,
-    coded: (usize, usize),
-    dim_shift: u32,
-    transform: &CustomTransformData,
+    index: usize,
+    header: &FrameHeader,
+    image: &ImageHeader,
+    patched: bool,
     threads: usize,
 ) -> SamplePlane {
     let info = channel.info;
+    let format = extra_format(&image.metadata, index);
+    let coded = (header.coded_width() as usize, header.coded_height() as usize);
+    let dim_shift = image.metadata.extra_channels[index].dim_shift;
     if (info.width, info.height) == coded || dim_shift != 0 || info.hshift <= 0 || info.hshift != info.vshift {
         return channel_plane(channel, format, coded);
     }
+    let (factor, (width, height)) = if patched {
+        (1 << info.hshift, coded)
+    } else {
+        (header.ec_upsampling[index], header.rendered_size())
+    };
     let src: Vec<f32> = channel.data.iter().map(|&v| format.to_unit(v)).collect();
     SamplePlane {
-        width: coded.0,
-        height: coded.1,
+        width,
+        height,
         data: upsample_cropped(
             &src,
             info.width,
             info.height,
-            1 << info.hshift,
-            coded.0,
-            coded.1,
-            transform,
+            factor,
+            width,
+            height,
+            &image.transform,
             threads,
         ),
     }
 }
 
-/// Upsamples planes of the coded size to the frame size.
+/// Upsamples planes of the coded size to the frame size; extra channels may have that size already.
 fn upsample_planes(
     planes: &mut [SamplePlane],
     factor: u32,
@@ -364,7 +419,7 @@ fn upsample_planes(
     if factor <= 1 {
         return;
     }
-    for plane in planes {
+    for plane in planes.iter_mut().filter(|p| (p.width, p.height) != size) {
         let data = upsample_cropped(
             &plane.data,
             plane.width,
@@ -383,17 +438,6 @@ fn upsample_planes(
     }
 }
 
-/// Crops the noise planes (generated at the frame size) to the coded size the features are drawn at.
-fn crop_noise(noise: [Vec<f32>; 3], full_width: usize, coded: (usize, usize)) -> [Vec<f32>; 3] {
-    noise.map(|plane| {
-        plane
-            .chunks_exact(full_width)
-            .take(coded.1)
-            .flat_map(|row| row[..coded.0].iter().copied())
-            .collect()
-    })
-}
-
 fn render_plain_frame(
     body: &[u8],
     at: usize,
@@ -409,7 +453,7 @@ fn render_plain_frame(
         size: frame_bytes,
         ..
     } = decode_modular_frame(body, at, image, &options.limits, options.threads, options.partial)?;
-    let size = (fh.width as usize, fh.height as usize);
+    let size = fh.rendered_size();
     let coded = (fh.coded_width() as usize, fh.coded_height() as usize);
     let colour_format = SampleFormat::of(&meta.bit_depth);
     let inner = (crate::threading::resolve(options.threads) / channels.len().max(1)).max(1);
@@ -418,14 +462,7 @@ fn render_plain_frame(
         options.threads,
         |&(i, channel)| match i.checked_sub(fh.encoded_color_channels) {
             None => channel_plane(channel, colour_format, coded),
-            Some(e) => extra_plane(
-                channel,
-                extra_format(meta, e),
-                coded,
-                meta.extra_channels[e].dim_shift,
-                &image.transform,
-                inner,
-            ),
+            Some(e) => extra_plane(channel, e, &fh, image, patches.is_some(), inner),
         },
     );
     if let Some(patches) = &patches {
@@ -442,8 +479,8 @@ fn render_plain_frame(
     })
 }
 
-/// A frame in XYB samples (channel order X, Y, B) ready for the restoration filters and colour conversion.
-struct XybFrame {
+/// A frame in XYB, RGB or Cb, Y, Cr planes, ready for the restoration filters and colour conversion.
+struct PlanarFrame {
     header: FrameHeader,
     size: usize,
     patches: Option<Patches>,
@@ -457,7 +494,12 @@ struct XybFrame {
 }
 
 /// Decodes an XYB encoded modular frame: channels arrive as Y, X, B - Y and are scaled by the LF dequantisation factors.
-fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<XybFrame> {
+fn decode_modular_xyb_frame(
+    body: &[u8],
+    at: usize,
+    header: &ImageHeader,
+    options: &DecodeOptions,
+) -> Result<PlanarFrame> {
     let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads, options.partial)?;
     if frame.header.encoded_color_channels != 3 {
         return Err(Error::unsupported(CODEC, "XYB modular frame without 3 colour channels"));
@@ -495,7 +537,7 @@ fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, option
             .map(|(&b, &y)| b.saturating_add(y) as f32)
             .collect(),
     );
-    Ok(XybFrame {
+    Ok(PlanarFrame {
         header: frame.header,
         size: frame.size,
         patches: frame.patches,
@@ -503,6 +545,42 @@ fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, option
         noise: frame.noise,
         base_correlation: (0.0, 1.0),
         planes: [plane_x, plane_y, plane_b],
+        epf_sigma: Vec::new(),
+        epf_stride: 0,
+        extra_channels,
+    })
+}
+
+/// Decodes a modular frame that is not XYB encoded; the single channel of a gray image fills all three planes.
+fn decode_modular_rgb_frame(
+    body: &[u8],
+    at: usize,
+    header: &ImageHeader,
+    options: &DecodeOptions,
+) -> Result<PlanarFrame> {
+    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads, options.partial)?;
+    let colours = frame.header.encoded_color_channels;
+    let extra_channels = frame.channels.split_off(colours);
+    let size = (
+        frame.header.coded_width() as usize,
+        frame.header.coded_height() as usize,
+    );
+    if frame.channels.iter().any(|c| (c.info.width, c.info.height) != size) {
+        return Err(Error::unsupported(
+            CODEC,
+            "modular frame with subsampled colour channels",
+        ));
+    }
+    let format = SampleFormat::of(&header.metadata.bit_depth);
+    let planes = core::array::from_fn(|c| channel_plane(&frame.channels[c.min(colours - 1)], format, size));
+    Ok(PlanarFrame {
+        header: frame.header,
+        size: frame.size,
+        patches: frame.patches,
+        splines: frame.splines,
+        noise: frame.noise,
+        base_correlation: (0.0, 1.0),
+        planes,
         epf_sigma: Vec::new(),
         epf_stride: 0,
         extra_channels,
@@ -566,13 +644,12 @@ fn ycbcr_to_rgb(planes: &mut [SamplePlane; 3]) {
     }
 }
 
-fn render_vardct_frame(
+fn render_filtered_frame(
     body: &[u8],
     at: usize,
     image: &ImageHeader,
     options: &DecodeOptions,
-    store: &ReferenceStore,
-    lf_frames: &[Option<[SamplePlane; 3]>; 4],
+    earlier: &Earlier,
     probe: &FrameHeader,
 ) -> Result<Rendered> {
     let meta = &image.metadata;
@@ -589,11 +666,11 @@ fn render_vardct_frame(
                 image,
                 &options.limits,
                 options.threads,
-                lf_frames.get(probe.lf_level as usize).and_then(Option::as_ref),
+                earlier.lf_frames.get(probe.lf_level as usize).and_then(Option::as_ref),
                 options.partial,
             )?;
             let lf = f.lf_global;
-            XybFrame {
+            PlanarFrame {
                 header: f.header,
                 size: f.size,
                 patches: lf.patches,
@@ -609,7 +686,8 @@ fn render_vardct_frame(
                 extra_channels: f.extra_channels,
             }
         }
-        Encoding::Modular => decode_modular_xyb_frame(body, at, image, options)?,
+        Encoding::Modular if meta.xyb_encoded => decode_modular_xyb_frame(body, at, image, options)?,
+        Encoding::Modular => decode_modular_rgb_frame(body, at, image, options)?,
     };
     let fh = &frame.header;
     let (width, height) = (fh.coded_width() as usize, fh.coded_height() as usize);
@@ -633,7 +711,8 @@ fn render_vardct_frame(
             options.threads,
         );
     }
-    let (up, size) = (fh.upsampling, (fh.width as usize, fh.height as usize));
+    let up = fh.upsampling;
+    let size = fh.rendered_size();
     for plane in &mut frame.planes {
         tighten(plane, width, height);
     }
@@ -641,38 +720,35 @@ fn render_vardct_frame(
         .extra_channels
         .iter()
         .enumerate()
-        .map(|(i, c)| {
-            extra_plane(
-                c,
-                extra_format(meta, i),
-                (width, height),
-                meta.extra_channels[i].dim_shift,
-                &image.transform,
-                options.threads,
-            )
-        })
+        .map(|(i, c)| extra_plane(c, i, fh, image, frame.patches.is_some(), options.threads))
         .collect();
-    let mut all: Vec<SamplePlane> = frame.planes.into_iter().chain(extras).collect();
+    let gray_plain = !meta.xyb_encoded && image.colour_channels() == 1;
+    let luma = usize::from(frame.header.do_ycbcr);
+    let (mut planes, mut extras) = (frame.planes, extras);
     if let Some(patches) = &frame.patches {
-        apply_patches(&mut all, patches, store, image)?;
+        // The reference frames of a gray image that is not XYB encoded hold one colour plane.
+        let drawn = if gray_plain { luma..luma + 1 } else { 0..3 };
+        let mut all: Vec<SamplePlane> = planes[drawn.clone()].iter_mut().map(core::mem::take).collect();
+        all.append(&mut extras);
+        apply_patches(&mut all, patches, earlier.store, image)?;
+        extras = all.split_off(drawn.len());
+        for (plane, patched) in planes[drawn].iter_mut().zip(all) {
+            *plane = patched;
+        }
+        if gray_plain && !frame.header.do_ycbcr {
+            planes = core::array::from_fn(|_| planes[0].clone());
+        }
     }
-    let extras = all.split_off(3);
-    let mut planes: [SamplePlane; 3] = all
-        .try_into()
-        .map_err(|_| Error::corrupt(CODEC, "colour channel count"))?;
     if let Some(splines) = &frame.splines {
         splines.render(&mut planes, width, height, frame.base_correlation);
     }
-    if let Some(params) = &frame.noise {
-        let noise = crop_noise(
-            synthesize(size.0, size.1, frame.header.group_dim() as usize, 1, 0, options.threads),
-            size.0,
-            (width, height),
-        );
+    upsample_planes(&mut planes, up, size, &image.transform, options.threads);
+    if let Some(params) = frame.noise.as_ref().filter(|p| p.has_any()) {
+        let FrameCounts { visible, invisible } = earlier.counts.including(&frame.header);
+        let group_dim = frame.header.group_dim() as usize;
+        let noise = synthesize(size.0, size.1, group_dim, visible, invisible, options.threads);
         add_noise(&mut planes, &noise, params, frame.base_correlation);
     }
-    let mut extras = extras;
-    upsample_planes(&mut planes, up, size, &image.transform, options.threads);
     upsample_planes(&mut extras, up, size, &image.transform, options.threads);
     let before_ct = (frame.header.save_before_ct || frame.header.frame_type == FrameType::LfFrame)
         .then(|| planes.iter().cloned().chain(extras.iter().cloned()).collect());
@@ -687,17 +763,20 @@ fn render_vardct_frame(
     } else if frame.header.do_ycbcr {
         ycbcr_to_rgb(&mut planes);
     }
-    let gray_plain = !meta.xyb_encoded && image.colour_channels() == 1;
     let keep_gray = |all: Vec<SamplePlane>| {
         if gray_plain {
-            all.into_iter().skip(1).take(1).collect()
+            all.into_iter().take(1).collect()
         } else {
             all
         }
     };
     let before_ct = before_ct.map(|all: Vec<SamplePlane>| {
-        if gray_plain {
-            all.into_iter().skip(1).take(1).chain(extras.iter().cloned()).collect()
+        if gray_plain && frame.header.frame_type != FrameType::LfFrame {
+            all.into_iter()
+                .skip(luma)
+                .take(1)
+                .chain(extras.iter().cloned())
+                .collect()
         } else {
             all
         }

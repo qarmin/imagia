@@ -530,6 +530,21 @@ impl FrameHeader {
         Ok(h)
     }
 
+    /// Size of the planes of the frame after upsampling: the frame itself, or an LF image.
+    pub(crate) fn rendered_size(&self) -> (usize, usize) {
+        let (width, height) = if self.frame_type == FrameType::LfFrame {
+            (self.coded_width(), self.coded_height())
+        } else {
+            (self.width, self.height)
+        };
+        (width as usize, height as usize)
+    }
+
+    /// Whether the canvas is shown after this frame.
+    pub(crate) fn is_visible(&self) -> bool {
+        self.frame_type.is_normal() && (self.is_last || self.duration > 0)
+    }
+
     fn validate(&self, image: &ImageHeader) -> Result<()> {
         let extra = &image.metadata.extra_channels;
         for info in core::iter::once(&self.blending).chain(&self.ec_blending) {

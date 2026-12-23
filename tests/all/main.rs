@@ -115,6 +115,8 @@ mod jpegls_extras;
 mod jpegls_partial;
 mod jxl_cicp;
 mod jxl_float_libjxl;
+#[cfg(all(feature = "jxl", feature = "png"))]
+mod jxl_libjxl;
 mod jxl_lossy;
 #[cfg(feature = "jxl")]
 mod jxl_partial;

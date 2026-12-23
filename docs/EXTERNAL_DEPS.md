@@ -23,3 +23,9 @@
 
 - Status: pitfall, probably an ExifTool bug (not reported). In a BigTIFF file the GPS directory (pointer tag 0x8825, type IFD8) is listed with the Interoperability table: tag 2, GPSLatitude as three rationals (52/1 13/1 0/1), comes out as `[GPSInfo] InteropVersion : 52 13 0`. The same directory in a classic TIFF is listed as `GPSLatitude`. The bytes are the ones the specification asks for (`-v3` shows rational64u).
 - Workaround: `exif_tags_are_edited_in_big_tiff_files` in `tests/all/meta_tiff.rs` accepts both listings.
+
+## libjxl 0.11.1 (`cjxl`, `djxl`)
+
+- Status: to report (check first with a current libjxl). `djxl` garbles patches when an extra channel is upsampled more than the colour channels: text drawn with patches is partly missing or misplaced, our decoder shows the source. Minimal example: `cjxl -d 1 -e 7 --patches=1 --resampling=2 --ec_resampling=4` on a picture of repeated text with an alpha channel.
+- Status: to report, not explained. On frames that are not XYB encoded, with Gaborish and two EPF iterations, the first colour channel of `djxl` differs from ours by up to 0.1 while the other two agree to 1e-6 (all three go through the same filter with the same weights); one iteration, no Gaborish or an XYB encoded frame agree. Minimal example: `cjxl -d 2.5 -e 2 --disable_perceptual_optimizations --epf=2 --gaborish=1`.
+- Pitfall: `cjxl --disable_perceptual_optimizations` of a build with assertions stops now and then at `enc_ac_strategy.h:56`; `scripts/make_jxl_libjxl_fixtures.sh` repeats the call.
