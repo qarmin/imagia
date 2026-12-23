@@ -4,11 +4,12 @@
 //! scans. Chroma is upsampled like libjpeg's "fancy" filter for 2x1 and 2x2 and by replication otherwise.
 //! Progressive and arithmetic streams are decoded too, and the DCT frames of hierarchical files (`hierarchical.rs`).
 
-use super::{
-    arith::{self, Conditioning},
-    enc::NATURAL_ORDER,
-};
+use super::{arith::Conditioning, enc::NATURAL_ORDER};
 use crate::{ColorType, Error, Image, Limits, Result, prelude::*};
+
+mod scan;
+
+use scan::{Setup, Table, decode_scan};
 
 const CODEC: &str = "jpeg";
 
@@ -20,40 +21,6 @@ fn unsupported(m: impl core::fmt::Display) -> Error {
     Error::unsupported(CODEC, m)
 }
 
-#[derive(Clone, Default)]
-struct Table {
-    mincode: [i32; 17],
-    maxcode: [i32; 18],
-    valptr: [usize; 17],
-    values: Vec<u8>,
-}
-
-impl Table {
-    fn new(counts: &[u8], values: &[u8]) -> Result<Self> {
-        let mut t = Self {
-            values: values.to_vec(),
-            ..Self::default()
-        };
-        let (mut code, mut k) = (0i32, 0usize);
-        for len in 1..=16 {
-            t.valptr[len] = k;
-            t.mincode[len] = code;
-            code += i32::from(counts[len - 1]);
-            k += usize::from(counts[len - 1]);
-            if i32::from(counts[len - 1]) > 0 && code > 1 << len {
-                return Err(corrupt("oversubscribed Huffman table"));
-            }
-            t.maxcode[len] = if counts[len - 1] > 0 { code - 1 } else { -1 };
-            code <<= 1;
-        }
-        t.maxcode[17] = i32::MAX;
-        if k > values.len() {
-            return Err(corrupt("short Huffman table").with_kind(crate::ErrorKind::Truncated));
-        }
-        Ok(t)
-    }
-}
-
 struct Component {
     id: u8,
     h: usize,
@@ -62,96 +29,39 @@ struct Component {
     blocks_w: usize,
     blocks_h: usize,
     coefs: Vec<i32>,
-}
-
-struct Bits<'a> {
-    data: &'a [u8],
-    pos: usize,
-    acc: u32,
-    count: u32,
-}
-
-impl Bits<'_> {
-    fn bit(&mut self) -> Result<u32> {
-        if self.count == 0 {
-            let b = *self
-                .data
-                .get(self.pos)
-                .ok_or_else(|| corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated))?;
-            self.pos += 1;
-            if b == 0xFF {
-                if self.data.get(self.pos) == Some(&0) {
-                    self.pos += 1;
-                } else {
-                    // a marker inside the entropy data: feed zeros like libjpeg
-                    self.pos -= 1;
-                    self.acc = 0;
-                    self.count = 8;
-                    return Ok(self.bit_from_acc());
-                }
-            }
-            self.acc = u32::from(b);
-            self.count = 8;
-        }
-        Ok(self.bit_from_acc())
-    }
-
-    fn bit_from_acc(&mut self) -> u32 {
-        self.count -= 1;
-        (self.acc >> self.count) & 1
-    }
-
-    fn receive(&mut self, n: u32) -> Result<i32> {
-        let mut v = 0i32;
-        for _ in 0..n {
-            v = (v << 1) | self.bit()? as i32;
-        }
-        Ok(v)
-    }
-
-    fn symbol(&mut self, t: &Table) -> Result<u8> {
-        let mut code = 0i32;
-        for len in 1..=16usize {
-            code = (code << 1) | self.bit()? as i32;
-            if t.maxcode[len] >= 0 && code <= t.maxcode[len] && code >= t.mincode[len] {
-                let at = t.valptr[len] + (code - t.mincode[len]) as usize;
-                return t.values.get(at).copied().ok_or_else(|| corrupt("bad Huffman code"));
-            }
-        }
-        Err(corrupt("bad Huffman code"))
-    }
-
-    fn restart(&mut self) -> Result<()> {
-        self.count = 0;
-        let marker = self
-            .data
-            .get(self.pos..self.pos + 2)
-            .ok_or_else(|| corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated))?;
-        if marker[0] != 0xFF || !(0xD0..=0xD7).contains(&marker[1]) {
-            return Err(corrupt("missing restart marker"));
-        }
-        self.pos += 2;
-        Ok(())
-    }
-}
-
-fn extend(v: i32, s: u32) -> i32 {
-    if s == 0 || v >= 1 << (s - 1) {
-        v
-    } else {
-        v - (1 << s) + 1
-    }
+    /// Picture rows whose blocks of this component were read by a sequential scan.
+    valid_rows: usize,
 }
 
 pub(super) struct Frame {
     precision: u32,
     /// A differential frame of a hierarchical file (SOF5, SOF6, SOF13, SOF14).
     differential: bool,
+    progressive: bool,
     width: usize,
     height: usize,
     comps: Vec<Component>,
     hmax: usize,
     vmax: usize,
+}
+
+impl Frame {
+    /// Reports the readable rows of a picture decoded at `size`/8; the scans of a progressive frame each cover the whole
+    /// picture, so nothing is known there.
+    fn record_rows(&self, size: usize) {
+        if self.progressive {
+            return;
+        }
+        let rows = self.comps.iter().map(|c| c.valid_rows).min().unwrap_or(0);
+        let total = (self.height * size).div_ceil(8);
+        let valid = if rows >= self.height {
+            total
+        } else {
+            let upsampling_reach = usize::from(self.comps.iter().any(|c| c.v < self.vmax));
+            (rows * size / 8).saturating_sub(upsampling_reach)
+        };
+        crate::report::record_rows(valid, total);
+    }
 }
 
 fn be16(b: &[u8], at: usize) -> Result<usize> {
@@ -161,11 +71,19 @@ fn be16(b: &[u8], at: usize) -> Result<usize> {
 }
 
 fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
-    parse_frame(data, limits, false)
+    parse_frame(data, limits, Mode::default())
 }
 
 /// `differential_ok` lets the differential frames of a hierarchical file through.
-fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    /// Accept the differential frames of hierarchical files.
+    differential: bool,
+    /// Keep what was read before damage.
+    partial: bool,
+}
+
+fn parse_frame(data: &[u8], limits: &Limits, mode: Mode) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("missing SOI").with_kind(crate::ErrorKind::BadHeader));
     }
@@ -180,435 +98,179 @@ fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(F
     let mut adobe_transform = None;
     let mut at = 2;
     let mut scans = 0;
-    loop {
-        while data.get(at) == Some(&0xFF) && data.get(at + 1) == Some(&0xFF) {
-            at += 1;
-        }
-        let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) else {
-            return Err(corrupt("expected a marker"));
-        };
-        at += 2;
-        if marker == 0xD9 {
-            break;
-        }
-        if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
-            continue;
-        }
-        let len = be16(data, at)?;
-        let seg = data
-            .get(at + 2..at + len)
-            .ok_or_else(|| corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated))?;
-        at += len;
-        match marker {
-            0xDB => {
-                let mut s = seg;
-                while let Some((&pq_tq, rest)) = s.split_first() {
-                    let (wide, id) = (pq_tq >> 4 != 0, usize::from(pq_tq & 15));
-                    let n = if wide { 128 } else { 64 };
-                    let body = rest
-                        .get(..n)
-                        .ok_or_else(|| corrupt("short DQT").with_kind(crate::ErrorKind::Truncated))?;
-                    let table = quant.get_mut(id).ok_or_else(|| corrupt("bad DQT id"))?;
-                    for k in 0..64 {
-                        table[NATURAL_ORDER[k]] = if wide {
-                            u16::from_be_bytes([body[2 * k], body[2 * k + 1]])
-                        } else {
-                            u16::from(body[k])
-                        };
+    let mut read_segments = || -> Result<()> {
+        loop {
+            while data.get(at) == Some(&0xFF) && data.get(at + 1) == Some(&0xFF) {
+                at += 1;
+            }
+            let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) else {
+                return Err(corrupt("expected a marker"));
+            };
+            at += 2;
+            if marker == 0xD9 {
+                return Ok(());
+            }
+            if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+                continue;
+            }
+            let len = be16(data, at)?;
+            let seg = data
+                .get(at + 2..at + len)
+                .ok_or_else(|| corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated))?;
+            at += len;
+            match marker {
+                0xDB => {
+                    let mut s = seg;
+                    while let Some((&pq_tq, rest)) = s.split_first() {
+                        let (wide, id) = (pq_tq >> 4 != 0, usize::from(pq_tq & 15));
+                        let n = if wide { 128 } else { 64 };
+                        let body = rest
+                            .get(..n)
+                            .ok_or_else(|| corrupt("short DQT").with_kind(crate::ErrorKind::Truncated))?;
+                        let table = quant.get_mut(id).ok_or_else(|| corrupt("bad DQT id"))?;
+                        for k in 0..64 {
+                            table[NATURAL_ORDER[k]] = if wide {
+                                u16::from_be_bytes([body[2 * k], body[2 * k + 1]])
+                            } else {
+                                u16::from(body[k])
+                            };
+                        }
+                        s = &rest[n..];
                     }
-                    s = &rest[n..];
                 }
-            }
-            0xC4 => {
-                let mut s = seg;
-                while s.len() >= 17 {
-                    let (class, id) = (s[0] >> 4, usize::from(s[0] & 15));
-                    let total: usize = s[1..17].iter().map(|&c| usize::from(c)).sum();
-                    let values = s
-                        .get(17..17 + total)
-                        .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
-                    let table = Table::new(&s[1..17], values)?;
-                    let slot = if class == 0 { dc.get_mut(id) } else { ac.get_mut(id) };
-                    *slot.ok_or_else(|| corrupt("bad DHT id"))? = Some(table);
-                    s = &s[17 + total..];
+                0xC4 => {
+                    let mut s = seg;
+                    while s.len() >= 17 {
+                        let (class, id) = (s[0] >> 4, usize::from(s[0] & 15));
+                        let total: usize = s[1..17].iter().map(|&c| usize::from(c)).sum();
+                        let values = s
+                            .get(17..17 + total)
+                            .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
+                        let table = Table::new(&s[1..17], values)?;
+                        let slot = if class == 0 { dc.get_mut(id) } else { ac.get_mut(id) };
+                        *slot.ok_or_else(|| corrupt("bad DHT id"))? = Some(table);
+                        s = &s[17 + total..];
+                    }
                 }
-            }
-            0xC0 | 0xC1 | 0xC2 | 0xC9 | 0xCA | 0xC5 | 0xC6 | 0xCD | 0xCE
-                if differential_ok || !matches!(marker, 0xC5 | 0xC6 | 0xCD | 0xCE) =>
-            {
-                arithmetic = marker >= 0xC9;
-                progressive = matches!(marker, 0xC2 | 0xCA | 0xC6 | 0xCE);
-                let differential = matches!(marker, 0xC5 | 0xC6 | 0xCD | 0xCE);
-                if frame.is_some() || seg.len() < 6 {
-                    return Err(corrupt("bad SOF"));
-                }
-                let precision = u32::from(seg[0]);
-                let (height, width, n) = (be16(seg, 1)?, be16(seg, 3)?, usize::from(seg[5]));
-                if !(8..=12).contains(&precision)
-                    || width == 0
-                    || height == 0
-                    || !matches!(n, 1 | 3 | 4)
-                    || seg.len() < 6 + 3 * n
+                0xC0 | 0xC1 | 0xC2 | 0xC9 | 0xCA | 0xC5 | 0xC6 | 0xCD | 0xCE
+                    if mode.differential || !matches!(marker, 0xC5 | 0xC6 | 0xCD | 0xCE) =>
                 {
-                    return Err(unsupported(format!("{precision}-bit, {n} components")));
-                }
-                limits.check(width as u32, height as u32, n, 2)?;
-                let comps: Vec<Component> = (0..n)
-                    .map(|i| {
-                        let c = &seg[6 + 3 * i..9 + 3 * i];
-                        Component {
-                            id: c[0],
-                            h: usize::from(c[1] >> 4),
-                            v: usize::from(c[1] & 15),
-                            quant: usize::from(c[2] & 3),
-                            blocks_w: 0,
-                            blocks_h: 0,
-                            coefs: Vec::new(),
-                        }
-                    })
-                    .collect();
-                if comps.iter().any(|c| !(1..=4).contains(&c.h) || !(1..=4).contains(&c.v)) {
-                    return Err(corrupt("bad sampling factors"));
-                }
-                let (hmax, vmax) = (
-                    comps.iter().map(|c| c.h).max().unwrap_or(1),
-                    comps.iter().map(|c| c.v).max().unwrap_or(1),
-                );
-                if comps.iter().any(|c| hmax % c.h != 0 || vmax % c.v != 0) {
-                    return Err(unsupported("fractional chroma sampling ratios"));
-                }
-                let mut frame_ = Frame {
-                    precision,
-                    differential,
-                    width,
-                    height,
-                    comps,
-                    hmax,
-                    vmax,
-                };
-                let (mcux, mcuy) = (width.div_ceil(8 * hmax), height.div_ceil(8 * vmax));
-                for c in &mut frame_.comps {
-                    c.blocks_w = mcux * c.h;
-                    c.blocks_h = mcuy * c.v;
-                    c.coefs = vec![0; c.blocks_w * c.blocks_h * 64];
-                }
-                frame = Some(frame_);
-            }
-            0xC3 | 0xC5..=0xC7 | 0xCB | 0xCD..=0xCF => {
-                return Err(unsupported(format!("SOF{}", marker - 0xC0)));
-            }
-            0xDE => return Err(unsupported("hierarchical frames (DHP)")),
-            0xCC => {
-                for pair in seg.as_chunks::<2>().0 {
-                    let (index, value) = (usize::from(pair[0]), pair[1]);
-                    if index >= 32 {
-                        return Err(corrupt("bad DAC index"));
+                    arithmetic = marker >= 0xC9;
+                    progressive = matches!(marker, 0xC2 | 0xCA | 0xC6 | 0xCE);
+                    let differential = matches!(marker, 0xC5 | 0xC6 | 0xCD | 0xCE);
+                    if frame.is_some() || seg.len() < 6 {
+                        return Err(corrupt("bad SOF"));
                     }
-                    if index >= 16 {
-                        conditioning.ac_k[index - 16] = value;
-                    } else {
-                        let (l, u) = (value & 15, value >> 4);
-                        if l > u {
-                            return Err(corrupt("bad DAC value"));
+                    let precision = u32::from(seg[0]);
+                    let (height, width, n) = (be16(seg, 1)?, be16(seg, 3)?, usize::from(seg[5]));
+                    if !(8..=12).contains(&precision)
+                        || width == 0
+                        || height == 0
+                        || !matches!(n, 1 | 3 | 4)
+                        || seg.len() < 6 + 3 * n
+                    {
+                        return Err(unsupported(format!("{precision}-bit, {n} components")));
+                    }
+                    limits.check(width as u32, height as u32, n, 2)?;
+                    let comps: Vec<Component> = (0..n)
+                        .map(|i| {
+                            let c = &seg[6 + 3 * i..9 + 3 * i];
+                            Component {
+                                id: c[0],
+                                h: usize::from(c[1] >> 4),
+                                v: usize::from(c[1] & 15),
+                                quant: usize::from(c[2] & 3),
+                                blocks_w: 0,
+                                blocks_h: 0,
+                                coefs: Vec::new(),
+                                valid_rows: 0,
+                            }
+                        })
+                        .collect();
+                    if comps.iter().any(|c| !(1..=4).contains(&c.h) || !(1..=4).contains(&c.v)) {
+                        return Err(corrupt("bad sampling factors"));
+                    }
+                    let (hmax, vmax) = (
+                        comps.iter().map(|c| c.h).max().unwrap_or(1),
+                        comps.iter().map(|c| c.v).max().unwrap_or(1),
+                    );
+                    if comps.iter().any(|c| hmax % c.h != 0 || vmax % c.v != 0) {
+                        return Err(unsupported("fractional chroma sampling ratios"));
+                    }
+                    let mut frame_ = Frame {
+                        precision,
+                        differential,
+                        progressive,
+                        width,
+                        height,
+                        comps,
+                        hmax,
+                        vmax,
+                    };
+                    let (mcux, mcuy) = (width.div_ceil(8 * hmax), height.div_ceil(8 * vmax));
+                    for c in &mut frame_.comps {
+                        c.blocks_w = mcux * c.h;
+                        c.blocks_h = mcuy * c.v;
+                        c.coefs = vec![0; c.blocks_w * c.blocks_h * 64];
+                    }
+                    frame = Some(frame_);
+                }
+                0xC3 | 0xC5..=0xC7 | 0xCB | 0xCD..=0xCF => {
+                    return Err(unsupported(format!("SOF{}", marker - 0xC0)));
+                }
+                0xDE => return Err(unsupported("hierarchical frames (DHP)")),
+                0xCC => {
+                    for pair in seg.as_chunks::<2>().0 {
+                        let (index, value) = (usize::from(pair[0]), pair[1]);
+                        if index >= 32 {
+                            return Err(corrupt("bad DAC index"));
                         }
-                        conditioning.dc_l[index] = l;
-                        conditioning.dc_u[index] = u;
+                        if index >= 16 {
+                            conditioning.ac_k[index - 16] = value;
+                        } else {
+                            let (l, u) = (value & 15, value >> 4);
+                            if l > u {
+                                return Err(corrupt("bad DAC value"));
+                            }
+                            conditioning.dc_l[index] = l;
+                            conditioning.dc_u[index] = u;
+                        }
                     }
                 }
+                0xDD => restart_interval = be16(seg, 0)?,
+                0xEE if seg.starts_with(b"Adobe") && seg.len() >= 12 => adobe_transform = Some(seg[11]),
+                0xDA => {
+                    let f = frame.as_mut().ok_or_else(|| corrupt("scan before frame"))?;
+                    let setup = Setup {
+                        dc: &dc,
+                        ac: &ac,
+                        restart_interval,
+                        arithmetic: arithmetic.then_some(conditioning),
+                        progressive,
+                        partial: mode.partial,
+                    };
+                    let end = decode_scan(f, seg, data, at, &setup)?;
+                    at = end.position;
+                    scans += 1;
+                    // Later progressive scans refine what the damaged one lost.
+                    if end.damaged && progressive {
+                        return Ok(());
+                    }
+                }
+                _ => {}
             }
-            0xDD => restart_interval = be16(seg, 0)?,
-            0xEE if seg.starts_with(b"Adobe") && seg.len() >= 12 => adobe_transform = Some(seg[11]),
-            0xDA => {
-                let f = frame.as_mut().ok_or_else(|| corrupt("scan before frame"))?;
-                at = decode_scan(
-                    f,
-                    seg,
-                    data,
-                    at,
-                    &dc,
-                    &ac,
-                    restart_interval,
-                    arithmetic.then_some(conditioning),
-                    progressive,
-                )?;
-                scans += 1;
-            }
-            _ => {}
         }
+    };
+    if let Err(error) = read_segments()
+        && (!mode.partial || scans == 0)
+    {
+        return Err(error);
     }
     let f = frame.ok_or_else(|| corrupt("no frame"))?;
     if scans == 0 {
         return Err(corrupt("no scan"));
     }
     Ok((f, quant, adobe_transform))
-}
-
-#[derive(Clone, Copy)]
-struct Pass {
-    ss: usize,
-    se: usize,
-    ah: u32,
-    al: u32,
-    progressive: bool,
-}
-
-impl Pass {
-    fn dc(self) -> bool {
-        self.progressive && self.ss == 0
-    }
-}
-
-struct Huffman<'a> {
-    bits: Bits<'a>,
-    eob_run: u32,
-}
-
-impl Huffman<'_> {
-    fn block(
-        &mut self,
-        pass: Pass,
-        block: &mut [i32],
-        pred: &mut i32,
-        tables: (Option<&Table>, Option<&Table>),
-    ) -> Result<()> {
-        let missing = |what| corrupt(what);
-        if !pass.progressive {
-            let (dc_table, ac_table) = (
-                tables.0.ok_or_else(|| missing("missing DC table"))?,
-                tables.1.ok_or_else(|| missing("missing AC table"))?,
-            );
-            let s = u32::from(self.bits.symbol(dc_table)?);
-            if s > 16 {
-                return Err(corrupt("bad DC size"));
-            }
-            *pred += extend(self.bits.receive(s)?, s);
-            block[0] = *pred;
-            return self.ac_first(block, ac_table, 1, 63, 0);
-        }
-        if pass.dc() {
-            if pass.ah == 0 {
-                let dc_table = tables.0.ok_or_else(|| missing("missing DC table"))?;
-                let s = u32::from(self.bits.symbol(dc_table)?);
-                if s > 16 {
-                    return Err(corrupt("bad DC size"));
-                }
-                *pred += extend(self.bits.receive(s)?, s);
-                block[0] = *pred << pass.al;
-            } else if self.bits.bit()? != 0 {
-                block[0] |= 1 << pass.al;
-            }
-            return Ok(());
-        }
-        let ac_table = tables.1.ok_or_else(|| missing("missing AC table"))?;
-        if pass.ah == 0 {
-            self.ac_first(block, ac_table, pass.ss, pass.se, pass.al)
-        } else {
-            self.ac_refine(block, ac_table, pass)
-        }
-    }
-
-    fn eob_run_length(&mut self, r: u32) -> Result<u32> {
-        let extra = if r > 0 { self.bits.receive(r)? as u32 } else { 0 };
-        Ok((1 << r) + extra)
-    }
-
-    fn ac_first(&mut self, block: &mut [i32], table: &Table, ss: usize, se: usize, al: u32) -> Result<()> {
-        if self.eob_run > 0 {
-            self.eob_run -= 1;
-            return Ok(());
-        }
-        let mut k = ss;
-        while k <= se {
-            let rs = self.bits.symbol(table)?;
-            let (run, size) = (usize::from(rs >> 4), u32::from(rs & 15));
-            if size != 0 {
-                k += run;
-                if k > se {
-                    return Err(corrupt("AC index past the block"));
-                }
-                block[NATURAL_ORDER[k]] = extend(self.bits.receive(size)?, size) << al;
-            } else if run == 15 {
-                k += 15;
-            } else {
-                self.eob_run = self.eob_run_length(run as u32)? - 1;
-                break;
-            }
-            k += 1;
-        }
-        Ok(())
-    }
-
-    fn ac_refine(&mut self, block: &mut [i32], table: &Table, pass: Pass) -> Result<()> {
-        let (p1, m1) = (1i32 << pass.al, -1i32 << pass.al);
-        let mut k = pass.ss;
-        if self.eob_run == 0 {
-            while k <= pass.se {
-                let rs = self.bits.symbol(table)?;
-                let (mut run, size) = (i32::from(rs >> 4), rs & 15);
-                let mut value = 0;
-                if size != 0 {
-                    if size != 1 {
-                        return Err(corrupt("bad refinement size"));
-                    }
-                    value = if self.bits.bit()? != 0 { p1 } else { m1 };
-                } else if run != 15 {
-                    self.eob_run = self.eob_run_length(run as u32)?;
-                    break;
-                }
-                while k <= pass.se {
-                    let at = NATURAL_ORDER[k];
-                    if block[at] != 0 {
-                        self.refine_bit(&mut block[at], p1, m1)?;
-                    } else {
-                        run -= 1;
-                        if run < 0 {
-                            break;
-                        }
-                    }
-                    k += 1;
-                }
-                if value != 0 {
-                    block[*NATURAL_ORDER.get(k).ok_or_else(|| corrupt("AC index past the block"))?] = value;
-                }
-                k += 1;
-            }
-        }
-        if self.eob_run > 0 {
-            while k <= pass.se {
-                let at = NATURAL_ORDER[k];
-                if block[at] != 0 {
-                    self.refine_bit(&mut block[at], p1, m1)?;
-                }
-                k += 1;
-            }
-            self.eob_run -= 1;
-        }
-        Ok(())
-    }
-
-    fn refine_bit(&mut self, coef: &mut i32, p1: i32, m1: i32) -> Result<()> {
-        if self.bits.bit()? != 0 && *coef & p1 == 0 {
-            *coef += if *coef >= 0 { p1 } else { m1 };
-        }
-        Ok(())
-    }
-}
-
-fn decode_scan(
-    f: &mut Frame,
-    header: &[u8],
-    data: &[u8],
-    start: usize,
-    dc: &[Option<Table>; 4],
-    ac: &[Option<Table>; 4],
-    restart_interval: usize,
-    arithmetic: Option<Conditioning>,
-    progressive: bool,
-) -> Result<usize> {
-    let n = usize::from(
-        *header
-            .first()
-            .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
-    );
-    if n == 0 || n > f.comps.len() || header.len() < 4 + 2 * n {
-        return Err(corrupt("bad SOS"));
-    }
-    let mut members = Vec::new();
-    for i in 0..n {
-        let (id, tables) = (header[1 + 2 * i], header[2 + 2 * i]);
-        let index = f
-            .comps
-            .iter()
-            .position(|c| c.id == id)
-            .ok_or_else(|| corrupt("unknown scan component"))?;
-        members.push((index, usize::from(tables >> 4) & 3, usize::from(tables & 15) & 3));
-    }
-    // Sequential frames code the whole band whatever Ss, Se, Ah and Al say (libjpeg only warns; seen in DICOM files).
-    let (ss, se, a) = if progressive {
-        (header[1 + 2 * n], header[2 + 2 * n], header[3 + 2 * n])
-    } else {
-        (0, 63, 0)
-    };
-    let pass = Pass {
-        ss: usize::from(ss),
-        se: usize::from(se),
-        ah: u32::from(a >> 4),
-        al: u32::from(a & 15),
-        progressive,
-    };
-    if progressive {
-        let valid = pass.se <= 63
-            && pass.ss <= pass.se
-            && (pass.ss > 0 || pass.se == 0)
-            && (pass.ss == 0 || n == 1)
-            && pass.al <= 13
-            && (pass.ah == 0 || pass.ah == pass.al + 1);
-        if !valid {
-            return Err(corrupt("bad progressive scan parameters"));
-        }
-    }
-    let mut huffman = Huffman {
-        bits: Bits {
-            data,
-            pos: start,
-            acc: 0,
-            count: 0,
-        },
-        eob_run: 0,
-    };
-    let mut arith = arithmetic.map(|cond| arith::Decoder::new(data, start, cond, f.differential));
-    let mut pred = vec![0i32; members.len()];
-    let (mcux, mcuy) = (f.width.div_ceil(8 * f.hmax), f.height.div_ceil(8 * f.vmax));
-    let (units_x, units_y) = if n == 1 {
-        let c = &f.comps[members[0].0];
-        (
-            (f.width * c.h).div_ceil(8 * f.hmax),
-            (f.height * c.v).div_ceil(8 * f.vmax),
-        )
-    } else {
-        (mcux, mcuy)
-    };
-    let mut done = 0usize;
-    for uy in 0..units_y {
-        for ux in 0..units_x {
-            if restart_interval > 0 && done > 0 && done.is_multiple_of(restart_interval) {
-                match arith.as_mut() {
-                    Some(a) => a.restart()?,
-                    None => huffman.bits.restart()?,
-                }
-                huffman.eob_run = 0;
-                pred.fill(0);
-            }
-            done += 1;
-            for (slot, &(ci, td, ta)) in members.iter().enumerate() {
-                let (h, v) = if n == 1 { (1, 1) } else { (f.comps[ci].h, f.comps[ci].v) };
-                let tables = (dc[td].as_ref(), ac[ta].as_ref());
-                for by in 0..v {
-                    for bx in 0..h {
-                        if f.differential {
-                            pred[slot] = 0;
-                        }
-                        let (x, y) = (ux * h + bx, uy * v + by);
-                        let c = &mut f.comps[ci];
-                        let block = &mut c.coefs[(y * c.blocks_w + x) * 64..][..64];
-                        match arith.as_mut() {
-                            None => huffman.block(pass, block, &mut pred[slot], tables)?,
-                            Some(a) if !progressive => a.block(block, slot, td, ta)?,
-                            Some(a) if pass.dc() && pass.ah == 0 => a.dc_first(block, slot, td, pass.al)?,
-                            Some(a) if pass.dc() => a.dc_refine(block, pass.al),
-                            Some(a) if pass.ah == 0 => a.ac_first(block, ta, pass.ss, pass.se, pass.al)?,
-                            Some(a) => a.ac_refine(block, ta, pass.ss, pass.se, pass.al)?,
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let mut p = arith.as_ref().map_or(huffman.bits.pos, arith::Decoder::position);
-    while p + 1 < data.len() && !(data[p] == 0xFF && data[p + 1] != 0 && !(0xD0..=0xD7).contains(&data[p + 1])) {
-        p += 1;
-    }
-    Ok(p)
 }
 
 /// Rows are output positions, columns frequencies; only the first `n` of each are used for an `n` x `n` reduced block
@@ -769,31 +431,48 @@ fn upsample_fancy(src: &[i32], pw: usize, w: usize, h: usize, rx: usize, ry: usi
 /// The quantised coefficients of an 8-bit gray, three or four-component stream (any entropy coding the decoder knows),
 /// for the lossless transformations.
 pub(super) fn coefficients(data: &[u8], limits: &Limits) -> Result<super::dec::Coefficients> {
-    coefficients_of_components(data, limits, true).map(|(c, _)| c)
+    let (f, quant, _) = parse(data, limits)?;
+    to_coefficients(&f, &quant)
 }
 
 /// The coefficients and the Adobe colour transform byte, if the stream has one.
 pub(super) fn coefficients_with_transform(
     data: &[u8],
     limits: &Limits,
+    partial: bool,
+    size: usize,
 ) -> Result<(super::dec::Coefficients, Option<u8>)> {
-    coefficients_of_components(data, limits, true)
+    let (f, quant, adobe_transform) = parse_for_pixels(data, limits, partial, size)?;
+    to_coefficients(&f, &quant).map(|c| (c, adobe_transform))
 }
 
-fn coefficients_of_components(
+/// [`parse`] that keeps the readable part of a damaged stream when `partial`, for a picture at `size`/8.
+fn parse_for_pixels(
     data: &[u8],
     limits: &Limits,
-    four: bool,
-) -> Result<(super::dec::Coefficients, Option<u8>)> {
+    partial: bool,
+    size: usize,
+) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
+    let mode = Mode {
+        differential: false,
+        partial,
+    };
+    let parsed = parse_frame(data, limits, mode)?;
+    if partial {
+        parsed.0.record_rows(size);
+    }
+    Ok(parsed)
+}
+
+fn to_coefficients(f: &Frame, quant: &[[u16; 64]; 4]) -> Result<super::dec::Coefficients> {
     use super::dec::{CoefComp, Coefficients};
-    let (f, quant, adobe_transform) = parse(data, limits)?;
     let gray_ok = f.comps.len() == 1 && f.comps[0].h == 1 && f.comps[0].v == 1;
     if f.precision != 8 && !(f.precision == 12 && (gray_ok || f.comps.len() == 3)) {
         return Err(unsupported(
             "coefficients of a stream with another precision than 8 or 12",
         ));
     }
-    if !(gray_ok || f.comps.len() == 3 || (four && f.comps.len() == 4)) {
+    if !(gray_ok || f.comps.len() == 3 || f.comps.len() == 4) {
         return Err(unsupported(
             "coefficients of four-component (outside the transformations) or oddly sampled gray streams",
         ));
@@ -817,15 +496,12 @@ fn coefficients_of_components(
                 .collect(),
         })
         .collect();
-    Ok((
-        Coefficients {
-            width: f.width,
-            height: f.height,
-            precision: f.precision as u8,
-            comps,
-        },
-        adobe_transform,
-    ))
+    Ok(Coefficients {
+        width: f.width,
+        height: f.height,
+        precision: f.precision as u8,
+        comps,
+    })
 }
 
 /// One frame of a hierarchical file: every component at its own size (`id`, sampling factors, plane), differential
@@ -834,7 +510,14 @@ pub(super) fn frame_components(
     data: &[u8],
     limits: &Limits,
 ) -> Result<(u32, Vec<(u8, usize, usize, crate::codecs::jpeg_hierarchy::Plane)>)> {
-    let (f, quant, _) = parse_frame(data, limits, true)?;
+    let (f, quant, _) = parse_frame(
+        data,
+        limits,
+        Mode {
+            differential: true,
+            partial: false,
+        },
+    )?;
     let comps = f
         .comps
         .iter()
@@ -879,9 +562,10 @@ pub(super) fn hierarchical_image(
 }
 
 /// `size` 1 to 8 decodes at size/8 of the full size with a reduced IDCT (`ceil(side * size / 8)` per side).
-pub(crate) fn decode(data: &[u8], limits: &Limits, size: usize) -> Result<Image> {
-    let (f, quant, adobe_transform) = parse(data, limits)?;
-    assemble(&f, &quant, adobe_transform, size.clamp(1, 8))
+pub(crate) fn decode(data: &[u8], limits: &Limits, size: usize, partial: bool) -> Result<Image> {
+    let size = size.clamp(1, 8);
+    let (f, quant, adobe_transform) = parse_for_pixels(data, limits, partial, size)?;
+    assemble(&f, &quant, adobe_transform, size)
 }
 
 /// Width, height and the ink amounts (0 none, 255 full) of a four-component 8-bit stream, interleaved C, M, Y, K.

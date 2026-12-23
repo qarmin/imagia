@@ -111,6 +111,7 @@ mod jpeg_resync;
 mod jpeg_scale_eighths;
 mod jpeg_transform;
 mod jpeg_trellis;
+mod jpeg_wide_partial;
 mod jpeg_wide_scaled;
 mod jpeg_yuv;
 mod jpegls_extras;

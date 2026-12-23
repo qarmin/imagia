@@ -61,12 +61,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
             Err(e) => return Err(e),
         }
     }
-    let image = wide::decode(bytes, &options.limits, options.scale.numerator() as usize)?;
+    let image = wide::decode(
+        bytes,
+        &options.limits,
+        options.scale.numerator() as usize,
+        options.partial,
+    )?;
     Ok((image, true))
 }
 
 fn arithmetic(bytes: &[u8], options: &DecodeOptions, target: dec::Target) -> Result<dec::Decoded> {
-    arithmetic_scaled(bytes, options.scale, &options.limits, target)
+    arithmetic_scaled(bytes, options.scale, &options.limits, target, options.partial)
 }
 
 fn arithmetic_scaled(
@@ -74,8 +79,9 @@ fn arithmetic_scaled(
     scale: crate::Scale,
     limits: &crate::Limits,
     target: dec::Target,
+    partial: bool,
 ) -> Result<dec::Decoded> {
-    wide::coefficients_with_transform(bytes, limits)
+    wide::coefficients_with_transform(bytes, limits, partial, scale.numerator() as usize)
         .and_then(|(coefficients, adobe)| dec::decode_coefficients(coefficients, adobe, scale, limits, target))
 }
 
@@ -246,7 +252,9 @@ fn own_inks_scaled(
 ) -> Result<(usize, usize, Vec<u8>)> {
     let huffman = dec::decode_into(bytes, scale, limits, dec::Damage::Tolerate, 1, None, target, Vec::new());
     let decoded = match huffman {
-        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => arithmetic_scaled(bytes, scale, limits, target),
+        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => {
+            arithmetic_scaled(bytes, scale, limits, target, false)
+        }
         other => other,
     }?;
     Ok((decoded.width, decoded.height, decoded.data))
