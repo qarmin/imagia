@@ -209,6 +209,7 @@ fn parse_iloc(bytes: &[u8], b: &BoxAt) -> Option<Iloc> {
             at += offset_size;
             let length = be(bytes, at, length_size)?;
             at += length_size;
+            base.checked_add(offset)?.checked_add(length)?;
             extents.push(Extent { index, offset, length });
         }
         items.push(ItemLoc {
@@ -345,6 +346,8 @@ fn classify(bytes: &[u8], p: &Parsed, info: &ItemInfo) -> Option<(Kind, &'static
     }
 }
 
+/// Boxes no item data can lie in.
+const STRUCTURAL_BOXES: [&[u8; 4]; 3] = [b"ftyp", b"meta", b"moov"];
 const ICC_TYPES: [&[u8; 4]; 2] = [b"prof", b"rICC"];
 
 fn is_icc(bytes: &[u8], b: &BoxAt) -> bool {
@@ -453,8 +456,20 @@ fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The header of `b` for a body of `len` bytes, as long as before: item offsets are measured behind it.
+fn resized_header(bytes: &[u8], b: &BoxAt, len: usize) -> Vec<u8> {
+    const WIDE_HEADER: usize = 16;
+    let mut header = bytes[b.start..b.start + b.header].to_vec();
+    if b.header == WIDE_HEADER {
+        header[8..].copy_from_slice(&((len + b.header) as u64).to_be_bytes());
+    } else if header[..4] != [0; 4] {
+        header[..4].copy_from_slice(&((len + b.header) as u32).to_be_bytes());
+    }
+    header
+}
+
 /// The file without the EXIF and XMP items and the ICC profile of `kinds`; `None` when there was nothing to remove.
-pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
+pub(crate) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let mut p = parse(bytes)?;
     let new_iprp = if kinds.contains(MetadataKinds::ICC) {
         props::iprp_without_icc(bytes, &p)?
@@ -479,6 +494,11 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
                 Some(start..start + usize::try_from(e.length).ok()?)
             })
             .collect()
+    };
+    let erasable = |r: &Range<usize>| {
+        p.top
+            .iter()
+            .any(|b| !STRUCTURAL_BOXES.contains(&&b.kind) && b.body().start <= r.start && r.end <= b.end)
     };
     let is_idat = |l: &ItemLoc| l.method == 1 && l.data_ref == 0;
     let kept = || p.iloc_data.items.iter().filter(|l| !removed.contains(&l.id));
@@ -511,7 +531,7 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
             let shared = overlaps(&kept_ranges, &range);
             if inside && !shared && !range.is_empty() {
                 cut.push(range);
-            } else if range.end <= bytes.len() && !shared {
+            } else if !shared && erasable(&range) {
                 zeroed.push(range);
             }
         }
@@ -582,14 +602,8 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
                 at = r.end;
             }
             body.extend_from_slice(&bytes[at..b.end]);
-            let size_field = be(bytes, b.start, 4);
-            if size_field == Some(0) {
-                out.extend_from_slice(&0_u32.to_be_bytes());
-                out.extend_from_slice(b"mdat");
-                out.extend_from_slice(&body);
-            } else {
-                out.extend_from_slice(&wrap(*b"mdat", &body));
-            }
+            out.extend_from_slice(&resized_header(bytes, b, body.len()));
+            out.extend_from_slice(&body);
         } else if b.kind == *b"moov" {
             let mut moov = bytes[b.start..b.end].to_vec();
             chunks::shift_chunk_offsets(bytes, b, &mut moov, b.start, &shift)?;

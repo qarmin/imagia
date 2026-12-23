@@ -24,6 +24,9 @@ const CODEC: &str = "exif";
 const EXIF_IFD: u16 = 0x8769;
 const GPS_IFD: u16 = 0x8825;
 const INTEROP_IFD: u16 = 0xA005;
+const TIFF_HEADER_LEN: usize = 8;
+#[cfg(feature = "metadata")]
+const MAX_PAGES: usize = 4096;
 
 /// The directories of an EXIF block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -431,7 +434,8 @@ impl Exif {
             children.push(table);
         }
         tables.push(primary);
-        if next != 0
+        if !self.whole_file
+            && next != 0
             && next != offset
             && let Ok(thumb) = self.read_table(Ifd::Thumbnail, next, next_field)
         {
@@ -441,8 +445,28 @@ impl Exif {
         Ok(tables)
     }
 
+    /// The directories of the pages behind the first one of a TIFF file.
+    #[cfg(feature = "metadata")]
+    fn further_pages(&self, primary: &Table) -> Vec<Table> {
+        let mut pages: Vec<Table> = Vec::new();
+        let mut field = primary.next_field();
+        while pages.len() < MAX_PAGES
+            && let Some(next) = self.e().u32(&self.data, field).filter(|&n| n != 0)
+            && let Ok(page) = self.read_table(Ifd::Primary, next as usize, field)
+            && page.offset != primary.offset
+            && pages.iter().all(|p| p.offset != page.offset)
+        {
+            field = page.next_field();
+            pages.push(page);
+        }
+        pages
+    }
+
     fn pointed_table(&self, ifd: Ifd, entry: &RawEntry) -> Option<Table> {
         let offset = self.e().u32(&self.data, entry.at + 8)? as usize;
+        if offset < TIFF_HEADER_LEN {
+            return None;
+        }
         self.read_table(ifd, offset, entry.at + 8).ok()
     }
 
@@ -613,6 +637,42 @@ impl Exif {
             degrees(Tag::GPS_LONGITUDE, 3, "W")?,
         ))
     }
+}
+
+/// Tags that describe the image data or link the directories; they cannot be changed or removed one by one.
+pub(crate) fn is_structural(id: u16, ifd: Ifd) -> bool {
+    match ifd {
+        Ifd::Primary | Ifd::Thumbnail => matches!(
+            id,
+            0x00FE..=0x010A
+                | 0x0111
+                | 0x0115..=0x0119
+                | 0x011C
+                | 0x0122..=0x0125
+                | 0x013D
+                | 0x0140..=0x0145
+                | 0x014A
+                | 0x014C
+                | 0x014E
+                | 0x0150
+                | 0x0152
+                | 0x0153
+                | 0x015B
+                | 0x0200..=0x0209
+                | 0x0211
+                | 0x0212
+                | 0x8769
+                | 0x8825
+        ),
+        Ifd::Exif => id == 0xA005,
+        Ifd::Gps | Ifd::Interop => false,
+    }
+}
+
+/// Whether a tag of a first directory belongs to the picture of its own file and must not be copied into another one.
+pub(crate) fn describes_image(id: u16) -> bool {
+    const REFERENCE_BLACK_WHITE: u16 = 0x0214;
+    id == REFERENCE_BLACK_WHITE || is_structural(id, Ifd::Primary) && pointer_tag_id(id).is_none()
 }
 
 /// Tag, type, count and value bytes of an entry copied into a rebuilt block.

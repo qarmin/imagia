@@ -10,7 +10,7 @@ mod resolution;
 
 pub use resolution::{Resolution, ResolutionUnit};
 
-use crate::{Error, Format, Result, ops::Orientation};
+use crate::{Error, Format, Result, meta::Kind, ops::Orientation};
 
 /// Coding-independent code points of ISO 23091-2 (PNG `cICP`, the `nclx` colour information of HEIF and AVIF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,15 +379,15 @@ fn png(bytes: &[u8]) -> Metadata {
                     meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
                 } else if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"tEXt", body) {
                     meta.iptc = Some(iptc);
-                } else if meta.exif.is_none() {
-                    meta.exif = crate::meta::png_raw_profile_exif(b"tEXt", body);
+                } else {
+                    raw_png_profile(&mut meta, b"tEXt", body);
                 }
             }
             b"zTXt" => {
                 if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"zTXt", body) {
                     meta.iptc = Some(iptc);
-                } else if meta.exif.is_none() {
-                    meta.exif = crate::meta::png_raw_profile_exif(b"zTXt", body);
+                } else {
+                    raw_png_profile(&mut meta, b"zTXt", body);
                 }
             }
             b"iTXt" => {
@@ -395,8 +395,8 @@ fn png(bytes: &[u8]) -> Metadata {
                     meta.xmp = png_itxt_text(rest);
                 } else if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"iTXt", body) {
                     meta.iptc = Some(iptc);
-                } else if meta.exif.is_none() {
-                    meta.exif = crate::meta::png_raw_profile_exif(b"iTXt", body);
+                } else {
+                    raw_png_profile(&mut meta, b"iTXt", body);
                 }
             }
             #[cfg(feature = "png")]
@@ -406,12 +406,22 @@ fn png(bytes: &[u8]) -> Metadata {
                     meta.icc = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 1 << 26).ok();
                 }
             }
-            b"IDAT" | b"IEND" => break,
+            b"IEND" => break,
             _ => {}
         }
         at += 12 + len;
     }
     meta
+}
+
+/// EXIF and XMP that `ImageMagick` writes as text chunks, when the file has no chunk of its own for them.
+fn raw_png_profile(meta: &mut Metadata, kind: &[u8], body: &[u8]) {
+    if meta.exif.is_none() {
+        meta.exif = crate::meta::png_raw_profile_exif(kind, body);
+    }
+    if meta.xmp.is_none() {
+        meta.xmp = crate::meta::png_xmp_packet(kind, body);
+    }
 }
 
 /// The text of an iTXt chunk after the keyword: compression flag and method, language tag, translated keyword.
@@ -467,7 +477,10 @@ fn psd(bytes: &[u8]) -> Metadata {
         return meta;
     };
     let mut at = 0;
-    while resources.get(at..at + 4) == Some(b"8BIM") {
+    while resources
+        .get(at..)
+        .is_some_and(|rest| crate::meta::RESOURCE_SIGNATURES.iter().any(|s| rest.starts_with(*s)))
+    {
         let Some(id) = resources.get(at + 4..at + 6).map(|b| u16::from_be_bytes([b[0], b[1]])) else {
             break;
         };
@@ -534,6 +547,8 @@ fn jp2(bytes: &[u8]) -> Metadata {
     meta
 }
 
+const GIF_XMP_TRAILER_LEN: usize = 258;
+
 fn gif(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let Some(&flags) = bytes.get(10) else { return meta };
@@ -545,15 +560,21 @@ fn gif(bytes: &[u8]) -> Metadata {
                 if label == Some(0xFF) && bytes.get(at + 3..at + 14) == Some(&b"XMP DataXMP"[..]) {
                     let start = at + 14;
                     let rest = bytes.get(start..).unwrap_or_default();
-                    if let Some(end) = rest.windows(3).position(|w| w == [0x01, 0xFF, 0xFE]) {
-                        meta.xmp = Some(rest[..end].to_vec());
-                    }
-                    return meta;
+                    let Some(end) = rest.windows(3).position(|w| w == [0x01, 0xFF, 0xFE]) else {
+                        return meta;
+                    };
+                    meta.xmp = Some(rest[..end].to_vec());
+                    at = start + end + GIF_XMP_TRAILER_LEN;
+                    continue;
                 }
-                at += 2;
+                let is_icc = label == Some(0xFF) && bytes.get(at + 2..at + 14) == Some(&b"\x0bICCRGBG1012"[..]);
+                at += if is_icc { 14 } else { 2 };
+                let mut profile = Vec::new();
                 let mut comment = Vec::new();
                 while let Some(&len) = bytes.get(at) {
-                    if label == Some(0xFE) {
+                    if is_icc {
+                        profile.extend_from_slice(bytes.get(at + 1..at + 1 + usize::from(len)).unwrap_or_default());
+                    } else if label == Some(0xFE) {
                         comment.extend_from_slice(bytes.get(at + 1..at + 1 + usize::from(len)).unwrap_or_default());
                     }
                     at += 1 + usize::from(len);
@@ -563,6 +584,9 @@ fn gif(bytes: &[u8]) -> Metadata {
                 }
                 if label == Some(0xFE) {
                     meta.comments.push(text_of(&comment));
+                }
+                if !profile.is_empty() {
+                    meta.icc = Some(profile);
                 }
             }
             0x2C => {
@@ -737,7 +761,12 @@ fn jxl(bytes: &[u8]) -> Metadata {
                 let offset = u32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
                 meta.exif = body.get(4usize.saturating_add(offset)..).map(<[u8]>::to_vec);
             }
-            b"brob" if meta.exif.is_none() => meta.exif = crate::meta::jxl_brob_exif_body(body),
+            b"brob" if body.starts_with(b"Exif") && meta.exif.is_none() => {
+                meta.exif = crate::meta::jxl_unpacked(body, Kind::Exif);
+            }
+            b"brob" if body.starts_with(b"xml ") && meta.xmp.is_none() => {
+                meta.xmp = crate::meta::jxl_unpacked(body, Kind::Xmp);
+            }
             b"xml " => meta.xmp = Some(body.to_vec()),
             _ => {}
         }

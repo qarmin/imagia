@@ -427,3 +427,41 @@ fn items_stored_in_idat_are_cut_out() {
     let idat = find_at(&stripped, b"idat") + 4;
     assert_eq!(&stripped[idat + kept_at..idat + kept_at + kept_len], b"KEPT-IN-IDAT");
 }
+
+#[test]
+fn a_64_bit_mdat_header_keeps_its_length() {
+    const EXIF: &[u8] = b"\0\0\0\0II*\0EXIFDATA";
+    const PRIMARY: &[u8] = b"PRIMARY-DATA";
+    let ftyp = boxed(*b"ftyp", b"heic\0\0\0\0heic");
+    let meta = |data_at: u32| {
+        let mut iinf = vec![0, 0, 0, 0, 0, 2];
+        iinf.extend(infe(1, *b"hvc1"));
+        iinf.extend(infe(2, *b"Exif"));
+        let mut iloc = vec![0, 0, 0, 0, 0x44, 0, 0, 2];
+        for (id, offset, length) in [
+            (1_u16, data_at + EXIF.len() as u32, PRIMARY.len()),
+            (2, data_at, EXIF.len()),
+        ] {
+            iloc.extend_from_slice(&id.to_be_bytes());
+            iloc.extend_from_slice(&[0, 0, 0, 1]);
+            iloc.extend_from_slice(&offset.to_be_bytes());
+            iloc.extend_from_slice(&(length as u32).to_be_bytes());
+        }
+        let body = [vec![0; 4], boxed(*b"iinf", &iinf), boxed(*b"iloc", &iloc)].concat();
+        boxed(*b"meta", &body)
+    };
+    let data_at = (ftyp.len() + meta(0).len() + 16) as u32;
+    let mut mdat = [&1_u32.to_be_bytes()[..], b"mdat"].concat();
+    mdat.extend_from_slice(&((16 + EXIF.len() + PRIMARY.len()) as u64).to_be_bytes());
+    let file = [ftyp, meta(data_at), mdat, EXIF.to_vec(), PRIMARY.to_vec()].concat();
+
+    let stripped = strip_metadata(&file, MetadataKinds::EXIF).unwrap();
+    let mdat = find_at(&stripped, b"mdat") - 4;
+    let size = u64::from_be_bytes(stripped[mdat + 8..mdat + 16].try_into().unwrap());
+    assert_eq!(size as usize, 16 + PRIMARY.len());
+    assert_eq!(mdat + size as usize, stripped.len());
+    let entry = find_at(&stripped, b"iloc") + 4 + 8;
+    let field = |at: usize| u32::from_be_bytes(stripped[at..at + 4].try_into().unwrap()) as usize;
+    let primary_at = field(entry + 6);
+    assert_eq!(&stripped[primary_at..primary_at + field(entry + 10)], PRIMARY);
+}

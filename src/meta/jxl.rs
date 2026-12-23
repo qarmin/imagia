@@ -76,9 +76,21 @@ pub(super) fn frame_exif(tiff: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The end of the file; a bare codestream has no boxes.
+/// The end of the file, or before the last box when that one runs to the end of the file; a bare codestream has no boxes.
 pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
-    (!bytes.starts_with(&[0xFF, 0x0A])).then_some(bytes.len())
+    if bytes.starts_with(&[0xFF, 0x0A]) {
+        return None;
+    }
+    let mut at = 0;
+    while let Some(size) = be32(bytes, at) {
+        let total = match size {
+            0 => return Some(at),
+            1 => be32(bytes, at + 12).filter(|_| be32(bytes, at + 8) == Some(0))?,
+            n => n,
+        };
+        at = at.checked_add(total.max(8))?;
+    }
+    Some(bytes.len())
 }
 
 pub(super) fn frame_xmp(xml: &[u8]) -> Option<Vec<u8>> {
@@ -90,13 +102,23 @@ pub(super) fn frame_xmp(xml: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The TIFF part of a `brob` box (body without the box header) that wraps an `Exif` box; `None` for other contents.
-#[cfg(feature = "jxl")]
 pub(super) fn brob_exif(body: &[u8]) -> Option<Vec<u8>> {
+    let data = unpack_brob(body, *b"Exif")?;
+    let offset = be32(&data, 0)?;
+    data.get(4usize.checked_add(offset)?..).map(<[u8]>::to_vec)
+}
+
+/// The packet of a `brob` box that wraps an `xml ` box.
+pub(super) fn brob_xmp(body: &[u8]) -> Option<Vec<u8>> {
+    unpack_brob(body, *b"xml ")
+}
+
+fn unpack_brob(body: &[u8], kind: [u8; 4]) -> Option<Vec<u8>> {
     use std::io::Read;
 
     const LIMIT: u64 = 64 << 20;
     let (inner, compressed) = body.split_at_checked(4)?;
-    if inner != b"Exif" {
+    if inner != kind.as_slice() {
         return None;
     }
     let mut data = Vec::new();
@@ -104,11 +126,5 @@ pub(super) fn brob_exif(body: &[u8]) -> Option<Vec<u8>> {
         .take(LIMIT)
         .read_to_end(&mut data)
         .ok()?;
-    let offset = be32(&data, 0)?;
-    data.get(4usize.checked_add(offset)?..).map(<[u8]>::to_vec)
-}
-
-#[cfg(not(feature = "jxl"))]
-pub(super) fn brob_exif(_: &[u8]) -> Option<Vec<u8>> {
-    None
+    Some(data)
 }

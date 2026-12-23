@@ -115,11 +115,13 @@ mod jxl_lossy;
 #[cfg(feature = "jxl")]
 mod jxl_partial;
 mod low_depth_encode;
+mod meta_containers;
 mod meta_dng;
 mod meta_exif;
 mod meta_heif;
 mod meta_iptc;
 mod meta_jp2;
+mod meta_shared_values;
 mod meta_strip;
 mod meta_tiff;
 mod meta_xmp;

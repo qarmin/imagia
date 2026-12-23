@@ -3,7 +3,7 @@
 
 use core::ops::Range;
 
-use super::{Kind, MetadataKinds, Segment};
+use super::{Kind, MetadataKinds, Segment, util::Used};
 use crate::{Error, Result, collections::HashSet, prelude::*};
 
 const CODEC: &str = "tiff metadata";
@@ -12,6 +12,10 @@ const ORIENTATION: u16 = 0x0112;
 const EXIF_IFD: u16 = 0x8769;
 const GPS_IFD: u16 = 0x8825;
 const INTEROP_IFD: u16 = 0xA005;
+const STRIP_OFFSETS: u16 = 273;
+const STRIP_SIZES: u16 = 279;
+const TILE_OFFSETS: u16 = 324;
+const TILE_SIZES: u16 = 325;
 
 fn corrupt(message: &str) -> Error {
     Error::corrupt(CODEC, message)
@@ -34,6 +38,10 @@ impl Layout {
 
     fn offset_size(self) -> usize {
         if self.big { 8 } else { 4 }
+    }
+
+    fn header_size(self) -> usize {
+        if self.big { 16 } else { 8 }
     }
 
     fn value_at(self) -> usize {
@@ -219,34 +227,53 @@ pub(super) fn is_dng(bytes: &[u8]) -> bool {
         .is_ok_and(|table| table.entries.iter().any(|e| e.tag == DNG_VERSION))
 }
 
-fn zero(data: &mut [u8], range: Range<usize>) {
-    if let Some(bytes) = data.get_mut(range) {
-        bytes.fill(0);
+/// Collects the ranges of a directory, of its values and of the directories it points to (Exif, GPS, interoperability).
+fn directory_ranges(bytes: &[u8], layout: Layout, offset: usize, ranges: &mut Vec<Range<usize>>, depth: usize) {
+    if offset < layout.header_size() {
+        return;
     }
-}
-
-/// Overwrites a directory, its values and the directories it points to (Exif, GPS, interoperability).
-fn zero_directory(data: &mut [u8], layout: Layout, offset: usize, removed: &mut Vec<Range<usize>>, depth: usize) {
-    let Ok(table) = read_table(data, layout, offset) else {
+    let Ok(table) = read_table(bytes, layout, offset) else {
         return;
     };
     for entry in &table.entries {
-        if depth < 3
-            && matches!(entry.tag, EXIF_IFD | GPS_IFD | INTEROP_IFD)
-            && let Some(sub) = layout.uint(data, entry.at + layout.value_at(), layout.offset_size())
-        {
-            zero_directory(data, layout, sub as usize, removed, depth + 1);
-        }
-        if let Some((start, end)) = entry.span
-            && end - start > layout.offset_size()
-        {
-            zero(data, start..end);
-            removed.push(start..end);
-        }
+        entry_ranges(bytes, layout, entry, ranges, depth);
     }
-    let end = table.next_at + layout.offset_size();
-    zero(data, offset..end);
-    removed.push(offset..end);
+    ranges.push(offset..table.next_at + layout.offset_size());
+}
+
+/// The ranges outside the directory that belong to `entry`.
+fn entry_ranges(bytes: &[u8], layout: Layout, entry: &Entry, ranges: &mut Vec<Range<usize>>, depth: usize) {
+    const MAX_DEPTH: usize = 3;
+    if depth < MAX_DEPTH
+        && matches!(entry.tag, EXIF_IFD | GPS_IFD | INTEROP_IFD)
+        && let Some(sub) = layout.uint(bytes, entry.at + layout.value_at(), layout.offset_size())
+        && let Ok(sub) = usize::try_from(sub)
+    {
+        directory_ranges(bytes, layout, sub, ranges, depth + 1);
+    }
+    if let Some((start, end)) = entry.span
+        && end - start > layout.offset_size()
+    {
+        ranges.push(start..end);
+    }
+}
+
+/// The strips or tiles of a page.
+fn image_ranges(bytes: &[u8], layout: Layout, table: &Table, ranges: &mut Vec<Range<usize>>) {
+    for (offsets, sizes) in [(STRIP_OFFSETS, STRIP_SIZES), (TILE_OFFSETS, TILE_SIZES)] {
+        let numbers = |tag| {
+            let entry = table.entries.iter().find(|e| e.tag == tag);
+            let size = entry.map_or(1, |e| type_size(layout.uint(bytes, e.at + 2, 2).unwrap_or(0) as u16));
+            let (start, end) = entry.and_then(|e| e.span).unwrap_or((0, 0));
+            (start..end)
+                .step_by(size)
+                .map(move |at| layout.uint(bytes, at, size).and_then(|v| usize::try_from(v).ok()))
+        };
+        ranges.extend(numbers(offsets).zip(numbers(sizes)).filter_map(|(start, size)| {
+            let start = start?;
+            Some(start..start.checked_add(size?)?)
+        }));
+    }
 }
 
 /// The file without the entries of `kinds`; `None` when there was nothing to remove.
@@ -268,19 +295,10 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
         let entries_at = table.offset + layout.count_size();
         let mut kept = Vec::new();
         for entry in &table.entries {
-            if !selected(entry.tag) {
+            if selected(entry.tag) {
+                entry_ranges(bytes, layout, entry, &mut removed, 0);
+            } else {
                 kept.extend_from_slice(&bytes[entry.at..entry.at + layout.entry_size()]);
-                continue;
-            }
-            if matches!(entry.tag, EXIF_IFD | GPS_IFD)
-                && let Some(sub) = layout.uint(&data, entry.at + layout.value_at(), layout.offset_size())
-            {
-                zero_directory(&mut data, layout, sub as usize, &mut removed, 0);
-            } else if let Some((start, end)) = entry.span
-                && end - start > layout.offset_size()
-            {
-                zero(&mut data, start..end);
-                removed.push(start..end);
             }
         }
         let count = kept.len() / layout.entry_size();
@@ -288,16 +306,19 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
         data[entries_at..entries_at + kept.len()].copy_from_slice(&kept);
         let next_at = entries_at + kept.len();
         layout.put(&mut data, next_at, layout.offset_size(), table.next as u64);
-        zero(
-            &mut data,
-            next_at + layout.offset_size()..table.next_at + layout.offset_size(),
-        );
+        data[next_at + layout.offset_size()..table.next_at + layout.offset_size()].fill(0);
     }
     if !changed {
         return Ok(None);
     }
-    while let Some(range) = removed.iter().find(|r| r.end == data.len() && r.start >= 8) {
-        data.truncate(range.start);
+    let mut used: Vec<Range<usize>> = Some(0..layout.header_size()).into_iter().collect();
+    for table in chain(&data, layout, first)? {
+        used.push(table.offset..table.next_at + layout.offset_size());
+        image_ranges(&data, layout, &table, &mut used);
+        for entry in &table.entries {
+            entry_ranges(&data, layout, entry, &mut used, 0);
+        }
     }
+    Used::new(used).erase(&mut data, removed, true);
     Ok(Some(data))
 }

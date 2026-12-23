@@ -26,6 +26,15 @@ pub(super) fn frame_xmp(xml: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Only version 89a files may contain extension blocks.
+pub(super) fn require_extensions(file: &mut [u8]) {
+    if let Some(version) = file.get_mut(3..6)
+        && version == b"87a"
+    {
+        version.copy_from_slice(b"89a");
+    }
+}
+
 /// Right behind the logical screen descriptor and the global colour table.
 pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
     let at = 13 + color_table(*bytes.get(10)?);

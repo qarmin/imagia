@@ -142,7 +142,10 @@ const RESOURCE_TRANSPARENCY_INDEX: u16 = 1047;
 /// The data of the first image resource with the given id.
 fn resource(resources: &[u8], wanted: u16) -> Option<&[u8]> {
     let mut at = 0;
-    while resources.get(at..at + 4)? == b"8BIM" {
+    while crate::meta::RESOURCE_SIGNATURES
+        .iter()
+        .any(|s| resources.get(at..at + 4) == Some(&s[..]))
+    {
         let id = u16::from_be_bytes([*resources.get(at + 4)?, *resources.get(at + 5)?]);
         let name = usize::from(*resources.get(at + 6)?);
         let size_at = at + 6 + ((name + 2) & !1);

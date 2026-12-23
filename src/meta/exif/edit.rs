@@ -1,8 +1,11 @@
+use core::ops::Range;
+
 use super::{
-    EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, Table, Tag, Value, corrupt, pointer_tag_id,
+    EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, TIFF_HEADER_LEN, Table, Tag, Value, corrupt,
+    is_structural, pointer_tag_id,
     tags::{self, TagInfo},
 };
-use crate::{Error, Result, prelude::*};
+use crate::{Error, Result, meta::util::Used, prelude::*};
 
 const MAKER_NOTE: u16 = 0x927C;
 
@@ -31,7 +34,7 @@ impl Tag {
     /// Whether `set` and `remove` accept this tag: false for the tags that describe the image data (strip layout, size,
     /// compression) and link the directories, except that the Exif, GPS and interoperability pointers can be removed.
     pub fn is_editable(self) -> bool {
-        !tags::is_structural(self.id, self.ifd) || pointer_tag_id(self.id).is_some() && self.ifd != Ifd::Thumbnail
+        !is_structural(self.id, self.ifd) || pointer_tag_id(self.id).is_some() && self.ifd != Ifd::Thumbnail
     }
 
     /// `"Group:Name"` for tags of the table, `"Group:0x1234"` otherwise.
@@ -60,12 +63,6 @@ fn pointer_tag(ifd: Ifd) -> Option<u16> {
 }
 
 impl Exif {
-    fn zero(&mut self, range: core::ops::Range<usize>) {
-        if let Some(bytes) = self.data.get_mut(range) {
-            bytes.fill(0);
-        }
-    }
-
     fn append(&mut self, bytes: &[u8]) -> Result<u32> {
         if self.data.len() % 2 == 1 {
             self.data.push(0);
@@ -89,7 +86,7 @@ impl Exif {
     pub fn set(&mut self, key: impl IntoTag, value: impl Into<Value>) -> Result<()> {
         let tag = key.into_tag()?;
         let mut value = value.into();
-        if tags::is_structural(tag.id, tag.ifd) {
+        if is_structural(tag.id, tag.ifd) {
             return Err(Error::InvalidArgument(format!(
                 "{} describes the image data and cannot be changed",
                 tag.display_name()
@@ -121,7 +118,7 @@ impl Exif {
     /// pointer removes the whole directory.
     pub fn remove(&mut self, key: impl IntoTag) -> Result<bool> {
         let tag = key.into_tag()?;
-        if tags::is_structural(tag.id, tag.ifd) && pointer_tag_id(tag.id).is_none() {
+        if is_structural(tag.id, tag.ifd) && pointer_tag_id(tag.id).is_none() {
             return Err(Error::InvalidArgument(format!(
                 "{} describes the image data and cannot be removed",
                 tag.display_name()
@@ -147,7 +144,7 @@ impl Exif {
                     let Some(index) = table
                         .entries
                         .iter()
-                        .position(|r| !tags::is_structural(r.tag, Ifd::Primary) || pointer_tag_id(r.tag).is_some())
+                        .position(|r| !is_structural(r.tag, Ifd::Primary) || pointer_tag_id(r.tag).is_some())
                     else {
                         break;
                     };
@@ -168,107 +165,117 @@ impl Exif {
         let Some(table) = self.table(Ifd::Thumbnail) else {
             return false;
         };
-        let picture = self.thumbnail_range();
-        let mut removed = Vec::new();
-        removed.push(table.offset..table.offset + table.byte_len());
-        removed.extend(
-            table
-                .entries
-                .iter()
-                .filter_map(|r| self.span(r))
-                .filter(|s| s.len() > 4),
-        );
-        removed.extend(picture);
-        for range in &removed {
-            self.zero(range.clone());
-        }
+        let mut removed = self.table_ranges(&table);
+        removed.extend(self.thumbnail_range());
         self.put_u32(table.pointer_field, 0);
-        while let Some(range) = removed.iter().find(|r| r.end == self.data.len()) {
-            self.data.truncate(range.start);
-        }
+        self.erase(removed, true);
         true
     }
 
-    fn zero_table(&mut self, table: &Table) {
-        for raw in &table.entries {
-            if let Some(span) = self.span(raw)
-                && span.len() > 4
-            {
-                self.zero(span);
-            }
+    /// The ranges of the header, the directories and the values stored outside them, without the entry at `except`.
+    fn used(&self, except: Option<usize>) -> Option<Used> {
+        let mut tables = self.tables().ok()?;
+        if self.whole_file {
+            tables.extend(tables.first().map(|t| self.further_pages(t)).unwrap_or_default());
         }
-        self.zero(table.offset..table.offset + table.byte_len());
+        let mut ranges: Vec<Range<usize>> = Some(0..TIFF_HEADER_LEN).into_iter().collect();
+        ranges.extend(self.thumbnail_range());
+        for table in &tables {
+            ranges.push(table.offset..table.offset + table.byte_len());
+            ranges.extend(
+                table
+                    .entries
+                    .iter()
+                    .filter(|r| Some(r.at) != except)
+                    .filter_map(|r| self.outer_span(r)),
+            );
+        }
+        Some(Used::new(ranges))
     }
 
-    fn zero_children(&mut self, raw: &RawEntry) {
-        let ifd = match raw.tag {
-            EXIF_IFD => Ifd::Exif,
-            GPS_IFD => Ifd::Gps,
-            _ => Ifd::Interop,
-        };
-        if let Some(offset) = self.e().u32(&self.data, raw.at + 8)
-            && let Ok(table) = self.read_table(ifd, offset as usize, raw.at + 8)
-        {
-            for child in table
-                .entries
-                .iter()
-                .filter(|r| ifd == Ifd::Exif && r.tag == INTEROP_IFD)
-            {
-                self.zero_children(child);
-            }
-            self.zero_table(&table);
+    /// Zeroes what the block does not reference any more; called after the entries were unlinked.
+    fn erase(&mut self, removed: impl IntoIterator<Item = Range<usize>>, truncate: bool) {
+        if let Some(used) = self.used(None) {
+            used.erase(&mut self.data, removed, truncate);
         }
+    }
+
+    /// The span of a value that does not fit into its entry.
+    fn outer_span(&self, raw: &RawEntry) -> Option<Range<usize>> {
+        self.span(raw).filter(|s| s.len() > 4)
+    }
+
+    fn table_ranges(&self, table: &Table) -> Vec<Range<usize>> {
+        let mut ranges: Vec<_> = table.entries.iter().filter_map(|r| self.outer_span(r)).collect();
+        ranges.push(table.offset..table.offset + table.byte_len());
+        ranges
+    }
+
+    fn children_ranges(&self, raw: &RawEntry) -> Vec<Range<usize>> {
+        let ifd = pointer_tag_id(raw.tag).unwrap_or(Ifd::Interop);
+        let Some(table) = self.pointed_table(ifd, raw) else {
+            return Vec::new();
+        };
+        let mut ranges = self.table_ranges(&table);
+        if ifd == Ifd::Exif {
+            for child in table.entries.iter().filter(|r| r.tag == INTEROP_IFD) {
+                ranges.extend(self.children_ranges(child));
+            }
+        }
+        ranges
     }
 
     fn remove_at(&mut self, table: &Table, index: usize) {
         let raw = table.entries[index];
-        if pointer_tag_id(raw.tag).is_some() {
-            self.zero_children(&raw);
-        } else if let Some(span) = self.span(&raw)
-            && span.len() > 4
-        {
-            self.zero(span);
-        }
+        let removed = if pointer_tag_id(raw.tag).is_some() {
+            self.children_ranges(&raw)
+        } else {
+            self.outer_span(&raw).into_iter().collect()
+        };
         let start = raw.at;
         let end = table.next_field() + 4;
         self.data.copy_within(start + 12..end, start);
+        self.data[end - 12..end].fill(0);
         let count = (table.entries.len() - 1) as u16;
         let bytes = self.e().put_u16(count);
         self.data[table.offset..table.offset + 2].copy_from_slice(&bytes);
-        self.zero(end - 12..end);
+        self.erase(removed, false);
     }
 
     fn rewrite_entry(&mut self, raw: &RawEntry, type_id: u16, count: usize, bytes: &[u8]) -> Result<()> {
-        let old = self.span(raw);
+        let old = self.outer_span(raw);
         let field = raw.at + 8;
         if bytes.len() <= 4 {
-            if let Some(old) = old
-                && old.len() > 4
-            {
-                self.zero(old);
-            }
-            self.zero(field..field + 4);
+            self.data[field..field + 4].fill(0);
             self.data[field..field + bytes.len()].copy_from_slice(bytes);
         } else {
-            let fits = old.as_ref().filter(|o| o.len() > 4 && o.len() >= bytes.len()).cloned();
+            let fits = old
+                .clone()
+                .filter(|o| o.len() >= bytes.len() && self.used(Some(raw.at)).is_some_and(|used| !used.overlaps(o)));
             let offset = if let Some(old) = fits {
-                self.zero(old.clone());
-                self.data[old.start..old.start + bytes.len()].copy_from_slice(bytes);
                 old.start as u32
             } else {
-                if let Some(old) = old
-                    && old.len() > 4
-                {
-                    self.zero(old);
-                }
                 self.append(bytes)?
             };
+            self.data[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
             self.put_u32(field, offset);
         }
         let type_bytes = self.e().put_u16(type_id);
         self.data[raw.at + 2..raw.at + 4].copy_from_slice(&type_bytes);
         self.put_u32(raw.at + 4, count as u32);
+        if let Some(old) = old {
+            self.erase_unused_part(old);
+        }
         Ok(())
+    }
+
+    /// Zeroes a value that was replaced, or the tail of it when the new value took its place.
+    fn erase_unused_part(&mut self, old: Range<usize>) {
+        let Some(used) = self.used(None) else { return };
+        let tail = old.clone().find(|&at| !used.overlaps(&(at..at + 1)));
+        if let Some(tail) = tail {
+            used.erase(&mut self.data, Some(tail..old.end), false);
+        }
     }
 
     /// Copies the directory to the end with one more entry (kept sorted by tag) and points its parent there.
@@ -289,8 +296,9 @@ impl Exif {
             .iter()
             .position(|r| r.tag > tag)
             .unwrap_or(table.entries.len());
+        let entry_count = u16::try_from(table.entries.len() + 1).map_err(|_| corrupt("directory is full"))?;
         let mut block = Vec::with_capacity(table.byte_len() + 12);
-        block.extend_from_slice(&e.put_u16((table.entries.len() + 1) as u16));
+        block.extend_from_slice(&e.put_u16(entry_count));
         for (i, raw) in table.entries.iter().enumerate() {
             if i == insert_at {
                 block.extend_from_slice(&entry);
@@ -302,8 +310,8 @@ impl Exif {
         }
         block.extend_from_slice(&self.data[table.next_field()..table.next_field() + 4]);
         let offset = self.append(&block)?;
-        self.zero(table.offset..table.offset + table.byte_len());
         self.put_u32(table.pointer_field, offset);
+        self.erase(Some(table.offset..table.offset + table.byte_len()), false);
         Ok(())
     }
 
