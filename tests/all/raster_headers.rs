@@ -153,3 +153,13 @@ fn gif_animation_with_an_empty_screen_takes_the_size_of_its_first_frame() {
         assert_eq!(a.image, b.image);
     }
 }
+
+#[test]
+fn strict_psd_sizes_that_overflow_are_refused() {
+    let gray = Image::from_u8(2, 2, ColorType::Gray, vec![1; 4]).unwrap();
+    let mut file = gray.encode(Encode::Psd).unwrap();
+    // channels, height, width and depth, then raw instead of run-length data
+    file[12..24].fill(0xFF);
+    file[38..40].fill(0);
+    Decode::new(&file).strict(true).run().unwrap_err();
+}

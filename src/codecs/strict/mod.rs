@@ -223,7 +223,9 @@ fn psd(bytes: &[u8]) -> Result<()> {
     let compression = be(at, 2).ok_or_else(|| bad("missing image data"))?;
     let body = at + 2;
     let expected = match compression {
-        0 => body as u64 + channels * height * (width * depth).div_ceil(8),
+        0 => (channels * height)
+            .saturating_mul((width * depth).div_ceil(8))
+            .saturating_add(body as u64),
         1 => {
             let count_size = if big { 4 } else { 2 };
             let table = channels * height;

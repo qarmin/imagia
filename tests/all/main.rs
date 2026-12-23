@@ -76,6 +76,8 @@ mod icc;
 mod icc_convert;
 mod icc_transform;
 mod icon_selection;
+#[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
+mod info_matches_decode;
 #[cfg(feature = "jpeg2000")]
 mod j2k_components;
 #[cfg(feature = "jpeg2000")]

@@ -1062,7 +1062,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
     })
 }
 
-/// The size and layout from the headers, when the format allows it without decoding the picture (`None` otherwise).
+/// The size and layout from the headers, when the format allows it without decoding the picture (`None` otherwise). A JPEG has the components of the file here, four for CMYK.
 pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> {
     if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
         return Some(jpeg_family_info(format, bytes));
@@ -1118,7 +1118,15 @@ pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> 
 
 pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     if let Some(info) = header_info(format, bytes) {
-        return info;
+        return info.map(|info| Info {
+            // CMYK and YCCK files decode to RGB
+            channels: if format == Format::Jpeg && info.channels == crate::ColorType::Cmyk.channels() {
+                crate::ColorType::Rgb.channels()
+            } else {
+                info.channels
+            },
+            ..info
+        });
     }
     let options = DecodeOptions {
         scale: Scale::Full,
