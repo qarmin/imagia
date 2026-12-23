@@ -10,6 +10,6 @@
 ## Verify
 
 - Windows and macOS: never built.
-- Wayland: started only on X11 (Xvfb).
+- Wayland: started, stepped and quit only under a headless weston; never on a real desktop (dragging, clipboard, full screen).
 - A display with a fractional scale: checked only in the harness.
 - Files dragged from a file manager: checked only in the harness.

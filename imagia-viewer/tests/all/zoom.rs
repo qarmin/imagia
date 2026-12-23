@@ -96,10 +96,10 @@ fn a_double_click_and_the_keys_switch_full_screen_and_escape_leaves_it() {
     let mut h = desk.open("1.png");
     h.double_click(Selector::Point(200.0, 200.0)).unwrap();
     assert_eq!(h.take_window_requests(), [WindowRequest::Fullscreen(true)]);
-    assert!(h.rect("bar").is_err());
+    h.rect("bar").unwrap_err();
     press(&mut h, Key::Escape);
     assert_eq!(h.take_window_requests(), [WindowRequest::Fullscreen(false)]);
-    assert!(h.rect("bar").is_ok());
+    h.rect("bar").unwrap();
     press(&mut h, Key::F(11));
     assert_eq!(h.take_window_requests(), [WindowRequest::Fullscreen(true)]);
 }

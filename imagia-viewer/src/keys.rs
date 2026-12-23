@@ -199,9 +199,7 @@ mod tests {
     }
 
     fn hit(map: &Keymap, key: Key, modifiers: Modifiers) -> Vec<Action> {
-        map.bound(key, modifiers)
-            .map(|chord| map.actions(chord))
-            .unwrap_or_default()
+        map.bound(key, modifiers).map_or_default(|chord| map.actions(chord))
     }
 
     #[test]

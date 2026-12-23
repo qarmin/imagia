@@ -69,7 +69,7 @@ pub enum AntialiasAtStart {
     Previous,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub bindings: BTreeMap<String, Vec<String>>,
@@ -273,6 +273,10 @@ fn substitute(argument: &str, image: &Path, folder: &Path) -> OsString {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "variables of the user's commands"
+)]
 mod tests {
     use super::*;
 

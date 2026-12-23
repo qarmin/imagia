@@ -150,7 +150,7 @@ fn the_picture_is_copied_as_png() {
     chord(&mut h, Key::Char('c'), CTRL);
     let copied = imagia::decode(&h.clipboard_data("image/png").unwrap()).unwrap();
     assert_eq!((copied.width(), copied.height()), (100, 50));
-    assert!(h.rect("notice").is_ok());
+    h.rect("notice").unwrap();
     h.advance(3100);
-    assert!(h.rect("notice").is_err());
+    h.rect("notice").unwrap_err();
 }

@@ -32,7 +32,7 @@ fn the_first_start_shows_the_help_with_the_keys_in_effect() {
     let keys = h.node_json("help-keys-img_next").unwrap().to_string();
     assert!(keys.contains("\"N\""), "{keys}");
     h.click("toggle-help").unwrap();
-    assert!(h.rect("help").is_err());
+    h.rect("help").unwrap_err();
 }
 
 #[test]

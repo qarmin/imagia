@@ -3,7 +3,7 @@
 use zelazo::{
     app::Element,
     assets::{Rgba8Image, SharedAssets},
-    ir::{Cursor, LayoutStyle, Overflow},
+    ir::{Cursor, LayoutStyle, Overflow, Style},
 };
 
 use super::{AREA_KEY, at};
@@ -99,7 +99,7 @@ fn board(viewer: &Viewer, placement: Placement) -> Element<Msg> {
     let cell = CELL / viewer.scale;
     let squares = Element::image("checkerboard", board_name(viewer.shade))
         .layout(at(-left, -top, BOARD.0 as f32 * cell, BOARD.1 as f32 * cell))
-        .style_with(|style| style.pixelated());
+        .style_with(Style::pixelated);
     Element::container("behind")
         .layout(LayoutStyle {
             overflow_x: Overflow::Clip,
@@ -137,7 +137,7 @@ fn visible(viewer: &Viewer, tiles: &Tiles, placement: Placement) -> Vec<Element<
             Some(if smooth {
                 image
             } else {
-                image.style_with(|style| style.pixelated())
+                image.style_with(Style::pixelated)
             })
         })
         .collect()
