@@ -28,6 +28,7 @@ const ENCODERS: &[Encode] = &[
     Encode::Tga,
     Encode::Gif,
     Encode::Ico,
+    Encode::IcoPng,
     Encode::Dpx,
     Encode::Dds,
     Encode::Psd,
@@ -98,4 +99,24 @@ fn eight_bit_only_lossy_encoders_take_low_depth_images() {
         .unwrap();
     assert!(worst < 64, "largest difference {worst}");
     image.encode(Encode::WebpLossy { quality: 90 }).unwrap();
+}
+
+#[test]
+fn pictures_one_pixel_wide_or_high_survive() {
+    for (w, h) in [(1u32, 1u32), (1, 40), (40, 1), (300, 1)] {
+        let samples = (0..w * h).map(|i| (i * 13 % 256) as u16).collect();
+        let image = Image::from_samples(w, h, 8, ColorType::Gray, samples).unwrap();
+        for &how in ENCODERS {
+            let bytes = match image.encode(how) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    assert_ne!(how, Encode::Jxl, "{w}x{h}: {e}");
+                    continue;
+                }
+            };
+            let back = Decode::new(&bytes).format(how.format()).run().unwrap();
+            let back = back.to_color(ColorType::Gray).convert_bits(8).unwrap();
+            assert_eq!(back, image, "{how:?} {w}x{h}");
+        }
+    }
 }

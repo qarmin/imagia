@@ -619,6 +619,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::Gif
             | Encode::GifQuantized { .. }
             | Encode::GifQuantizedWith { .. }
+            | Encode::IcoPng
             | Encode::HeifJpeg { .. }
             | Encode::HeifUncompressed
             | Encode::Avif { .. }

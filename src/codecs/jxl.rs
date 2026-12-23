@@ -62,6 +62,10 @@ pub(crate) fn encode_lossless_wp(image: &Image, threads: usize) -> Result<Vec<u8
 }
 
 pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
+    // the fast encoder needs two columns and two rows
+    if image.width().min(image.height()) == 1 && image.color() != ColorType::Cmyk {
+        return encode_lossless_wp(image, threads);
+    }
     encode_with_cicp(image, None, threads)
 }
 
