@@ -212,3 +212,138 @@ fn the_extent_of_a_damaged_jpeg_strip_counts_picture_rows() {
         assert!(!agree[extent.valid_rows..][..BLOCK_ROWS].iter().all(|&same| same));
     }
 }
+
+const SHORT: u16 = 3;
+const LONG: u16 = 4;
+
+/// A little-endian 8-bit three-channel TIFF whose directory comes before its strips, so that a cut hits only their data.
+fn strips_after_directory(size: (u32, u32), extra: &[(u16, u16, u32)], strips: &[Vec<u8>]) -> Vec<u8> {
+    const HEADER: usize = 8;
+    const ENTRY: usize = 12;
+    let count = strips.len() as u32;
+    let entries = 8 + extra.len();
+    let arrays = HEADER + 2 + ENTRY * entries + 4;
+    let bits = arrays + 8 * strips.len();
+    let mut at = (bits + 6) as u32;
+    let mut offsets = Vec::new();
+    for strip in strips {
+        offsets.push(at);
+        at += strip.len() as u32;
+    }
+    let sizes: Vec<u32> = strips.iter().map(|s| s.len() as u32).collect();
+    let place = |array: &[u32], at: usize| if array.len() == 1 { array[0] } else { at as u32 };
+    let mut all = vec![
+        (256, LONG, 1, size.0),
+        (257, LONG, 1, size.1),
+        (258, SHORT, 3, bits as u32),
+        (273, LONG, count, place(&offsets, arrays)),
+        (277, SHORT, 1, 3),
+        (278, LONG, 1, size.1),
+        (279, LONG, count, place(&sizes, arrays + 4 * strips.len())),
+        (274, SHORT, 1, 1),
+    ];
+    all.extend(extra.iter().map(|&(tag, kind, value)| (tag, kind, 1, value)));
+    all.sort_unstable();
+    let mut file = b"II*\0".to_vec();
+    file.extend((HEADER as u32).to_le_bytes());
+    file.extend((entries as u16).to_le_bytes());
+    for (tag, kind, count, value) in all {
+        file.extend(tag.to_le_bytes());
+        file.extend(kind.to_le_bytes());
+        file.extend(count.to_le_bytes());
+        file.extend(value.to_le_bytes());
+    }
+    file.extend([0; 4]);
+    file.extend(offsets.iter().chain(&sizes).flat_map(|v| v.to_le_bytes()));
+    file.extend([8, 0, 8, 0, 8, 0]);
+    file.extend(strips.iter().flatten());
+    file
+}
+
+const COMPRESSION: u16 = 259;
+const PHOTOMETRIC: u16 = 262;
+const PLANAR_CONFIGURATION: u16 = 284;
+const YCBCR_SUBSAMPLING: u16 = 530;
+
+#[test]
+fn a_cut_lzma_strip_keeps_its_rows() {
+    const LZMA: u32 = 34925;
+    let file = fixture("lzma-one-strip.tif");
+    let whole = imagia::decode(&file).unwrap();
+    let directory = u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize;
+    let strip = file[8..directory].to_vec();
+    let extra = [(COMPRESSION, SHORT, LZMA), (PHOTOMETRIC, SHORT, 2)];
+    let moved = strips_after_directory((64, 48), &extra, &[strip]);
+    assert_eq!(imagia::decode(&moved).unwrap(), whole);
+    let valid = valid_rows_of_cuts(&moved, &whole, "LZMA");
+    assert!(valid[0] > 5 && valid[1] > valid[0] && valid[2] > valid[1], "{valid:?}");
+}
+
+#[test]
+fn a_cut_plane_ends_the_extent_but_not_the_other_planes() {
+    const WIDTH: u32 = 20;
+    const HEIGHT: u32 = 30;
+    let image = picture(WIDTH, HEIGHT);
+    let planes: Vec<Vec<u8>> = (0..3)
+        .map(|c| image.as_u8().unwrap().iter().skip(c).step_by(3).copied().collect())
+        .collect();
+    let extra = [
+        (COMPRESSION, SHORT, 1),
+        (PHOTOMETRIC, SHORT, 2),
+        (PLANAR_CONFIGURATION, SHORT, 2),
+    ];
+    let file = strips_after_directory((WIDTH, HEIGHT), &extra, &planes);
+    assert_eq!(imagia::decode(&file).unwrap(), image);
+    let missing_rows = 11;
+    let report = Decode::new(&file[..file.len() - missing_rows * WIDTH as usize]).run_report();
+    let extent = report.extent.unwrap();
+    assert_eq!(
+        (extent.valid_rows, extent.total_rows),
+        (HEIGHT as usize - missing_rows, HEIGHT as usize)
+    );
+    let expected: Vec<u8> = image
+        .as_u8()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            let lost = i % 3 == 2 && i / 3 / WIDTH as usize >= extent.valid_rows;
+            if lost { 0 } else { v }
+        })
+        .collect();
+    assert_eq!(report.image.unwrap().as_u8().unwrap(), expected);
+}
+
+#[test]
+fn a_cut_subsampled_strip_counts_the_rows_of_its_units() {
+    const WIDTH: usize = 16;
+    const HEIGHT: usize = 12;
+    const UNIT: usize = 2 * 2 + 2;
+    const UNITS_ACROSS: usize = WIDTH / 2;
+    let data: Vec<u8> = (0..UNITS_ACROSS * HEIGHT / 2)
+        .flat_map(|i| {
+            let luma = 40 + (i * 3) as u8;
+            [luma, luma + 1, luma + 2, luma + 3, 120, 140]
+        })
+        .collect();
+    let extra = [
+        (COMPRESSION, SHORT, 1),
+        (PHOTOMETRIC, SHORT, 6),
+        (YCBCR_SUBSAMPLING, SHORT, 1),
+    ];
+    let mut file = strips_after_directory((WIDTH as u32, HEIGHT as u32), &extra, &[data]);
+    let subsampling = file
+        .windows(2)
+        .position(|w| w == YCBCR_SUBSAMPLING.to_le_bytes())
+        .unwrap();
+    file[subsampling + 4..subsampling + 12].copy_from_slice(&[2, 0, 0, 0, 2, 0, 2, 0]);
+    let whole = imagia::decode(&file).unwrap();
+    // two rows of units and a part of the third are missing
+    let cut = file.len() - 2 * UNITS_ACROSS * UNIT - 5;
+    let report = Decode::new(&file[..cut]).run_report();
+    let extent = report.extent.unwrap();
+    assert_eq!((extent.valid_rows, extent.total_rows), (HEIGHT - 3 * 2, HEIGHT));
+    let agree = rows_agree(&report.image.unwrap(), &whole);
+    assert!(agree[..extent.valid_rows].iter().all(|&same| same));
+    assert!(!agree[HEIGHT - 1]);
+}
