@@ -23,39 +23,39 @@ const INTRODUCTION: [&str; 3] = [
 ];
 
 /// A line of the help: what it does, the ways to do it besides keys, and the action whose keys are listed.
-type Line = (&'static str, &'static [&'static str], Option<Action>);
+type Line = (&'static str, &'static [&'static str], Action);
 
 const GROUPS: [&[Line]; 8] = [
-    &[("Leave full screen or quit", &[], Some(Action::Escape))],
+    &[("Leave full screen or quit", &[], Action::Escape)],
     &[
-        ("Previous picture", &[], Some(Action::Previous)),
-        ("Next picture", &[], Some(Action::Next)),
+        ("Previous picture", &[], Action::Previous),
+        ("Next picture", &[], Action::Next),
     ],
     &[
-        ("Zoom in", &["Scroll up"], Some(Action::ZoomIn)),
-        ("Zoom out", &["Scroll down"], Some(Action::ZoomOut)),
+        ("Zoom in", &["Scroll up"], Action::ZoomIn),
+        ("Zoom out", &["Scroll down"], Action::ZoomOut),
     ],
     &[
-        ("Original size", &[], Some(Action::OriginalSize)),
-        ("Best fit, original size if it fits", &[], Some(Action::FitBest)),
-        ("Fit to borders", &[], Some(Action::FitStretch)),
+        ("Original size", &[], Action::OriginalSize),
+        ("Best fit, original size if it fits", &[], Action::FitBest),
+        ("Fit to borders", &[], Action::FitStretch),
     ],
     &[
-        ("Presentation", &[], Some(Action::Present)),
-        ("Shuffled presentation", &[], Some(Action::PresentShuffled)),
-        ("Play the folder as a film", &[], Some(Action::PlayFolder)),
+        ("Presentation", &[], Action::Present),
+        ("Shuffled presentation", &[], Action::PresentShuffled),
+        ("Play the folder as a film", &[], Action::PlayFolder),
     ],
     &[
-        ("Move the picture", &["Left mouse button"], Some(Action::Pan)),
-        ("Full screen", &["Double click"], Some(Action::ToggleFullscreen)),
+        ("Move the picture", &["Left mouse button"], Action::Pan),
+        ("Full screen", &["Double click"], Action::ToggleFullscreen),
     ],
     &[
-        ("Toggle antialiasing", &[], Some(Action::ToggleAntialias)),
-        ("Automatic antialiasing", &[], Some(Action::AutomaticAntialias)),
+        ("Toggle antialiasing", &[], Action::ToggleAntialias),
+        ("Automatic antialiasing", &[], Action::AutomaticAntialias),
     ],
     &[
-        ("Move the picture to the trash", &[], Some(Action::Delete)),
-        ("Copy the picture", &[], Some(Action::Copy)),
+        ("Move the picture to the trash", &[], Action::Delete),
+        ("Copy the picture", &[], Action::Copy),
     ],
 ];
 
@@ -117,8 +117,8 @@ pub fn overlay(keymap: &Keymap) -> Element<Msg> {
 
 fn row((name, ways, action): Line, keymap: &Keymap) -> Element<Msg> {
     let mut ways: Vec<String> = ways.iter().map(|way| (*way).to_owned()).collect();
-    ways.extend(action.map(|action| keymap.keys_of(action)).unwrap_or_default());
-    Element::container(format!("help-row-{name}"))
-        .child(text(format!("help-name-{name}"), name.to_owned()).width(NAME_WIDTH))
-        .child(text(format!("help-keys-{name}"), ways.join("  or  ")))
+    ways.extend(keymap.keys_of(action));
+    Element::container(format!("help-row-{action}"))
+        .child(text(format!("help-name-{action}"), name.to_owned()).width(NAME_WIDTH))
+        .child(text(format!("help-keys-{action}"), ways.join("  or  ")))
 }

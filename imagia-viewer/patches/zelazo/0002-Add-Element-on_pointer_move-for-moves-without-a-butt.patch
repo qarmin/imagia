@@ -1,0 +1,252 @@
+From 53b9e6de8d8f5d98f67162c7427a21fe375f0ae1 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Rafa=C5=82=20Mikrut?= <rafal.mikrut@freymedical.eu>
+Date: Wed, 23 Dec 2026 20:44:24 +0100
+Subject: [PATCH 2/2] Add Element::on_pointer_move for moves without a button
+
+A canvas that follows the pointer while a key is held (panning with the space bar) had no event for it: on_drag needs the button, on_hover tells only of coming and leaving.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/zelazo-app/src/element/events.rs      | 12 ++++++
+ crates/zelazo-app/src/event.rs               |  9 ++++-
+ crates/zelazo-ir/src/events.rs               |  5 ++-
+ crates/zelazo-shell/src/session/pointer.rs   |  3 +-
+ crates/zelazo-test/src/clicks.rs             |  2 +-
+ crates/zelazo-test/src/hover.rs              | 28 ++++++++++++-
+ crates/zelazo-test/src/pointer.rs            |  2 +-
+ crates/zelazo-test/tests/all/main.rs         |  1 +
+ crates/zelazo-test/tests/all/pointer_move.rs | 42 ++++++++++++++++++++
+ 9 files changed, 97 insertions(+), 7 deletions(-)
+ create mode 100644 crates/zelazo-test/tests/all/pointer_move.rs
+
+diff --git a/crates/zelazo-app/src/element/events.rs b/crates/zelazo-app/src/element/events.rs
+index 854ae799..0e1f9f82 100644
+--- a/crates/zelazo-app/src/element/events.rs
++++ b/crates/zelazo-app/src/element/events.rs
+@@ -40,6 +40,18 @@ impl<Msg> Element<Msg> {
+         self.on_event(handler, EventKind::Hover)
+     }
+ 
++    /// The pointer moving over this node or inside it with no button down, with the position relative to this node: a
++    /// canvas that follows the pointer while a key is held. The nearest listener at the pointer hears it, once per move the
++    /// window reports, so attach it only while it is needed; a move with the button down is [`Self::on_drag`].
++    #[must_use]
++    pub fn on_pointer_move(self, map: impl Fn(f32, f32) -> Msg + Send + Sync + 'static) -> Self {
++        let handler = Handler::Map(Arc::new(move |data| match data {
++            EventData::PointerMove { x, y } => Some(map(*x, *y)),
++            _ => None,
++        }));
++        self.on_event(handler, EventKind::PointerMove)
++    }
++
+     /// Files dragged from another application over this node (or inside it), dropped on it, or taken away: a drop
+     /// zone. A window with no such node under the pointer gives them to the first one in the tree.
+     #[must_use]
+diff --git a/crates/zelazo-app/src/event.rs b/crates/zelazo-app/src/event.rs
+index bbbe6bf9..1bdfdea0 100644
+--- a/crates/zelazo-app/src/event.rs
++++ b/crates/zelazo-app/src/event.rs
+@@ -233,6 +233,11 @@ pub enum EventData {
+     TextMenu,
+     /// The number a screen reader or a script gives the node (`Element::on_set_value`).
+     SetValue(f64),
++    /// Where the pointer is over the node after a move with no button down (`Element::on_pointer_move`).
++    PointerMove {
++        x: f32,
++        y: f32,
++    },
+ }
+ 
+ /// Files dragged from another application (a file manager) onto a window.
+@@ -277,6 +282,7 @@ impl EventData {
+             Self::NavPress(_) => EventKind::NavPress,
+             Self::TextMenu => EventKind::TextMenu,
+             Self::SetValue(_) => EventKind::SetValue,
++            Self::PointerMove { .. } => EventKind::PointerMove,
+         }
+     }
+ }
+@@ -353,7 +359,8 @@ pub fn role_accepts(role: Role, event: EventKind) -> bool {
+         | EventKind::Slide
+         | EventKind::Shortcut
+         | EventKind::KeyUp
+-        | EventKind::SetValue => !passive,
++        | EventKind::SetValue
++        | EventKind::PointerMove => !passive,
+         EventKind::Change => matches!(
+             role,
+             Role::Checkbox
+diff --git a/crates/zelazo-ir/src/events.rs b/crates/zelazo-ir/src/events.rs
+index d8b28f72..736fe07f 100644
+--- a/crates/zelazo-ir/src/events.rs
++++ b/crates/zelazo-ir/src/events.rs
+@@ -65,10 +65,12 @@ pub enum EventKind {
+     DragScroll,
+     /// The node's number set outright, by an assistive technology or a script and not by the pointer or a key.
+     SetValue,
++    /// The pointer moved over the node or something inside it with no button down, with the position.
++    PointerMove,
+ }
+ 
+ impl EventKind {
+-    const ALL: [Self; 30] = [
++    const ALL: [Self; 31] = [
+         Self::Press,
+         Self::DoublePress,
+         Self::ContextMenu,
+@@ -99,6 +101,7 @@ impl EventKind {
+         Self::WheelZoom,
+         Self::DragScroll,
+         Self::SetValue,
++        Self::PointerMove,
+     ];
+ 
+     /// Changes how another event of the node comes about, and is never sent itself.
+diff --git a/crates/zelazo-shell/src/session/pointer.rs b/crates/zelazo-shell/src/session/pointer.rs
+index de5ccb49..8614b875 100644
+--- a/crates/zelazo-shell/src/session/pointer.rs
++++ b/crates/zelazo-shell/src/session/pointer.rs
+@@ -23,7 +23,8 @@ impl<A: App> Session<A> {
+         // Most moves stay over the same node; only a change of the hovered node is worth a frame.
+         let over = self.harness_mut().hovered_at(x, y).ok().flatten();
+         let runtime = self.harness().runtime();
+-        let reads_pointer = over.as_ref().is_some_and(|key| runtime.view_reads_pointer_over(key));
++        let reads_pointer = over.as_ref().is_some_and(|key| runtime.view_reads_pointer_over(key))
++            || self.harness().hears_pointer_moves_at(x, y);
+         let result = if over.as_ref() == self.harness().runtime().ui().hover.as_ref() && !reads_pointer {
+             Ok(())
+         } else {
+diff --git a/crates/zelazo-test/src/clicks.rs b/crates/zelazo-test/src/clicks.rs
+index e7083061..3faeb155 100644
+--- a/crates/zelazo-test/src/clicks.rs
++++ b/crates/zelazo-test/src/clicks.rs
+@@ -37,7 +37,7 @@ impl HarnessCore {
+             self.pointer = aim.point;
+         }
+         self.sync_pointer();
+-        Ok(())
++        self.tell_pointer_move()
+     }
+ 
+     pub fn pointer_leave(&mut self) {
+diff --git a/crates/zelazo-test/src/hover.rs b/crates/zelazo-test/src/hover.rs
+index e21fca5b..f2badf78 100644
+--- a/crates/zelazo-test/src/hover.rs
++++ b/crates/zelazo-test/src/hover.rs
+@@ -1,9 +1,11 @@
+-//! `EventKind::Hover`: a node hears the pointer come onto it or anything inside it, and leave them all.
++//! `EventKind::Hover`: a node hears the pointer come onto it or anything inside it, and leave them all; and
++//! `EventKind::PointerMove`: it hears the moves in between.
+ 
+ use zelazo_app::EventData;
+ use zelazo_ir::{EventKind, NodeKey};
++use zelazo_layout::Point;
+ 
+-use crate::harness::HarnessCore;
++use crate::{error::HarnessError, harness::HarnessCore};
+ 
+ impl HarnessCore {
+     /// The topmost node at the pointer when it is the hovered node, inside it, or nothing is hovered; else the
+@@ -71,4 +73,26 @@ impl HarnessCore {
+             }
+         }
+     }
++
++    /// Whether a node at this window point hears the moves of the pointer, so that a window delivers each of them.
++    pub fn hears_pointer_moves_at(&self, x: f32, y: f32) -> bool {
++        self.move_listener(Point { x, y }).is_some()
++    }
++
++    /// The nearest node at the point, or above it, that listens for the moves of the pointer.
++    fn move_listener(&self, point: Point) -> Option<NodeKey> {
++        let chain = self.hit_layout()?.hit_chain(point);
++        let mut keys = chain.iter().map(|placed| &placed.key);
++        keys.find(|key| self.handles(key, EventKind::PointerMove)).cloned()
++    }
++
++    pub(crate) fn tell_pointer_move(&mut self) -> Result<(), HarnessError> {
++        let Some((point, key)) = self.pointer.and_then(|point| Some((point, self.move_listener(point)?))) else {
++            return Ok(());
++        };
++        let (x, y) = self.local(&key, point)?;
++        self.dispatch(&key, &EventData::PointerMove { x, y })?;
++        self.dirty = true;
++        Ok(())
++    }
+ }
+diff --git a/crates/zelazo-test/src/pointer.rs b/crates/zelazo-test/src/pointer.rs
+index 0d9596ae..abe55866 100644
+--- a/crates/zelazo-test/src/pointer.rs
++++ b/crates/zelazo-test/src/pointer.rs
+@@ -191,7 +191,7 @@ impl HarnessCore {
+         Ok(layout.get(key).map(|placed| drawn_centre(layout, placed)))
+     }
+ 
+-    fn local(&mut self, key: &NodeKey, point: Point) -> Result<(f32, f32), HarnessError> {
++    pub(crate) fn local(&mut self, key: &NodeKey, point: Point) -> Result<(f32, f32), HarnessError> {
+         self.local_and_size(key, point).map(|(x, y, _)| (x, y))
+     }
+ 
+diff --git a/crates/zelazo-test/tests/all/main.rs b/crates/zelazo-test/tests/all/main.rs
+index 8560338f..4c104ab0 100644
+--- a/crates/zelazo-test/tests/all/main.rs
++++ b/crates/zelazo-test/tests/all/main.rs
+@@ -103,6 +103,7 @@ mod pages;
+ mod pan;
+ mod photo_wall;
+ mod picture_box;
++mod pointer_move;
+ mod pointer_up;
+ mod polyline;
+ mod popup_motion;
+diff --git a/crates/zelazo-test/tests/all/pointer_move.rs b/crates/zelazo-test/tests/all/pointer_move.rs
+new file mode 100644
+index 00000000..c125743a
+--- /dev/null
++++ b/crates/zelazo-test/tests/all/pointer_move.rs
+@@ -0,0 +1,42 @@
++//! A node hears the pointer move over it with no button down (`Element::on_pointer_move`).
++
++use zelazo_app::{App, Element, Task, ViewCx};
++use zelazo_test::{Harness, Selector};
++
++#[derive(Default)]
++struct Canvas {
++    moves: Vec<(f32, f32)>,
++}
++
++impl App for Canvas {
++    type Msg = (f32, f32);
++
++    fn update(&mut self, at: (f32, f32)) -> Task<(f32, f32)> {
++        self.moves.push(at);
++        Task::none()
++    }
++
++    fn view(&self, _: &ViewCx) -> Element<(f32, f32)> {
++        Element::container("page")
++            .fill()
++            .padding(10.0)
++            .child(Element::container("canvas").fill().on_pointer_move(|x, y| (x, y)))
++    }
++}
++
++#[test]
++fn every_move_over_the_node_is_heard_in_its_coordinates_and_none_while_the_button_is_down() {
++    let mut h = Harness::new(Canvas::default()).size(200, 100);
++    h.display_list().unwrap();
++    h.hover(Selector::Point(20.0, 30.0)).unwrap();
++    h.hover(Selector::Point(21.0, 30.0)).unwrap();
++    h.hover(Selector::Point(5.0, 5.0)).unwrap();
++    assert_eq!(
++        h.app().moves,
++        [(10.0, 20.0), (11.0, 20.0)],
++        "the padding is not the canvas"
++    );
++    h.press_down(Selector::Point(30.0, 30.0)).unwrap();
++    h.drag_to(40.0, 30.0).unwrap();
++    assert_eq!(h.app().moves.len(), 2);
++}
+-- 
+2.53.0
+

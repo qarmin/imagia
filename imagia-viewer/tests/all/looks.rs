@@ -1,7 +1,7 @@
 use imagia_viewer::config::{Antialias, Saved};
 use zelazo::app::{Key, WindowPlacement};
 
-use crate::support::{CLEAR, Desk, pixel, png, press, view};
+use crate::support::{CLEAR, CTRL, Desk, chord, pixel, png, press, view};
 
 const fn gray(level: u8) -> [u8; 4] {
     [level, level, level, 255]
@@ -29,7 +29,7 @@ fn the_first_start_shows_the_help_with_the_keys_in_effect() {
     let mut start = desk.start("bindings = { img_next = [\"N\"] }", Some(desk.path("1.png")));
     start.saved = None;
     let mut h = view(start);
-    let keys = h.node_json("help-keys-Next picture").unwrap().to_string();
+    let keys = h.node_json("help-keys-img_next").unwrap().to_string();
     assert!(keys.contains("\"N\""), "{keys}");
     h.click("toggle-help").unwrap();
     assert!(h.rect("help").is_err());
@@ -56,4 +56,17 @@ fn the_state_is_written_when_the_window_closes() {
         (700, 500, 64)
     );
     assert_eq!(saved.image.antialiasing, Antialias::Always, "large pixels were squares");
+}
+
+#[test]
+fn every_look_of_the_window_is_free_of_diagnostics() {
+    let desk = Desk::new(&[("1.png", png(200, 200, CLEAR))]);
+    let mut h = desk.open("1.png");
+    h.assert_clean();
+    h.click("toggle-help").unwrap();
+    h.context_click("area").unwrap();
+    chord(&mut h, Key::Char('c'), CTRL);
+    h.assert_clean();
+    h.click("shade").unwrap();
+    h.assert_clean();
 }

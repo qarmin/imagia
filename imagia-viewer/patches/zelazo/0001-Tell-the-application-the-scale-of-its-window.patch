@@ -1,0 +1,157 @@
+From 55248715cc21d441cf934fd2b28485316f7d2f78 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Rafa=C5=82=20Mikrut?= <rafal.mikrut@freymedical.eu>
+Date: Wed, 23 Dec 2026 20:44:15 +0100
+Subject: [PATCH 1/2] Tell the application the scale of its window
+
+App::window_scaled gets the pixels of the screen per unit of layout before the first window_resized and whenever they change, for an application that places things on pixels (a picture viewer at 1:1).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/zelazo-app/src/runtime.rs            | 11 ++++++++
+ crates/zelazo-app/src/runtime/driven.rs     |  5 ++++
+ crates/zelazo-app/src/runtime/host.rs       | 14 ++++++++++
+ crates/zelazo-test/src/harness.rs           |  1 +
+ crates/zelazo-test/tests/all/window_size.rs | 31 +++++++++++++++++++++
+ 5 files changed, 62 insertions(+)
+
+diff --git a/crates/zelazo-app/src/runtime.rs b/crates/zelazo-app/src/runtime.rs
+index c39b2f33..7f48bb1b 100644
+--- a/crates/zelazo-app/src/runtime.rs
++++ b/crates/zelazo-app/src/runtime.rs
+@@ -76,6 +76,14 @@ pub trait App: 'static {
+         None
+     }
+ 
++    /// The main window shows `scale` pixels of the screen per unit of layout now (once before the first `window_resized`,
++    /// then after a move to another monitor or a zoom): the message that remembers it, or `None`. What an application
++    /// needs that places things on pixels, such as a picture shown pixel for pixel.
++    fn window_scaled(&self, scale: f32) -> Option<Self::Msg> {
++        let _ = scale;
++        None
++    }
++
+     /// The main window gained or lost the keyboard focus: the message that tells the application, or `None`. After a
+     /// system dialog (the permission question of Android) the window gets its focus back, so this is where an
+     /// application asks again what the dialog may have changed.
+@@ -174,6 +182,8 @@ pub struct Runtime<A: App> {
+     zoom: Option<f32>,
+     /// What updates asked of the window manager, until the window took them (see [`Task::window`]).
+     window_requests: Vec<crate::WindowRequest>,
++    /// The pixels per unit of layout [`App::window_scaled`] was last told.
++    window_scale: Option<f32>,
+     /// Where the main window is, as the shell told last.
+     placement: Option<WindowPlacement>,
+     /// A replay feeds the logged messages itself, so the rows in view are not reported again.
+@@ -263,6 +273,7 @@ impl<A: App> Runtime<A> {
+             quit: false,
+             zoom: None,
+             window_requests: Vec::new(),
++            window_scale: None,
+             placement: None,
+             replaying,
+             kept_view: false,
+diff --git a/crates/zelazo-app/src/runtime/driven.rs b/crates/zelazo-app/src/runtime/driven.rs
+index fdc14dc5..8a82eb73 100644
+--- a/crates/zelazo-app/src/runtime/driven.rs
++++ b/crates/zelazo-app/src/runtime/driven.rs
+@@ -45,6 +45,7 @@ pub trait Driven {
+     fn select_window(&mut self, id: WindowId) -> bool;
+     fn close_window(&mut self, id: WindowId) -> bool;
+     fn set_window_size(&mut self, width: f32, height: f32) -> bool;
++    fn set_window_scale(&mut self, scale: f32) -> bool;
+     fn set_window_focused(&mut self, focused: bool) -> bool;
+     fn set_safe_area(&mut self, area: zelazo_ir::Edges<f32>) -> bool;
+     fn set_window_frame(&mut self, frame: crate::WindowFrame) -> bool;
+@@ -185,6 +186,10 @@ impl<A: App> Driven for Runtime<A> {
+         Self::set_window_size(self, width, height)
+     }
+ 
++    fn set_window_scale(&mut self, scale: f32) -> bool {
++        Self::set_window_scale(self, scale)
++    }
++
+     fn set_window_focused(&mut self, focused: bool) -> bool {
+         Self::set_window_focused(self, focused)
+     }
+diff --git a/crates/zelazo-app/src/runtime/host.rs b/crates/zelazo-app/src/runtime/host.rs
+index cc5dedb2..99e77f9c 100644
+--- a/crates/zelazo-app/src/runtime/host.rs
++++ b/crates/zelazo-app/src/runtime/host.rs
+@@ -25,6 +25,20 @@ impl<A: App> Runtime<A> {
+         true
+     }
+ 
++    /// Tells the runtime how many pixels of the screen the main window shows per unit of layout. A change goes to
++    /// [`App::window_scaled`]. Returns whether a message was sent.
++    pub fn set_window_scale(&mut self, scale: f32) -> bool {
++        if self.window_scale.map(f32::to_bits) == Some(scale.to_bits()) {
++            return false;
++        }
++        self.window_scale = Some(scale);
++        let Some(msg) = self.app.window_scaled(scale) else {
++            return false;
++        };
++        self.send(msg);
++        true
++    }
++
+     /// Tells the runtime that the main window gained or lost the focus (see [`App::window_focused`]). Returns whether a
+     /// message was sent.
+     pub fn set_window_focused(&mut self, focused: bool) -> bool {
+diff --git a/crates/zelazo-test/src/harness.rs b/crates/zelazo-test/src/harness.rs
+index 4137dfcf..5f93a1d5 100644
+--- a/crates/zelazo-test/src/harness.rs
++++ b/crates/zelazo-test/src/harness.rs
+@@ -370,6 +370,7 @@ impl HarnessCore {
+         self.follow_runtime();
+         if self.pane_id == zelazo_ir::WindowId::MAIN {
+             let scale = self.scale;
++            self.dirty |= self.runtime.set_window_scale(scale);
+             self.dirty |= self
+                 .runtime
+                 .set_window_size(self.width as f32 / scale, self.height as f32 / scale);
+diff --git a/crates/zelazo-test/tests/all/window_size.rs b/crates/zelazo-test/tests/all/window_size.rs
+index d8cdb6b7..01096044 100644
+--- a/crates/zelazo-test/tests/all/window_size.rs
++++ b/crates/zelazo-test/tests/all/window_size.rs
+@@ -26,6 +26,37 @@ impl App for Sized {
+     }
+ }
+ 
++#[derive(Default)]
++struct Scaled(Vec<f32>);
++
++impl App for Scaled {
++    type Msg = f32;
++
++    fn update(&mut self, scale: f32) -> Task<f32> {
++        self.0.push(scale);
++        Task::none()
++    }
++
++    fn view(&self, _: &ViewCx) -> Element<f32> {
++        Element::container("page")
++    }
++
++    fn window_scaled(&self, scale: f32) -> Option<f32> {
++        Some(scale)
++    }
++}
++
++#[test]
++fn the_scale_arrives_with_the_first_frame_and_only_when_it_changes() {
++    let mut h = Harness::new(Scaled::default()).size(500, 400);
++    h.display_list().unwrap();
++    h.resize(300, 200);
++    h.display_list().unwrap();
++    h.set_scale(1.5);
++    h.display_list().unwrap();
++    assert_eq!(h.app().0, [1.0, 1.5]);
++}
++
+ #[test]
+ fn the_size_arrives_with_the_first_frame_and_with_every_resize_in_units_of_layout() {
+     let mut h = Harness::new(Sized::default()).size(500, 400);
+-- 
+2.53.0
+
