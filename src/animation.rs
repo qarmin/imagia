@@ -219,7 +219,7 @@ pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) 
 }
 
 pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Frame>> {
-    let frames = match format {
+    let frames: Result<Vec<Frame>> = match format {
         #[cfg(feature = "gif")]
         Format::Gif => crate::codecs::gif_frames(bytes, options),
         #[cfg(feature = "png")]
@@ -244,9 +244,9 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
             let (image, _) = crate::codecs::decode(format, bytes, options)?;
             Ok(vec![Frame { image, delay_ms: 0 }])
         }
-    }?;
+    };
     let finish = Finish::of_file(format, bytes, options);
-    Ok(frames.into_iter().map(|frame| finish.apply(frame)).collect())
+    Ok(frames?.into_iter().map(|frame| finish.apply(frame)).collect())
 }
 
 /// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP and JPEG XL have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).

@@ -30,6 +30,7 @@ pub fn default_options() -> Options {
 }
 
 /// `Limits::check` for sizes read as `usize` (text headers): a side above `u32::MAX` is refused instead of being cut to its low bits.
+#[cfg(any(feature = "fits", feature = "xbm", feature = "xpm"))]
 pub(crate) fn check_size(
     options: &Options,
     width: usize,

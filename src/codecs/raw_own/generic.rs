@@ -38,6 +38,7 @@ fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
 
 /// Whether the file has a directory this decoder can read as sensor data; a TIFF whose `Make` is a raw maker's but
 /// that has none (a scanner of the same company) is a plain picture.
+#[cfg(feature = "tiff")]
 pub(super) fn has_raw_directory(tiff: &Tiff<'_>) -> bool {
     tiff.all_ifds().is_ok_and(|ifds| raw_ifd(tiff, &ifds).is_some())
 }

@@ -30,7 +30,7 @@
 
 extern crate alloc;
 
-#[cfg(not(feature = "std"))]
+#[cfg(all(not(feature = "std"), any(feature = "jpeg", feature = "jpeg-ls")))]
 use prelude::*;
 // with `std` the standard library does what these crates do for a build without it
 #[cfg(all(feature = "std", feature = "alloc"))]
