@@ -125,6 +125,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### OpenEXR
+- RGBA files hold colours premultiplied by alpha; `decode` returns them as stored and the encoder stores the straight colours of `Image` unchanged, so transparent pictures look darker than in OpenImageIO after a conversion to PNG and wrong in other programs after a conversion from PNG. TODO decision: divide and multiply by alpha in `decode`, `decode_float` and `encode` (loses the colour of glows, alpha 0 with colour) or offer it as an option.
+- `decode` gives the data window, OpenImageIO converts to the display window (pads with black or crops). TODO decision: keep, or report both windows in `info`.
 - DWAA/DWAB encoder: own quantisation (Annex K tables scaled by level/100000, `ExrCompression::DwaaWith` and `DwabWith`, not OpenEXR's tables, so the same level gives another size and error), FLOAT channels not lossy; compare size and PSNR with OpenEXR's encoder. A test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
 
 ### DDS
