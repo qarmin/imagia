@@ -245,7 +245,7 @@ fuzz-seeds:
     bash scripts/seed_by_format.sh
 
 ## checks
-# the no_std build: every capable format alone and together without `std` (host and aarch64-unknown-none)
+# the no_std build: every capable format alone and together without `std` (host, aarch64-unknown-none and 32-bit x86)
 [group('test')]
 check-no-std:
     bash scripts/check_no_std.sh
@@ -335,7 +335,14 @@ _cli_target dest:
 [group('test')]
 test-armv7 filter="":
     CARGO_TARGET_DIR=target/armv7-tests RUSTFLAGS="" cargo zigbuild --tests --all-features -p imagia --profile release-checked --target armv7-unknown-linux-musleabihf
-    scripts/run_armv7_tests.sh target/armv7-tests "{{ filter }}"
+    scripts/run_32bit_tests.sh target/armv7-tests qemu-arm "{{ filter }}"
+
+# The same for 32-bit x86, which this CPU runs itself: the quicker way to catch `usize` overflows and code that assumes x86_64
+[group('test')]
+test-i686 filter="":
+    rustup target add i686-unknown-linux-musl
+    CARGO_TARGET_DIR=target/i686-tests RUSTFLAGS="" cargo zigbuild --tests --all-features -p imagia --profile release-checked --target i686-unknown-linux-musl
+    scripts/run_32bit_tests.sh target/i686-tests "" "{{ filter }}"
 
 # Runs the armv7 build of the CLI under qemu-arm (default `roundtrip`), to catch 32-bit ARM failures without a board; times under qemu mean nothing
 [group('cli')]

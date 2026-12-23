@@ -175,7 +175,6 @@ The renderer is a replacement for resvg on files, but the public surface is `Dec
 - `jxl` (brotli-decompressor needs `std::io` for `brob` boxes: use its slice API or leave the boxes out), `heif` (the same crate for `unci`, plus threads) and `raw`, `proc`, `resize`, `svg`, `avif`, `dicom-rs` still need `std`; `jxl` and `heif` are the ones worth porting.
 - `simd-adler32` has no run time detection without `std`: an own checksum (AVX2 chosen with `cpu_has!`) in `vendor/fdeflate` would keep PNG and TIFF inflate as fast as with `std`.
 - No benchmark of a no_std build against the std one yet (`libm` against the platform maths in the lossy encoders and the colour conversions).
-- 32-bit x86 without `std` does not compile (found by winko, blocks its 32-bit `gdiplus` and `windowscodecs`): `xcr0` in `src/cpu.rs` names `core::arch::x86_64::_xgetbv`, but only its caller is limited to `x86_64`. Fix: `#[cfg(target_arch = "x86_64")]` on `xcr0` (checked: it compiles then, with three unused warnings about `detect` and `cpu_has!` to silence); add an i686 target to `scripts/check_no_std.sh`. Reproduce: `cargo check --lib --no-default-features --features alloc,png,jpeg,gif,bmp,tiff --target i686-pc-windows-gnu`.
 
 ## Performance
 

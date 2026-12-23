@@ -47,6 +47,7 @@ mod auxiliary;
 mod avx2;
 pub mod codecs;
 mod collections;
+#[cfg(target_arch = "x86_64")]
 mod cpu;
 mod custom;
 mod decode;
