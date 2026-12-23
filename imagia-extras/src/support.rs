@@ -28,3 +28,26 @@ pub fn default_options() -> Options {
         partial: false,
     }
 }
+
+/// `Limits::check` for sizes read as `usize` (text headers): a side above `u32::MAX` is refused instead of being cut to its low bits.
+pub(crate) fn check_size(
+    options: &Options,
+    width: usize,
+    height: usize,
+    channels: usize,
+    bytes_per_sample: usize,
+) -> imagia::Result<()> {
+    let side = |what, value: usize| {
+        u32::try_from(value).map_err(|_| Error::LimitExceeded {
+            what,
+            value: value as u64,
+            limit: u64::from(options.limits.max_side),
+        })
+    };
+    options.limits.check(
+        side("width", width)?,
+        side("height", height)?,
+        channels,
+        bytes_per_sample,
+    )
+}

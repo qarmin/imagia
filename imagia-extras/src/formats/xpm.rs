@@ -6,7 +6,10 @@ use std::{collections::HashMap, fmt::Write as _};
 
 use imagia::{ColorType, Error, Image, Pixels, Result};
 
-use crate::{Options, support::unsupported};
+use crate::{
+    Options,
+    support::{check_size, unsupported},
+};
 
 const CODEC: &str = "xpm";
 const ALPHABET: &[u8] = b" .XoO+@#$%&*=-;:>,<1234567890qwertyuipasdfghjklzxcvbnmMNBVCZASDFGHJKLPIUYTREWQ!~^/()_`'][{}|";
@@ -270,7 +273,7 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
     if w == 0 || h == 0 || colors == 0 || !(1..=8).contains(&cpp) || colors > 1 << 20 {
         return Err(corrupt("bad header values"));
     }
-    options.limits.check(w as u32, h as u32, 4, 1)?;
+    check_size(options, w, h, 4, 1)?;
     let palette_lines = lines.get(1..1 + colors).ok_or_else(|| corrupt("truncated palette"))?;
     let rows = lines
         .get(1 + colors..1 + colors + h)

@@ -5,7 +5,7 @@ use imagia::{ColorType, Image, Pixels, Result};
 
 use crate::{
     Options,
-    support::{corrupt, unsupported},
+    support::{check_size, corrupt, unsupported},
 };
 
 const CODEC: &str = "xbm";
@@ -25,7 +25,7 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
     if w == 0 || h == 0 {
         return Err(corrupt(CODEC, "empty image"));
     }
-    options.limits.check(w as u32, h as u32, 1, 1)?;
+    check_size(options, w, h, 1, 1)?;
     let (declaration, rest) = text.split_once('{').ok_or_else(|| corrupt(CODEC, "no data array"))?;
     let body = rest.split_once('}').ok_or_else(|| corrupt(CODEC, "no data array"))?.0;
     let x10 = declaration.contains("short");
