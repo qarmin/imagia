@@ -399,7 +399,7 @@ fn is_bmp(bytes: &[u8]) -> bool {
         && bytes.get(14..18).is_some_and(|h| {
             matches!(
                 u32::from_le_bytes([h[0], h[1], h[2], h[3]]),
-                12 | 40 | 52 | 56 | 64 | 108 | 124
+                12 | 16 | 40 | 52 | 56 | 64 | 108 | 124
             )
         })
 }

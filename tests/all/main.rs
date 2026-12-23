@@ -13,6 +13,7 @@ mod avif_regressions;
 mod avif_sequence;
 mod bmp_damaged_files;
 mod bmp_dib;
+mod bmp_os2;
 mod carve_partial;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod cmyk_image;
