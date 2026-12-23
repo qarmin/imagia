@@ -79,6 +79,7 @@ mod high_bit_depth;
 mod htj2k_openjph;
 mod icc;
 mod icc_convert;
+mod icc_lut_lcms;
 mod icc_reference;
 mod icc_transform;
 mod icon_selection;

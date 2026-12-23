@@ -18,6 +18,7 @@ Everything here is run from the repository root. Python scripts run with `python
 - `make_bc_fixtures.py` - BC6H and BC7 blocks with Pillow's decoding (`tests/data/bc*.dds`).
 - `make_exr_fixtures.sh`, `make_float_fixtures.sh` - EXR per compression and the same half-float picture as PFM, FITS and TIFF (oiiotool).
 - `make_tiff_variants.sh` - corpus TIFFs re-encoded by tiffcp.
+- `make_icc_lut_fixtures.py` - ICC profiles with every kind of lookup table and the colours lcms2 gives for them (`tests/data/icc_lut`).
 - `make_psd_zip_fixtures.py` - PSD files with raw, ZIP and ZIP-with-prediction image data.
 - `make_metadata_fixtures.py` - tiny images with EXIF, ICC and XMP in `tests/metadata`.
 - `charls_jlsenc.cpp`, `charls_jlsdec.cpp` - CharLS encoder (near, interleave, HP transform, mapping table) and decoder on its C++ API, for `tests/data/jpegls/charls_*` and checking our JPEG-LS writer: build CharLS (github team-charls/charls, `cmake -DBUILD_SHARED_LIBS=OFF`) in `tmp/tools/src/charls`, then `g++ -O2 -std=c++17 -DCHARLS_STATIC -I tmp/tools/src/charls/include scripts/charls_jlsenc.cpp tmp/tools/src/charls/build/libcharls.a -o tmp/tools/bin/charls_jlsenc`. The `thorfdbg_*` JPEG-LS, `tests/data/jpeg_lossless/` and `tests/data/jpeg_hierarchical/` files come from Thomas Richter's libjpeg (github thorfdbg/libjpeg, `make final`; `-p` needs `Tables::QuantizationTableIndexOf` to return 0 or 1 instead of throwing when there is no DQT), commands in the test files.
