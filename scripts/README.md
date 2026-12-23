@@ -14,6 +14,7 @@ Everything here is run from the repository root. Python scripts run with `python
 
 - `make_animation_fixtures.py` - `tests/animation/{keep,clear}.{gif,png,webp}`.
 - `make_webp_anim_fixtures.sh` - animated WebP with every dispose/blend combination (cwebp, webpmux).
+- `make_colr_fixtures.py` - fonts with colour glyphs (`COLR` versions 0 and 1) and their drawing by Skia (`tests/data/svg_colr`), needs `uv`.
 - `make_jxl_libjxl_fixtures.sh` - JPEG XL files with rarely used cjxl options and their decoding by djxl (`tests/data/jxl_libjxl`).
 - `make_bc_fixtures.py` - BC6H and BC7 blocks with Pillow's decoding (`tests/data/bc*.dds`).
 - `make_exr_fixtures.sh`, `make_float_fixtures.sh` - EXR per compression and the same half-float picture as PFM, FITS and TIFF (oiiotool).

@@ -4,7 +4,7 @@
 use alloc::sync::Arc;
 use std::{collections::HashMap, path::Path as FsPath, sync::OnceLock};
 
-use fontdb::{Database, Family, ID, Query, Source};
+use fontdb::{Database, FaceInfo, Family, ID, Query, Source};
 use skrifa::{
     DrawMemory, Tag,
     font::{Font, Variation},
@@ -114,11 +114,16 @@ impl SvgFonts {
     /// Loads a font under `family`; `weight` and `style` override what the file says.
     pub(super) fn add_face(&mut self, family: &str, weight: Option<u16>, style: Option<fontdb::Style>, data: Vec<u8>) {
         let db = Arc::make_mut(&mut self.db);
-        for id in db.load_font_source(Source::Binary(Arc::new(data))) {
-            let Some(mut info) = db.face(id).cloned() else {
-                continue;
-            };
+        let source = Source::Binary(Arc::new(data));
+        let ids = db.load_font_source(source.clone());
+        let mut faces: Vec<FaceInfo> = ids.iter().filter_map(|&id| db.face(id).cloned()).collect();
+        for id in ids {
             db.remove_face(id);
+        }
+        if faces.is_empty() {
+            faces.extend(nameless_face(source));
+        }
+        for mut info in faces {
             info.families = vec![(family.to_owned(), fontdb::Language::English_UnitedStates)];
             if let Some(weight) = weight {
                 info.weight = fontdb::Weight(weight);
@@ -129,6 +134,23 @@ impl SvgFonts {
             db.push_face_info(info);
         }
     }
+}
+
+/// A usable font that `fontdb` refuses because subsetting took its family or PostScript name.
+fn nameless_face(source: Source) -> Option<FaceInfo> {
+    let Source::Binary(data) = &source else { return None };
+    metrics_of(&Font::new(data.clone(), 0)?)?;
+    Some(FaceInfo {
+        id: ID::dummy(),
+        source,
+        index: 0,
+        families: Vec::new(),
+        post_script_name: String::new(),
+        style: fontdb::Style::Normal,
+        weight: fontdb::Weight::NORMAL,
+        stretch: fontdb::Stretch::Normal,
+        monospaced: false,
+    })
 }
 
 /// Installed families that commonly stand for the CSS generic families, the best known first.

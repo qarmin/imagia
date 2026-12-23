@@ -24,6 +24,11 @@
 - Workaround: `tests/all/htj2k_openjph.rs` compares with the master build only.
 - Status: pitfall, not a bug. OpenJPH master refuses a codestream with several quality layers ("The current implementation supports 1 quality layer only"), so `Htj2kLossyRefinedLayers` streams cannot be read back by it; the test compares them with our own single-layer decode and skips the OpenJPH step.
 
+## fontdb 0.24.0 (font lookup of SVG text)
+
+- Status: to report. A font without a family name or a PostScript name (name IDs 1 or 16 and 6) is refused as `UnnamedFont`; tools that subset web fonts often remove them, and a caller who gives the family (`@font-face`) needs neither. Example: `tests/data/svg_colr/colr0.ttf` has no PostScript name.
+- Workaround: `nameless_face` in `src/codecs/svg/text/fonts.rs` registers such a font of an `@font-face` rule itself; fonts of `SvgFonts::with_data` and the system stay out, nothing could name them.
+
 ## Pillow 12.1.1 (DDS reader, signed BC6H)
 
 - Status: pitfall, probably a bug (not reported, check first with a current Pillow). Delta modes of `DXGI_FORMAT_BC6H_SF16` blocks: when base plus delta wraps below the endpoint width Pillow does not sign extend the sum, bcdec (imagecodecs 2026.11) and our decoder do; random signed blocks differ in about half the samples of every delta mode, modes with raw endpoints agree. Pillow also clamps BC6H to 8-bit RGB.

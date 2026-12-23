@@ -13,6 +13,8 @@ const WOFF_ENTRY: usize = 20;
 const SFNT_HEADER: usize = 12;
 const SFNT_ENTRY: usize = 16;
 const TABLE_ALIGN: usize = 4;
+/// More tables do not fit the 16-bit search fields of the sfnt header.
+const MAX_TABLES: usize = u16::MAX as usize / SFNT_ENTRY;
 const URL_OPEN: &str = "url(";
 const BOLD: u16 = 700;
 const REGULAR: u16 = 400;
@@ -51,6 +53,9 @@ fn sfnt_of(bytes: Vec<u8>) -> Option<Vec<u8>> {
 fn unpack_woff(woff: &[u8]) -> Option<Vec<u8>> {
     let flavor = woff.get(4..8)?;
     let tables = usize::from(be16(woff, 12)?);
+    if tables > MAX_TABLES {
+        return None;
+    }
     let mut records = Vec::with_capacity(tables);
     let mut offset = SFNT_HEADER + tables * SFNT_ENTRY;
     let mut bodies = Vec::with_capacity(tables);

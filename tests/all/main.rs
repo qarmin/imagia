@@ -205,6 +205,7 @@ mod svg;
 #[cfg(feature = "svg")]
 mod svg_animation;
 mod svg_animation_values;
+mod svg_colr;
 mod svg_css;
 mod svg_filters;
 mod svg_hostile;
