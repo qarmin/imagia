@@ -5,6 +5,7 @@
 pub(crate) mod ans;
 pub(crate) mod bitreader;
 mod blend;
+mod canvas;
 mod colour;
 mod compose;
 mod container;
@@ -18,6 +19,7 @@ pub(crate) mod modular;
 mod noise;
 mod patches;
 mod prefix;
+mod render;
 mod splines;
 pub(crate) mod still;
 mod upsample;
