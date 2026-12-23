@@ -387,18 +387,6 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
     }
 }
 
-#[allow(dead_code, reason = "the fields are read only with the rla feature")]
-pub(crate) struct RlaHeader {
-    pub width: usize,
-    pub height: usize,
-    pub colors: usize,
-    pub mattes: usize,
-    pub bits: usize,
-    pub matte_bits: usize,
-    pub storage: usize,
-    pub matte_storage: usize,
-}
-
 fn is_pnm(bytes: &[u8]) -> bool {
     matches!(
         bytes,
