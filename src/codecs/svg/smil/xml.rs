@@ -17,7 +17,21 @@ pub(in crate::codecs::svg) struct Changes {
 
 pub(in crate::codecs::svg) fn write(root: Node, changes: &HashMap<NodeId, Changes>) -> String {
     let mut out = String::new();
-    element(root, changes, &mut out);
+    // a stack of its own: a document may nest deeper than the thread's stack allows
+    let mut open = vec![(open_tag(root, changes, &mut out), root.first_child())];
+    while let Some((name, next)) = open.last_mut() {
+        let Some(child) = *next else {
+            let _ = write!(out, "</{name}>");
+            open.pop();
+            continue;
+        };
+        *next = child.next_sibling();
+        match child.node_type() {
+            NodeType::Element => open.push((open_tag(child, changes, &mut out), child.first_child())),
+            NodeType::Text => escape(child.text().unwrap_or_default(), &mut out),
+            _ => {}
+        }
+    }
     out
 }
 
@@ -44,7 +58,8 @@ fn prefixed(node: Node, namespace: Option<&str>, local: &str) -> String {
     }
 }
 
-fn element(node: Node, changes: &HashMap<NodeId, Changes>, out: &mut String) {
+/// Writes the start tag of `node` and returns its name.
+fn open_tag(node: Node, changes: &HashMap<NodeId, Changes>, out: &mut String) -> String {
     let tag = node.tag_name();
     let name = prefixed(node, tag.namespace(), tag.name());
     let _ = write!(out, "<{name}");
@@ -98,14 +113,7 @@ fn element(node: Node, changes: &HashMap<NodeId, Changes>, out: &mut String) {
         }
     }
     out.push('>');
-    for child in node.children() {
-        match child.node_type() {
-            NodeType::Element => element(child, changes, out),
-            NodeType::Text => escape(child.text().unwrap_or_default(), out),
-            _ => {}
-        }
-    }
-    let _ = write!(out, "</{name}>");
+    name
 }
 
 fn append_style(value: &mut String, declarations: &[(String, String)]) {

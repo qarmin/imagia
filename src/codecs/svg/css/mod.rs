@@ -3,18 +3,24 @@
 use core::fmt;
 
 mod selector;
+mod selector_parse;
 mod stream;
 mod tokenizer;
 
 pub(super) use selector::*;
-use stream::Stream;
+use selector_parse::parse;
+pub(super) use stream::Stream;
+
+const IMPORTANT: &str = "important";
+
+/// Why a piece of a style sheet is skipped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error {
     UnexpectedEndOfStream,
-    InvalidIdent(TextPos),
-    InvalidComment(TextPos),
-    InvalidValue(TextPos),
-    InvalidByte { expected: u8, actual: u8, pos: TextPos },
+    InvalidIdent,
+    InvalidComment,
+    InvalidValue,
+    InvalidByte,
     SelectorMissing,
     UnexpectedSelector,
     UnexpectedCombinator,
@@ -22,60 +28,6 @@ pub enum Error {
     InvalidLanguagePseudoClass,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::UnexpectedEndOfStream => {
-                write!(f, "unexpected end of stream")
-            }
-            Self::InvalidIdent(pos) => {
-                write!(f, "invalid ident at {pos}")
-            }
-            Self::InvalidComment(pos) => {
-                write!(f, "invalid comment at {pos}")
-            }
-            Self::InvalidValue(pos) => {
-                write!(f, "invalid value at {pos}")
-            }
-            Self::InvalidByte { expected, actual, pos } => {
-                write!(f, "expected '{}' not '{}' at {}", expected as char, actual as char, pos)
-            }
-            Self::SelectorMissing => {
-                write!(f, "selector missing")
-            }
-            Self::UnexpectedSelector => {
-                write!(f, "unexpected selector")
-            }
-            Self::UnexpectedCombinator => {
-                write!(f, "unexpected combinator")
-            }
-            Self::InvalidAttributeSelector => {
-                write!(f, "invalid or unsupported attribute selector")
-            }
-            Self::InvalidLanguagePseudoClass => {
-                write!(f, "invalid language pseudo-class")
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TextPos {
-    pub row: u32,
-    pub col: u32,
-}
-
-impl TextPos {
-    pub fn new(row: u32, col: u32) -> Self {
-        Self { row, col }
-    }
-}
-
-impl fmt::Display for TextPos {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.row, self.col)
-    }
-}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Declaration<'a> {
     pub name: &'a str,
@@ -194,12 +146,11 @@ fn consume_at_rule<'a>(
         return Ok(());
     }
 
-    s.skip_bytes(|c| c != b';' && c != b'{');
+    s.skip_to(b";{");
 
     match s.curr_byte()? {
-        b';' => s.advance(1),
         b'{' => consume_block(s),
-        _ => {}
+        _ => s.advance(1),
     }
 
     Ok(())
@@ -288,49 +239,43 @@ fn consume_rule_set<'a>(s: &mut Stream<'a>, rules: &mut Vec<Rule<'a>>) -> Result
 
 fn consume_block(s: &mut Stream<'_>) {
     s.try_consume_byte(b'{');
-    consume_until_block_end(s);
-}
-
-fn consume_until_block_end(s: &mut Stream<'_>) {
-    // Block can have nested blocks, so we have to check for matching braces.
-    // We simply counting the number of opening braces, which is incorrect,
-    // since `{` can be inside a string, but it's fine for majority of the cases.
-
-    let mut braces = 0;
-    while !s.at_end() {
-        match s.curr_byte_unchecked() {
-            b'{' => {
-                braces += 1;
-            }
-            b'}' => {
-                if braces == 0 {
-                    break;
-                }
-                braces -= 1;
-            }
-            _ => {}
-        }
-
-        s.advance(1);
-    }
-
+    s.skip_to(&[]);
     s.try_consume_byte(b'}');
 }
 
+/// The declarations up to the end of the block, whose `}` stays; invalid ones and nested rules are skipped.
 fn consume_declarations<'a>(s: &mut Stream<'a>) -> Vec<Declaration<'a>> {
     let mut declarations = Vec::new();
-
-    while !s.at_end() && s.curr_byte() != Ok(b'}') {
-        if let Ok(declaration) = consume_declaration(s) {
-            declarations.push(declaration);
-        } else {
-            consume_until_block_end(s);
-            break;
-        }
+    while let Some(declaration) = next_declaration(s) {
+        declarations.push(declaration);
     }
-
     declarations
 }
+
+/// The next valid declaration before the end of the block or of the text.
+fn next_declaration<'a>(s: &mut Stream<'a>) -> Option<Declaration<'a>> {
+    loop {
+        let _ = s.skip_spaces_and_comments();
+        match s.curr_byte().ok()? {
+            b'}' => return None,
+            b';' => {
+                s.advance(1);
+                continue;
+            }
+            _ => {}
+        }
+        let start = *s;
+        if let Ok(declaration) = consume_declaration(s) {
+            return Some(declaration);
+        }
+        *s = start;
+        s.skip_to(b";{");
+        if s.curr_byte() == Ok(b'{') {
+            consume_block(s);
+        }
+    }
+}
+
 pub struct DeclarationTokenizer<'a> {
     stream: Stream<'a>,
 }
@@ -347,17 +292,13 @@ impl<'a> Iterator for DeclarationTokenizer<'a> {
     type Item = Declaration<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let _ = self.stream.skip_spaces_and_comments();
-
-        if self.stream.at_end() {
-            return None;
-        }
-
-        if let Ok(v) = consume_declaration(&mut self.stream) {
-            Some(v)
-        } else {
-            self.stream.jump_to_end();
-            None
+        loop {
+            if let Some(declaration) = next_declaration(&mut self.stream) {
+                return Some(declaration);
+            }
+            // a stray brace does not end a `style` attribute
+            self.stream.curr_byte().ok()?;
+            self.stream.advance(1);
         }
     }
 }
@@ -394,23 +335,13 @@ fn consume_declaration<'a>(s: &mut Stream<'a>) -> Result<Declaration<'a>, Error>
     if s.curr_byte() == Ok(b'!') {
         s.advance(1);
         s.skip_spaces_and_comments()?;
-        if s.slice_tail().starts_with("important") {
-            s.advance(9);
-            important = true;
-        }
-    }
-
-    s.skip_spaces_and_comments()?;
-
-    while s.curr_byte() == Ok(b';') {
-        s.advance(1);
+        important = s.consume_ident()?.eq_ignore_ascii_case(IMPORTANT);
         s.skip_spaces_and_comments()?;
     }
 
-    s.skip_spaces_and_comments()?;
-
-    if value.is_empty() {
-        return Err(Error::InvalidValue(s.gen_text_pos_from(start)));
+    let ended = matches!(s.curr_byte(), Err(_) | Ok(b';' | b'}'));
+    if value.is_empty() || !ended {
+        return Err(Error::InvalidValue);
     }
 
     Ok(Declaration { name, value, important })
@@ -459,7 +390,7 @@ fn consume_term(s: &mut Stream<'_>) -> Result<(), Error> {
         b'\'' | b'"' => {
             s.consume_string()?;
         }
-        b',' => {
+        b',' | b'/' => {
             s.advance(1);
         }
         _ => {
@@ -467,15 +398,8 @@ fn consume_term(s: &mut Stream<'_>) -> Result<(), Error> {
 
             // Consume function.
             if s.curr_byte() == Ok(b'(') {
-                let mut depth = 0u32;
-                s.skip_bytes(|c| {
-                    match c {
-                        b'(' => depth += 1,
-                        b')' => depth -= 1,
-                        _ => {}
-                    }
-                    depth > 0
-                });
+                s.advance(1);
+                s.skip_to(b")");
                 s.consume_byte(b')')?;
             }
         }

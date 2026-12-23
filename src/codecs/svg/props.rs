@@ -1,6 +1,7 @@
 //! Presentation properties of an element: attributes, `<style>` rules and the `style` attribute merged.
 
 use alloc::borrow::Cow;
+use core::cell::Cell;
 use std::collections::HashMap;
 
 use roxmltree::Node;
@@ -251,6 +252,12 @@ pub(super) fn parse_stylesheets<'a>(root: Node<'a, 'a>) -> StyleSheet<'a> {
         {
             continue;
         }
+        if node
+            .attribute("media")
+            .is_some_and(|query| !css_media::query_matches(query))
+        {
+            continue;
+        }
         for text in node.children().filter_map(|c| c.text()) {
             for part in css_media::applicable(text) {
                 sheet.parse_more(part);
@@ -299,7 +306,7 @@ fn insert<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &str, value: 
     }
 }
 
-/// Declarations that apply to `node` in cascade order (a later one wins): rules, then `style`; `!important` last.
+/// Declarations that apply to `node` in cascade order (a later one wins): rules, then `style`; then the `!important` ones of both.
 fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut(&'a str, &'a str)) {
     let element = XmlElement(node);
     for important in [false, true] {
@@ -308,8 +315,8 @@ fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut
                 apply(declaration.name, declaration.value);
             }
         }
-        if !important && let Some(style) = node.attribute("style") {
-            for declaration in DeclarationTokenizer::from(style) {
+        if let Some(style) = node.attribute("style") {
+            for declaration in DeclarationTokenizer::from(style).filter(|d| d.important == important) {
                 apply(declaration.name, declaration.value);
             }
         }
@@ -317,10 +324,17 @@ fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut
 }
 
 /// The inherited value of the custom property `name` as seen from `node`, its references resolved where it is declared.
-fn custom_property(node: Node<'_, '_>, sheet: &StyleSheet<'_>, name: &str, depth: u32) -> Option<String> {
+fn custom_property(
+    node: Node<'_, '_>,
+    sheet: &StyleSheet<'_>,
+    name: &str,
+    depth: u32,
+    lookups_left: &Cell<u32>,
+) -> Option<String> {
     if depth > css_var::MAX_DEPTH {
         return None;
     }
+    lookups_left.set(lookups_left.get().checked_sub(1)?);
     let (owner, raw) = node.ancestors().filter(Node::is_element).find_map(|ancestor| {
         let mut found = None;
         cascade(ancestor, sheet, |declared, value| {
@@ -330,11 +344,14 @@ fn custom_property(node: Node<'_, '_>, sheet: &StyleSheet<'_>, name: &str, depth
         });
         found.map(|value| (ancestor, value))
     })?;
-    css_var::substitute(raw, &|inner| custom_property(owner, sheet, inner, depth + 1))
+    css_var::substitute(raw, &|inner| {
+        custom_property(owner, sheet, inner, depth + 1, lookups_left)
+    })
 }
 
 fn resolve_references(node: Node<'_, '_>, sheet: &StyleSheet<'_>, map: &mut HashMap<&'static str, Cow<'_, str>>) {
-    let lookup = |name: &str| custom_property(node, sheet, name, 0);
+    let lookups_left = Cell::new(css_var::MAX_LOOKUPS);
+    let lookup = |name: &str| custom_property(node, sheet, name, 0, &lookups_left);
     map.retain(|_, value| {
         if !css_var::contains_reference(value) {
             return true;

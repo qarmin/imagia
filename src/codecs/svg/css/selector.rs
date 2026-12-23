@@ -1,9 +1,47 @@
 // Copyright 2019 the SimpleCSS Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use alloc::borrow::Cow;
 use core::fmt;
 
-use super::tokenizer::{SelectorToken, SelectorTokenizer};
+use super::stream::{ESCAPE, MAX_HEX_DIGITS};
+
+const ID: &str = "id";
+
+/// The text of a name or a string with its escapes (`\:`, `\31 `) replaced.
+fn unescape(text: &str) -> Cow<'_, str> {
+    if !text.contains(ESCAPE) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != ESCAPE {
+            out.push(c);
+            continue;
+        }
+        let (mut code, mut digits) = (0, 0);
+        while digits < MAX_HEX_DIGITS
+            && let Some(digit) = chars.peek().and_then(|c| c.to_digit(16))
+        {
+            code = code * 16 + digit;
+            digits += 1;
+            chars.next();
+        }
+        if digits == 0 {
+            out.extend(chars.next().filter(|c| *c != '\n'));
+            continue;
+        }
+        out.push(
+            char::from_u32(code)
+                .filter(|c| *c != '\0')
+                .unwrap_or(char::REPLACEMENT_CHARACTER),
+        );
+        chars.next_if(char::is_ascii_whitespace);
+    }
+    Cow::Owned(out)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AttributeOperator<'a> {
     Exists,
@@ -17,28 +55,23 @@ pub enum AttributeOperator<'a> {
 
 impl AttributeOperator<'_> {
     pub fn matches(&self, value: &str, case: AttributeCase) -> bool {
-        let fold = |s: &str| -> String {
-            match case {
-                AttributeCase::Sensitive => s.to_owned(),
-                AttributeCase::Insensitive => s.to_ascii_lowercase(),
-            }
-        };
-        let value = fold(value);
-        let value = value.as_str();
+        let fold = |text| fold_case(text, case);
+        let wanted = |v| fold(unescape(v));
+        let value = fold(Cow::Borrowed(value));
         match *self {
             AttributeOperator::Exists => true,
-            AttributeOperator::Matches(v) => value == fold(v),
+            AttributeOperator::Matches(v) => value == wanted(v),
             AttributeOperator::Contains(v) => {
-                let v = fold(v);
+                let v = wanted(v);
                 value.split(' ').any(|s| s == v)
             }
             AttributeOperator::StartsWith(v) => {
-                let v = fold(v);
-                value == v || value.strip_prefix(v.as_str()).is_some_and(|rest| rest.starts_with('-'))
+                let v = wanted(v);
+                value == v || value.strip_prefix(&*v).is_some_and(|rest| rest.starts_with('-'))
             }
-            AttributeOperator::Prefix(v) => !v.is_empty() && value.starts_with(fold(v).as_str()),
-            AttributeOperator::Suffix(v) => !v.is_empty() && value.ends_with(fold(v).as_str()),
-            AttributeOperator::Substring(v) => !v.is_empty() && value.contains(fold(v).as_str()),
+            AttributeOperator::Prefix(v) => !v.is_empty() && value.starts_with(&*wanted(v)),
+            AttributeOperator::Suffix(v) => !v.is_empty() && value.ends_with(&*wanted(v)),
+            AttributeOperator::Substring(v) => !v.is_empty() && value.contains(&*wanted(v)),
         }
     }
 }
@@ -51,6 +84,13 @@ pub enum AttributeCase {
     Insensitive,
 }
 
+fn fold_case(text: Cow<'_, str>, case: AttributeCase) -> Cow<'_, str> {
+    match case {
+        AttributeCase::Sensitive => text,
+        AttributeCase::Insensitive => Cow::Owned(text.to_ascii_lowercase()),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Nth {
     pub step: i32,
@@ -58,7 +98,7 @@ pub struct Nth {
 }
 
 impl Nth {
-    const FIRST: Self = Self { step: 0, offset: 1 };
+    pub(super) const FIRST: Self = Self { step: 0, offset: 1 };
 
     pub fn parse(text: &str) -> Option<Self> {
         let text: String = text
@@ -146,13 +186,14 @@ pub trait Element: Sized {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum SimpleSelectorType<'a> {
+pub(super) enum SimpleSelectorType<'a> {
     Type(&'a str),
     Universal,
 }
 
 #[derive(Clone, PartialEq, Debug)]
-enum SubSelector<'a> {
+pub(super) enum SubSelector<'a> {
+    Id(&'a str),
     Attribute(&'a str, AttributeOperator<'a>, AttributeCase),
     PseudoClass(PseudoClass<'a>),
     Match(MatchList, Vec<SimpleSelector<'a>>),
@@ -163,7 +204,7 @@ enum SubSelector<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum HasRelation {
+pub(super) enum HasRelation {
     Descendant,
     Child,
     AdjacentSibling,
@@ -171,7 +212,7 @@ enum HasRelation {
 }
 
 impl HasRelation {
-    fn split(text: &str) -> (Self, &str) {
+    pub(super) fn split(text: &str) -> (Self, &str) {
         let text = text.trim_start();
         [
             ('>', Self::Child),
@@ -191,7 +232,17 @@ impl HasRelation {
             Self::GeneralSibling => {
                 core::iter::successors(element.next_sibling_element(), Element::next_sibling_element).any(|e| any(&e))
             }
-            Self::Descendant => children(element).any(|c| any(&c) || Self::Descendant.matches(list, &c)),
+            Self::Descendant => {
+                let mut open: Vec<E> = element.first_child_element().into_iter().collect();
+                while let Some(e) = open.pop() {
+                    if any(&e) {
+                        return true;
+                    }
+                    open.extend(e.next_sibling_element());
+                    open.extend(e.first_child_element());
+                }
+                false
+            }
         }
     }
 }
@@ -218,9 +269,9 @@ pub enum MatchList {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct SimpleSelector<'a> {
-    kind: SimpleSelectorType<'a>,
-    subselectors: Vec<SubSelector<'a>>,
+pub(super) struct SimpleSelector<'a> {
+    pub kind: SimpleSelectorType<'a>,
+    pub subselectors: Vec<SubSelector<'a>>,
 }
 
 impl SimpleSelector<'_> {
@@ -231,7 +282,7 @@ impl SimpleSelector<'_> {
 
         for sub in &self.subselectors {
             match sub {
-                SubSelector::Attribute("id", ..) => spec[0] = spec[0].saturating_add(1),
+                SubSelector::Id(_) => spec[0] = spec[0].saturating_add(1),
                 SubSelector::Match(MatchList::Where, _) => {}
                 SubSelector::NthOf(_, _, list) => {
                     spec[1] = spec[1].saturating_add(1);
@@ -263,7 +314,7 @@ impl SimpleSelector<'_> {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Combinator {
+pub(super) enum Combinator {
     None,
     Descendant,
     Child,
@@ -272,13 +323,13 @@ enum Combinator {
 }
 
 #[derive(Clone, Debug)]
-struct Component<'a> {
-    combinator: Combinator,
-    selector: SimpleSelector<'a>,
+pub(super) struct Component<'a> {
+    pub combinator: Combinator,
+    pub selector: SimpleSelector<'a>,
 }
 #[derive(Clone, Debug)]
 pub struct Selector<'a> {
-    components: Vec<Component<'a>>,
+    pub(super) components: Vec<Component<'a>>,
 }
 
 impl Selector<'_> {
@@ -299,62 +350,48 @@ impl Selector<'_> {
             "the first component must not have a combinator"
         );
 
-        self.matches_impl(self.components.len() - 1, element)
+        self.outcome(self.components.len() - 1, element) == Outcome::Matched
     }
 
-    fn matches_impl<E: Element>(&self, idx: usize, element: &E) -> bool {
+    /// Matches the components up to `idx` from right to left. A failure says how far back another try can help, so chains of combinators do not try every combination of ancestors and siblings.
+    fn outcome<E: Element>(&self, idx: usize, element: &E) -> Outcome {
         let component = &self.components[idx];
-
         if !match_selector(&component.selector, element) {
-            return false;
+            return Outcome::TryNextCandidate;
         }
-
+        let step: fn(&E) -> Option<E> = match component.combinator {
+            Combinator::None => return Outcome::Matched,
+            Combinator::Descendant | Combinator::Child => E::parent_element,
+            Combinator::AdjacentSibling | Combinator::GeneralSibling => E::prev_sibling_element,
+        };
+        let mut candidate = step(element);
+        while let Some(e) = candidate {
+            let outcome = self.outcome(idx - 1, &e);
+            match (outcome, component.combinator) {
+                (Outcome::Matched | Outcome::Hopeless, _) | (_, Combinator::AdjacentSibling) => return outcome,
+                (_, Combinator::Child) | (Outcome::TryNextAncestor, Combinator::GeneralSibling) => {
+                    return Outcome::TryNextAncestor;
+                }
+                _ => {}
+            }
+            candidate = step(&e);
+        }
         match component.combinator {
-            Combinator::Descendant => {
-                let mut parent = element.parent_element();
-                while let Some(e) = parent {
-                    if self.matches_impl(idx - 1, &e) {
-                        return true;
-                    }
-
-                    parent = e.parent_element();
-                }
-
-                false
-            }
-            Combinator::Child => {
-                if let Some(parent) = element.parent_element()
-                    && self.matches_impl(idx - 1, &parent)
-                {
-                    return true;
-                }
-
-                false
-            }
-            Combinator::AdjacentSibling => {
-                if let Some(prev) = element.prev_sibling_element()
-                    && self.matches_impl(idx - 1, &prev)
-                {
-                    return true;
-                }
-
-                false
-            }
-            Combinator::GeneralSibling => {
-                let mut prev = element.prev_sibling_element();
-                while let Some(e) = prev {
-                    if self.matches_impl(idx - 1, &e) {
-                        return true;
-                    }
-
-                    prev = e.prev_sibling_element();
-                }
-
-                false
-            }
-            Combinator::None => true,
+            Combinator::AdjacentSibling | Combinator::GeneralSibling => Outcome::TryNextAncestor,
+            _ => Outcome::Hopeless,
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Matched,
+    /// Another sibling or ancestor in place of this element may still match.
+    TryNextCandidate,
+    /// No sibling can match, only another ancestor.
+    TryNextAncestor,
+    /// The elements to choose from ran out: no other choice further right leaves more of them.
+    Hopeless,
 }
 
 fn nth_step<E: Element>(kind: NthKind, element: &E) -> Option<E> {
@@ -373,6 +410,11 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
 
     for sub in &selector.subselectors {
         match sub {
+            SubSelector::Id(id) => {
+                if !element.attribute_matches(ID, AttributeOperator::Matches(id), AttributeCase::Sensitive) {
+                    return false;
+                }
+            }
             SubSelector::Attribute(name, operator, case) => {
                 if !element.attribute_matches(name, *operator, *case) {
                     return false;
@@ -415,203 +457,6 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
     true
 }
 
-fn split_of(argument: &str) -> Option<(&str, &str)> {
-    let lower = argument.to_ascii_lowercase();
-    let at = lower.find(" of ")?;
-    let (nth, rest) = argument.split_at_checked(at)?;
-    Some((nth, rest.get(" of ".len()..)?))
-}
-
-pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
-    let mut components: Vec<Component<'_>> = Vec::new();
-    let mut combinator = Combinator::None;
-
-    let mut tokenizer = SelectorTokenizer::from(text);
-    for token in &mut tokenizer {
-        let mut add_sub = |sub| {
-            if combinator == Combinator::None && !components.is_empty() {
-                if let Some(ref mut component) = components.last_mut() {
-                    component.selector.subselectors.push(sub);
-                }
-            } else {
-                components.push(Component {
-                    selector: SimpleSelector {
-                        kind: SimpleSelectorType::Universal,
-                        subselectors: vec![sub],
-                    },
-                    combinator,
-                });
-
-                combinator = Combinator::None;
-            }
-        };
-
-        let Ok(token) = token else {
-            return (None, tokenizer.stream.pos());
-        };
-
-        match token {
-            SelectorToken::UniversalSelector => {
-                components.push(Component {
-                    selector: SimpleSelector {
-                        kind: SimpleSelectorType::Universal,
-                        subselectors: Vec::new(),
-                    },
-                    combinator,
-                });
-
-                combinator = Combinator::None;
-            }
-            SelectorToken::TypeSelector(ident) => {
-                components.push(Component {
-                    selector: SimpleSelector {
-                        kind: SimpleSelectorType::Type(ident),
-                        subselectors: Vec::new(),
-                    },
-                    combinator,
-                });
-
-                combinator = Combinator::None;
-            }
-            SelectorToken::ClassSelector(ident) => {
-                add_sub(SubSelector::Attribute(
-                    "class",
-                    AttributeOperator::Contains(ident),
-                    AttributeCase::Sensitive,
-                ));
-            }
-            SelectorToken::IdSelector(id) => {
-                add_sub(SubSelector::Attribute(
-                    "id",
-                    AttributeOperator::Matches(id),
-                    AttributeCase::Sensitive,
-                ));
-            }
-            SelectorToken::AttributeSelector(name, op, case) => {
-                add_sub(SubSelector::Attribute(name, op, case));
-            }
-            SelectorToken::PseudoClass(ident) => {
-                let class = match ident {
-                    "first-child" => PseudoClass::FirstChild,
-                    "last-child" => PseudoClass::LastChild,
-                    "only-child" => PseudoClass::OnlyChild,
-                    "empty" => PseudoClass::Empty,
-                    "root" => PseudoClass::Root,
-                    "first-of-type" => PseudoClass::NthOfType(Nth::FIRST),
-                    "last-of-type" => PseudoClass::NthLastOfType(Nth::FIRST),
-                    "only-of-type" => PseudoClass::OnlyOfType,
-                    "link" => PseudoClass::Link,
-                    "visited" => PseudoClass::Visited,
-                    "hover" => PseudoClass::Hover,
-                    "active" => PseudoClass::Active,
-                    "focus" => PseudoClass::Focus,
-                    _ => {
-                        return (None, tokenizer.stream.pos());
-                    }
-                };
-
-                // TODO: duplicates
-                // TODO: order
-
-                add_sub(SubSelector::PseudoClass(class));
-            }
-            SelectorToken::LangPseudoClass(lang) => {
-                add_sub(SubSelector::PseudoClass(PseudoClass::Lang(lang)));
-            }
-            SelectorToken::NthPseudoClass(kind, argument) => {
-                if let Some((nth_text, list_text)) = split_of(argument) {
-                    let nth_kind = match kind {
-                        NthKind::Child | NthKind::LastChild => kind,
-                        NthKind::OfType | NthKind::LastOfType => return (None, tokenizer.stream.pos()),
-                    };
-                    let (Some(nth), Some(list)) = (Nth::parse(nth_text), parse_compound_list(list_text)) else {
-                        return (None, tokenizer.stream.pos());
-                    };
-                    add_sub(SubSelector::NthOf(nth_kind, nth, list));
-                    continue;
-                }
-                let Some(nth) = Nth::parse(argument) else {
-                    return (None, tokenizer.stream.pos());
-                };
-                add_sub(SubSelector::PseudoClass(match kind {
-                    NthKind::Child => PseudoClass::NthChild(nth),
-                    NthKind::LastChild => PseudoClass::NthLastChild(nth),
-                    NthKind::OfType => PseudoClass::NthOfType(nth),
-                    NthKind::LastOfType => PseudoClass::NthLastOfType(nth),
-                }));
-            }
-            SelectorToken::ListPseudoClass(kind, argument) => {
-                let (relation, argument) = match kind {
-                    MatchList::Has => HasRelation::split(argument),
-                    _ => (HasRelation::Descendant, argument),
-                };
-                let Some(list) = parse_compound_list(argument) else {
-                    return (None, tokenizer.stream.pos());
-                };
-                add_sub(if kind == MatchList::Has {
-                    SubSelector::Has(relation, list)
-                } else {
-                    SubSelector::Match(kind, list)
-                });
-            }
-            SelectorToken::DescendantCombinator => {
-                combinator = Combinator::Descendant;
-            }
-            SelectorToken::ChildCombinator => {
-                combinator = Combinator::Child;
-            }
-            SelectorToken::GeneralSiblingCombinator => {
-                combinator = Combinator::GeneralSibling;
-            }
-            SelectorToken::AdjacentCombinator => {
-                combinator = Combinator::AdjacentSibling;
-            }
-        }
-    }
-
-    if components.is_empty() {
-        (None, tokenizer.stream.pos())
-    } else if components[0].combinator != Combinator::None {
-        debug_assert_eq!(
-            components[0].combinator,
-            Combinator::None,
-            "the first component must not have a combinator"
-        );
-
-        (None, tokenizer.stream.pos())
-    } else {
-        (Some(Selector { components }), tokenizer.stream.pos())
-    }
-}
-
-/// Compound selectors separated by top-level commas.
-fn parse_compound_list(text: &str) -> Option<Vec<SimpleSelector<'_>>> {
-    let mut depth = 0u32;
-    let mut start = 0;
-    let mut list = Vec::new();
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
-                list.push(parse_compound(text.get(start..i)?)?);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    list.push(parse_compound(text.get(start..)?)?);
-    Some(list)
-}
-
-fn parse_compound(text: &str) -> Option<SimpleSelector<'_>> {
-    let text = text.trim();
-    let (selector, consumed) = parse(text);
-    let mut components = selector?.components;
-    let component = components.pop()?;
-    (consumed == text.len() && components.is_empty()).then_some(component.selector)
-}
-
 impl fmt::Display for Selector<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for component in &self.components {
@@ -630,6 +475,7 @@ impl fmt::Display for Selector<'_> {
 
             for sel in &component.selector.subselectors {
                 match sel {
+                    SubSelector::Id(id) => write!(f, "#{id}")?,
                     SubSelector::Attribute(name, operator, _) => match operator {
                         AttributeOperator::Exists => {
                             write!(f, "[{name}]")?;
