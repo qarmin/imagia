@@ -73,6 +73,97 @@ fn palette_images_are_expanded() {
 }
 
 #[test]
+fn colour_maps_with_eight_bit_entries_are_not_black() {
+    let map: Vec<u8> = (0..768u16)
+        .flat_map(|i| (if i < 256 { i } else { 255 - i % 256 }).to_le_bytes())
+        .collect();
+    let file = tiff(&entries(2, 8, 3, 2, true), &[10, 200], &map);
+    let img = Decode::new(&file).run().unwrap();
+    assert_eq!(img.as_u8().unwrap(), [10, 245, 245, 200, 55, 55]);
+}
+
+#[test]
+fn the_predictor_tag_means_nothing_without_a_compression_that_takes_it() {
+    const PREDICTOR: (u16, u16, u32) = (317, 3, 2);
+    let row = [10u8, 20, 30, 40];
+    let packed = [3u8, 10, 20, 30, 40];
+    for (compression, strip) in [(1, &row[..]), (32773, &packed[..])] {
+        let mut tags = entries(4, 8, 1, strip.len(), false);
+        tags[3].2 = compression;
+        tags.push(PREDICTOR);
+        let img = Decode::new(&tiff(&tags, strip, &[])).run().unwrap();
+        assert_eq!(img.as_u8().unwrap(), row, "compression {compression}");
+    }
+}
+
+#[test]
+fn strips_without_a_stored_size_are_read() {
+    let row = [10u8, 20, 30, 40];
+    let packed = [3u8, 10, 20, 30, 40];
+    for (compression, strip) in [(1, &row[..]), (32773, &packed[..])] {
+        let mut tags = entries(4, 8, 1, 0, false);
+        tags[3].2 = compression;
+        let zero = tiff(&tags, strip, &[]);
+        assert_eq!(Decode::new(&zero).run().unwrap().as_u8().unwrap(), row);
+        Decode::new(&zero).strict(true).run().unwrap_err();
+        tags.pop();
+        let missing = tiff(&tags, strip, &[]);
+        assert_eq!(Decode::new(&missing).run().unwrap().as_u8().unwrap(), row);
+    }
+}
+
+/// libtiff keeps the four components of the JPEG as the ink samples, also with an Adobe marker.
+#[cfg(feature = "jpeg")]
+#[test]
+fn cmyk_jpeg_strips_hold_the_inks() {
+    let inks = [20u8, 140, 200, 30];
+    let expected: Vec<u8> = inks[..3]
+        .iter()
+        .map(|&ink| ((255 - u32::from(ink)) * (255 - u32::from(inks[3])) / 255) as u8)
+        .collect();
+    // the encoder stores Adobe style inverted samples, so inverted inks leave the wanted components in the stream
+    let stream = imagia::encode_jpeg_cmyk(16, 8, &inks.map(|v| 255 - v).repeat(16 * 8), 95, false).unwrap();
+    let mut tags = entries(16, 8, 5, stream.len(), false);
+    for (tag, value) in [(257, 8), (259, 7), (277, 4), (278, 8)] {
+        tags.iter_mut().find(|t| t.0 == tag).unwrap().2 = value;
+    }
+    let img = Decode::new(&tiff(&tags, &stream, &[])).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (16, 8, ColorType::Rgb));
+    let far = img
+        .as_u8()
+        .unwrap()
+        .iter()
+        .zip(expected.iter().cycle())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max();
+    assert!(far.unwrap() <= 2, "{:?} {expected:?}", &img.as_u8().unwrap()[..3]);
+}
+
+#[test]
+fn a_side_above_32_bits_is_refused() {
+    let mut tags = entries(4, 8, 1, 4, false);
+    tags[0] = (256, 4, u32::MAX);
+    Decode::new(&tiff(&tags, &[0; 4], &[])).run().unwrap_err();
+    let mut big = b"II\x2B\0\x08\0\0\0\x10\0\0\0\0\0\0\0".to_vec();
+    big.extend_from_slice(&(tags.len() as u64).to_le_bytes());
+    let strip_at = 16 + 8 + tags.len() as u64 * 20 + 8;
+    for (tag, _, value) in tags {
+        let value = match tag {
+            256 => (1 << 32) + 4,
+            273 => strip_at,
+            _ => u64::from(value),
+        };
+        big.extend_from_slice(&tag.to_le_bytes());
+        big.extend_from_slice(&16u16.to_le_bytes());
+        big.extend_from_slice(&1u64.to_le_bytes());
+        big.extend_from_slice(&value.to_le_bytes());
+    }
+    big.extend_from_slice(&[0; 12]);
+    let error = Decode::new(&big).run().unwrap_err().to_string();
+    assert!(error.contains("missing image size"), "{error}");
+}
+
+#[test]
 fn packed_low_bit_depths_keep_their_depth() {
     // 4-bit, BlackIsZero: 0x1F is the samples 1 and 15; the row is padded to a byte
     let file = tiff(&entries(3, 4, 1, 2, false), &[0x1F, 0xA0], &[]);

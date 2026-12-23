@@ -220,6 +220,15 @@ fn jpeg_chunk(codec: &Codec, ifd: &Ifd, data: &[u8], g: &Geometry, width: usize,
         scale: crate::Scale::Full,
         ..codec.options
     };
+    if g.per_chunk == 4 {
+        // CMYK or RGBA: the components are the samples, whatever an Adobe marker says about them
+        let (w, h, samples) = super::jpeg::decode_stored_inks(&joined, &options.limits)?;
+        return if (w, h) == (width, rows) {
+            Ok(samples)
+        } else {
+            Err(corrupt("JPEG chunk does not match the tile or strip size"))
+        };
+    }
     let (image, _) = super::jpeg::decode(&joined, &options)?;
     if (image.width() as usize, image.height() as usize) != (width, rows) || image.channels() != g.per_chunk {
         return Err(corrupt("JPEG chunk does not match the tile or strip size"));
@@ -233,6 +242,15 @@ fn jpeg_chunk(codec: &Codec, ifd: &Ifd, data: &[u8], g: &Geometry, width: usize,
 /// Compressions whose strips and tiles are whole files of another format: WebP (libtiff), JPEG 2000 (34712), JPEG XL
 /// (50002 of GDAL/imagecodecs, 52546 of DNG 1.7).
 const WEBP: u64 = 50001;
+const UNCOMPRESSED: u64 = 1;
+/// Room for headers and tables of a compressed strip whose size is not stored.
+const MISSING_COUNT_SLACK: usize = 4096;
+const LZW: u64 = 5;
+const JPEG: u64 = 7;
+const DEFLATE: u64 = 8;
+const DEFLATE_OLD: u64 = 32946;
+const LZMA: u64 = 34925;
+const ZSTD: u64 = 50000;
 const JPEG2000: u64 = 34712;
 const JPEG_XL: u64 = 50002;
 const JPEG_XL_DNG: u64 = 52546;
@@ -281,6 +299,11 @@ fn embedded_chunk(image: &Image, g: &Geometry, width: usize, rows: usize) -> Res
     })
 }
 
+/// Compressions that take the Predictor tag; libtiff ignores the tag with the others.
+const fn has_predictor(compression: u64) -> bool {
+    matches!(compression, LZW | DEFLATE | DEFLATE_OLD | LZMA | ZSTD)
+}
+
 fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize, rows: usize) -> Result<Vec<u8>> {
     let row_bytes = g.row_bytes(width);
     let (sub_h, sub_v) = codec.subsampling;
@@ -292,7 +315,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
         row_bytes * rows
     };
     let reversed;
-    let data = if codec.reverse_bits {
+    let data = if codec.reverse_bits && codec.compression != JPEG {
         reversed = data.iter().map(|b| b.reverse_bits()).collect::<Vec<_>>();
         &reversed[..]
     } else {
@@ -300,15 +323,15 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     };
     let mut raw = match codec.compression {
         1 => data.to_vec(),
-        5 => lzw::decode(data, expected)?,
-        8 | 32946 => match crate::codecs::inflate_zlib_with_limit(data, expected) {
+        LZW => lzw::decode(data, expected)?,
+        DEFLATE | DEFLATE_OLD => match crate::codecs::inflate_zlib_with_limit(data, expected) {
             Ok(v) => v,
             Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
             Err(e) => return Err(corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status))),
         },
         32773 => packbits(data, expected)?,
-        34925 => crate::codecs::lzma::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
-        50000 => crate::codecs::zstd::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
+        LZMA => crate::codecs::lzma::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
+        ZSTD => crate::codecs::zstd::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
         32809 if g.bits == 4 && g.per_chunk == 1 => thunderscan(data, width, rows),
         2..=4 => {
             if g.bits != 1 || g.per_chunk != 1 {
@@ -324,7 +347,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
             ccitt::decode(data, width, rows, mode)?
         }
         #[cfg(feature = "jpeg")]
-        7 => return jpeg_chunk(codec, ifd, data, g, width, rows),
+        JPEG => return jpeg_chunk(codec, ifd, data, g, width, rows),
         #[cfg(feature = "webp")]
         WEBP => return embedded_chunk(&super::webp::decode(data, &codec.options)?, g, width, rows),
         #[cfg(feature = "jpeg2000")]
@@ -341,7 +364,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     if subsampled {
         return Ok(upsample_ycbcr(&raw, width, rows, codec.subsampling, g.bits / 8));
     }
-    if !matches!(codec.compression, 2..=4 | 7) && !embedded(codec.compression) {
+    if has_predictor(codec.compression) {
         undo_predictor(&mut raw, g, row_bytes, width, codec.predictor)?;
     }
     Ok(raw)
@@ -449,7 +472,19 @@ fn chunk_job<'a>(
         .ok_or_else(|| corrupt("missing strip or tile offset"))? as usize;
     let count = match &c.counts {
         Some(counts) => *counts.get(index).ok_or_else(|| corrupt("missing strip or tile size"))? as usize,
-        None => g.row_bytes(chunk_w) * chunk_rows,
+        None => 0,
+    };
+    let count = if count == 0 && offset != 0 && !codec.options.strict {
+        // some writers leave the size out; compressed data ends itself, so an upper bound is enough
+        let raw = g.row_bytes(chunk_w) * chunk_rows;
+        let bound = if codec.compression == UNCOMPRESSED {
+            raw
+        } else {
+            raw.saturating_mul(2).saturating_add(MISSING_COUNT_SLACK)
+        };
+        bound.min(bytes.len().saturating_sub(offset))
+    } else {
+        count
     };
     let data = offset
         .checked_add(count)
@@ -840,9 +875,11 @@ fn expand_palette(buf: &Buf, map: &[u64], bits: u8, w: usize, h: usize) -> Resul
     if n == 0 || bits > 16 {
         return Err(corrupt("bad colour map"));
     }
+    // old writers store 8-bit entries, libtiff tells them by their size too
+    let shift = if map.iter().all(|&v| v <= 0xFF) { 0 } else { 8 };
     let color = |i: usize| {
         let i = i.min(n - 1);
-        [map[i], map[n + i], map[2 * n + i]].map(|v| (v >> 8) as u8)
+        [map[i], map[n + i], map[2 * n + i]].map(|v| (v >> shift) as u8)
     };
     if (0..n).all(|i| map[i] == map[n + i] && map[i] == map[2 * n + i]) {
         return Image::from_u8(
@@ -1345,8 +1382,9 @@ fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Resu
 fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
     let dim = |tag| {
         ifd.int(tag)
-            .and_then(|v| usize::try_from(v).ok())
+            .and_then(|v| u32::try_from(v).ok())
             .filter(|&v| v > 0)
+            .map(|v| v as usize)
             .ok_or_else(|| corrupt("missing image size"))
     };
     let (width, height) = (dim(256)?, dim(257)?);
@@ -1367,6 +1405,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         photometric = 2;
     }
     if compression == 6 {
+        options.limits.check(width as u32, height as u32, 3, 1)?;
         return old_style_jpeg(ifd, bytes, options, (width, height));
     }
     if matches!(compression, 34676 | 34677) {
@@ -1423,7 +1462,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         {
             return Err(Error::LimitExceeded {
                 what: "tile bytes",
-                value: (tw * th) as u64,
+                value: (tw as u64).saturating_mul(th as u64),
                 limit: options.limits.max_bytes,
             });
         }

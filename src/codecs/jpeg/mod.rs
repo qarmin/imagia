@@ -218,6 +218,12 @@ pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize
     }
 }
 
+/// The four components of an 8-bit stream interleaved as stored, without colour conversion or inversion.
+#[cfg(feature = "tiff")]
+pub(crate) fn decode_stored_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
+    own_inks(bytes, limits, dec::Target::CmykStored)
+}
+
 /// The four components of a stream as the own decoder reads them, as `target` (`Cmyk` or `CmykStored`) asks.
 pub(super) fn own_inks(bytes: &[u8], limits: &crate::Limits, target: dec::Target) -> Result<(usize, usize, Vec<u8>)> {
     own_inks_scaled(bytes, crate::Scale::Full, limits, target)
