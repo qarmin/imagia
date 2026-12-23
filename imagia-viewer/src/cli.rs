@@ -135,7 +135,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<String, CliError>
             })?;
             Ok(String::new())
         }
-        Mode::Picture(picture) => cli::picture(headless(&arguments), &picture),
+        Mode::Picture(picture) => {
+            let mut harness = headless(&arguments);
+            // The window has a size only once it was drawn, and the picture is read after that.
+            harness.display_list()?;
+            harness.settle();
+            cli::picture(harness, &picture)
+        }
         Mode::Serve(how) => cli::serve(Server::new(headless(&arguments)), how).map(|()| String::new()),
         Mode::Explore(request) => cli::explore_shrinking(|| headless(&arguments), &request, cli::Data::Mock),
         Mode::Film(request) => cli::film_plain(|| headless(&arguments), &request),

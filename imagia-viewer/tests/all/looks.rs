@@ -1,7 +1,10 @@
-use imagia_viewer::config::{Antialias, Saved};
+use imagia_viewer::{
+    cli,
+    config::{Antialias, Saved},
+};
 use zelazo::app::{Key, WindowPlacement};
 
-use crate::support::{CLEAR, CTRL, Desk, chord, pixel, png, press, view};
+use crate::support::{CLEAR, CTRL, Desk, RED, chord, pixel, png, press, view};
 
 const fn gray(level: u8) -> [u8; 4] {
     [level, level, level, 255]
@@ -69,4 +72,14 @@ fn every_look_of_the_window_is_free_of_diagnostics() {
     h.assert_clean();
     h.click("shade").unwrap();
     h.assert_clean();
+}
+
+#[test]
+fn the_command_line_draws_the_window_with_the_picture_in_it() {
+    let desk = Desk::with_pictures(&["1.png"]);
+    let out = desk.path("out.png");
+    cli::run(["--png".into(), out.clone().into(), desk.path("1.png").into()]).unwrap();
+    let drawn = imagia::decode(&std::fs::read(out).unwrap()).unwrap();
+    let pixels = drawn.into_rgba8();
+    assert!(pixels.as_chunks::<4>().0.contains(&RED));
 }
