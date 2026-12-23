@@ -34,7 +34,9 @@ impl Palette {
         }
         let bits = if luts.iter().all(|l| l.bits <= 8) { 8 } else { 16 };
         let entry = |lut: &Lut, index: u16| {
-            let at = (i32::from(index) - lut.first).clamp(0, lut.data.len() as i32 - 1) as usize;
+            let at = i32::from(index)
+                .saturating_sub(lut.first)
+                .clamp(0, lut.data.len() as i32 - 1) as usize;
             let value = lut.data[at];
             if bits == 8 { value & 0xFF } else { value }
         };

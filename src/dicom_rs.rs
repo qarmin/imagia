@@ -99,6 +99,19 @@ impl PixelDataReader for Adapter {
     }
 }
 
+/// The Photometric Interpretation of an RGB image in the codestreams of `ts`, `None` when the components stay as they are.
+const fn encoded_photometric(ts: TransferSyntax) -> Option<&'static str> {
+    match ts {
+        TransferSyntax::JpegBaseline | TransferSyntax::JpegExtended => Some("YBR_FULL_422"),
+        TransferSyntax::Jpeg2000Lossless
+        | TransferSyntax::Jpeg2000Part2Lossless
+        | TransferSyntax::Htj2kLossless
+        | TransferSyntax::Htj2kLosslessRpcl => Some("YBR_RCT"),
+        TransferSyntax::Jpeg2000 | TransferSyntax::Jpeg2000Part2 | TransferSyntax::Htj2k => Some("YBR_ICT"),
+        _ => None,
+    }
+}
+
 impl PixelDataWriter for Adapter {
     fn encode_frame(
         &self,
@@ -112,7 +125,17 @@ impl PixelDataWriter for Adapter {
         let allocated = src
             .bits_allocated()
             .unwrap_or(if shape.bits_stored <= 8 { 8 } else { 16 });
-        let image = if allocated == 8 {
+        let encoded_photometric = encoded_photometric(self.ts).filter(|_| shape.color == ColorType::Rgb);
+        let ybr = shape.color == ColorType::Rgb && shape.photometric.is_ybr();
+        if ybr && self.ts.is_lossless() && encoded_photometric.is_some() {
+            return Err(encode_err(
+                "YBR frames cannot be stored without loss in a syntax whose encoder transforms RGB",
+            ));
+        }
+        let to_rgb = ybr && !self.ts.is_lossless();
+        let image = if to_rgb {
+            decode_frame(TransferSyntax::ExplicitVrLittleEndian, &data, shape)
+        } else if allocated == 8 {
             Image::from_samples(
                 shape.width,
                 shape.height,
@@ -138,16 +161,8 @@ impl PixelDataWriter for Adapter {
         let encoded = encode_frame(self.ts, &image).map_err(encode_err)?;
         dst.extend_from_slice(&encoded);
         let mut ops = Vec::new();
-        let photometric = match self.ts {
-            TransferSyntax::JpegBaseline | TransferSyntax::JpegExtended => Some("YBR_FULL_422"),
-            TransferSyntax::Jpeg2000Lossless
-            | TransferSyntax::Jpeg2000Part2Lossless
-            | TransferSyntax::Htj2kLossless
-            | TransferSyntax::Htj2kLosslessRpcl => Some("YBR_RCT"),
-            TransferSyntax::Jpeg2000 | TransferSyntax::Jpeg2000Part2 | TransferSyntax::Htj2k => Some("YBR_ICT"),
-            _ => None,
-        };
-        if let Some(photometric) = photometric.filter(|_| shape.color == ColorType::Rgb) {
+        let photometric = encoded_photometric.or(to_rgb.then_some("RGB"));
+        if let Some(photometric) = photometric {
             ops.push(AttributeOp::new(
                 Tag(0x0028, 0x0004),
                 AttributeAction::SetStr(photometric.into()),

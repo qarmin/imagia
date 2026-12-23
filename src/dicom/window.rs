@@ -217,11 +217,11 @@ pub fn to_8bit(image: &Image, display: &Display) -> Result<Image> {
         }
     };
     let invert = display.photometric == Photometric::Monochrome1;
-    let mut cache = crate::collections::HashMap::new();
+    let mut shown = vec![None; 1 << u16::BITS];
     let out = samples
         .iter()
         .map(|&s| {
-            *cache.entry(s).or_insert_with(|| {
+            *shown[usize::from(s)].get_or_insert_with(|| {
                 let y = (voi(rescaled(s)) * 255.0).round() as u16;
                 if invert { 255 - y } else { y }
             })
