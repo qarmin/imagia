@@ -147,6 +147,22 @@ fn tiff_strips_and_tiles_must_lie_inside_the_file() {
 }
 
 #[test]
+fn bigtiff_with_long8_tables_passes_and_is_checked() {
+    let (w, h) = (70u32, 40u32);
+    let samples = (0..w * h * 3).map(|i| (i * 31 % 256) as u8).collect();
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, samples).unwrap();
+    for tile in [None, Some(16)] {
+        let how = imagia::Encode::BigTiff {
+            compression: imagia::TiffCompression::None,
+            tile,
+        };
+        let bytes = image.encode(how).unwrap();
+        assert_eq!(Decode::new(&bytes).strict(true).run().unwrap(), image, "{tile:?}");
+        assert!(!strict_ok(&bytes[..bytes.len() - 2]), "{tile:?}");
+    }
+}
+
+#[test]
 fn box_containers_are_checked() {
     let mut checked = 0;
     for (dir, extension) in [("avif", "avif"), ("heif", "heic"), ("jxl", "jxl"), ("jpeg2000", "jp2")] {

@@ -6,12 +6,13 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use crate::codecs::heif::{
-    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample},
+    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample, UncC},
     convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
     error::{Error, Limits, Result},
     image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
     overlay,
     transform::{apply_transformative_properties, clap_rect, clap_size},
+    uncompressed::{ALPHA, Y as LUMA},
 };
 
 /// A still-picture codec (HEVC for HEIC, AV1 for AVIF) plugged into the shared pipeline.
@@ -46,7 +47,7 @@ pub struct ImageInfo {
     pub width: u32,
     pub height: u32,
     pub has_alpha: bool,
-    /// Bits per channel from `pixi`, when present.
+    /// Bits per channel from `pixi`, otherwise from the codec configuration of the item (or of the first grid tile).
     pub bit_depth: Option<u8>,
     /// The file is an image sequence without a primary item; only the first frame is decoded.
     pub is_sequence: bool,
@@ -318,18 +319,18 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 _ => {}
             }
         }
-        let bit_depth = self.container.find_property(item, |p| match p {
-            Property::Pixi { bits_per_channel } => bits_per_channel.first().copied(),
-            _ => None,
-        });
-        let has_alpha = self.has_alpha_item(item)
-            || (&item.item_type == b"grid"
-                && self
-                    .container
-                    .references_from(item.id, *b"dimg")
-                    .next()
-                    .and_then(|tile| self.container.item(tile))
-                    .is_some_and(|tile| self.has_alpha_item(tile)));
+        let first_tile = (&item.item_type == b"grid")
+            .then(|| self.container.references_from(item.id, *b"dimg").next())
+            .flatten()
+            .and_then(|tile| self.container.item(tile));
+        let bit_depth = self
+            .container
+            .find_property(item, |p| match p {
+                Property::Pixi { bits_per_channel } => bits_per_channel.first().copied(),
+                _ => None,
+            })
+            .or_else(|| self.configured_depth(first_tile.unwrap_or(item)));
+        let has_alpha = self.has_alpha_item(item) || first_tile.is_some_and(|tile| self.has_alpha_item(tile));
         Ok(ImageInfo {
             width,
             height,
@@ -340,8 +341,37 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         })
     }
 
-    /// 4:0:0 according to the `av1C` monochrome flag or the `hvcC` chroma format.
+    /// Bits per sample stated by `av1C`, `hvcC` or `uncC`.
+    fn configured_depth(&self, item: &Item) -> Option<u8> {
+        self.container.find_property(item, |p| match p {
+            Property::CodecConfig {
+                kind: [b'a', b'v', b'1', b'C'],
+                data,
+            } => data.get(2).map(|b| match (b >> 6 & 1, b >> 5 & 1) {
+                (0, _) => 8,
+                (_, 0) => 10,
+                _ => 12,
+            }),
+            Property::CodecConfig {
+                kind: [b'h', b'v', b'c', b'C'],
+                data,
+            } => data.get(17).map(|b| (b & 7) + 8),
+            Property::UncC(_) => self
+                .unci_types(item)
+                .iter()
+                .filter(|&&(t, _)| t < ALPHA)
+                .map(|&(_, depth)| depth)
+                .max(),
+            _ => None,
+        })
+    }
+
+    /// 4:0:0 according to the `av1C` monochrome flag, the `hvcC` chroma format or the components of an `unci` item.
     fn is_monochrome(&self, item: &Item) -> bool {
+        if &item.item_type == b"unci" {
+            let types = self.unci_types(item);
+            return types.iter().any(|&(t, _)| t <= LUMA) && types.iter().all(|&(t, _)| t <= LUMA || t >= ALPHA);
+        }
         self.container
             .find_property(item, |p| match p {
                 Property::CodecConfig {
@@ -367,24 +397,38 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         })
     }
 
-    /// An `unci` item with an alpha component of its own (component type 7).
+    /// An `unci` item with an alpha component of its own.
     fn unci_has_alpha(&self, item: &Item) -> bool {
-        if &item.item_type != b"unci" {
-            return false;
-        }
-        let unc = self.container.find_property(item, |p| match p {
+        &item.item_type == b"unci" && self.unci_types(item).iter().any(|&(t, _)| t == ALPHA)
+    }
+
+    /// Component type and bit depth of every stored component of an `unci` item.
+    fn unci_types(&self, item: &Item) -> Vec<(u16, u8)> {
+        let Some(unc) = self.container.find_property(item, |p| match p {
             Property::UncC(u) => Some(u),
             _ => None,
-        });
+        }) else {
+            return Vec::new();
+        };
+        let types = self.unci_definition(item, unc).unwrap_or_default();
+        unc.components
+            .iter()
+            .filter_map(|c| Some((*types.get(usize::from(c.index))?, c.bit_depth)))
+            .collect()
+    }
+
+    /// The component types of `cmpd`, or those a profile of a minimal `uncC` stands for.
+    fn unci_definition(&self, item: &Item, unc: &UncC) -> Option<Vec<u16>> {
         let cmpd = self.container.find_property(item, |p| match p {
-            Property::Cmpd(t) => Some(t),
+            Property::Cmpd(t) => Some(t.clone()),
             _ => None,
         });
-        match (unc, cmpd) {
-            (Some(u), Some(types)) => u.components.iter().any(|c| types.get(usize::from(c.index)) == Some(&7)),
-            (Some(u), None) => matches!(u.profile.as_ref(), Some(p) if p == b"rgba" || p == b"abgr"),
-            _ => false,
-        }
+        cmpd.or(match unc.profile.as_ref() {
+            Some(b"rgb3") => Some(vec![4, 5, 6]),
+            Some(b"rgba") => Some(vec![4, 5, 6, 7]),
+            Some(b"abgr") => Some(vec![7, 6, 5, 4]),
+            _ => None,
+        })
     }
 
     fn check_size(&self, w: u32, h: u32) -> Result<()> {
@@ -629,19 +673,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 _ => None,
             })
             .ok_or(Error::Invalid("unci without uncC"))?;
-        let cmpd: Vec<u16> = match (
-            self.container.find_property(item, |p| match p {
-                Property::Cmpd(t) => Some(t.clone()),
-                _ => None,
-            }),
-            unc.profile,
-        ) {
-            (Some(t), _) => t,
-            (None, Some(p)) if &p == b"rgb3" => vec![4, 5, 6],
-            (None, Some(p)) if &p == b"rgba" => vec![4, 5, 6, 7],
-            (None, Some(p)) if &p == b"abgr" => vec![7, 6, 5, 4],
-            _ => return Err(Error::Invalid("unci without cmpd")),
-        };
+        let cmpd = self
+            .unci_definition(item, unc)
+            .ok_or(Error::Invalid("unci without cmpd"))?;
         let raw = self.container.item_data(item)?;
         let data = match self.container.find_property(item, |p| match p {
             Property::CmpC(kind) => Some(*kind),

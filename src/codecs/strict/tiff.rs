@@ -87,10 +87,10 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
                 (u32_at(entry + 4)?, entry + 8)
             };
             let unit = match kind {
-                1 | 2 | 6 | 7 | 16 => 1,
+                1 | 2 | 6 | 7 => 1,
                 3 | 8 => 2,
                 4 | 9 | 11 | 13 => 4,
-                5 | 10 | 12 | 17 | 18 => 8,
+                5 | 10 | 12 | 16..=18 => 8,
                 _ => continue,
             };
             let total = n.checked_mul(unit).ok_or_else(|| bad("entry too large"))?;

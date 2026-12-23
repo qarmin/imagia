@@ -7,13 +7,13 @@ use crate::codecs::heif::{
 };
 
 const MONO: u16 = 0;
-const Y: u16 = 1;
+pub(super) const Y: u16 = 1;
 const CB: u16 = 2;
 const CR: u16 = 3;
 const RED: u16 = 4;
 const GREEN: u16 = 5;
 const BLUE: u16 = 6;
-const ALPHA: u16 = 7;
+pub(super) const ALPHA: u16 = 7;
 const PADDING: u16 = 12;
 
 /// Where a stored component goes in the output planes.
