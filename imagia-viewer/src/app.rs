@@ -17,6 +17,7 @@ pub use self::showing::Shown;
 use crate::{
     camera::{Camera, Flight, Scaling},
     config::{Antialias, Config, Saved, Shade},
+    drawing::{Drawing, Drawn},
     folder::{Folder, Scan},
     keys::Keymap,
     pictures::{LoadEvent, Pictures},
@@ -66,6 +67,7 @@ pub enum Msg {
     Trashed(Result<(), String>),
     /// The next frame of an animation that is too long to be kept.
     Reeled(Reeled),
+    Drawn(Drawn),
     PngReady(Result<Arc<Vec<u8>>, String>),
     FlightDue,
     FrameDue,
@@ -157,6 +159,8 @@ pub struct Viewer {
     before_hover: Option<Option<PathBuf>>,
     pub(crate) shown: Shown,
     animation: Animation,
+    /// Set while an SVG is shown.
+    pub(crate) drawing: Option<Drawing>,
     playing: Playing,
     playback: Beat,
     /// The time for the next picture came while the last one was still being decoded.
@@ -199,6 +203,7 @@ impl Viewer {
             before_hover: None,
             shown: Shown::Nothing,
             animation: Animation::default(),
+            drawing: None,
             playing: Playing::default(),
             playback: Beat::default(),
             playback_late: false,
@@ -325,6 +330,7 @@ impl Viewer {
                 self.rescan()
             }
             Msg::Reeled(reeled) => self.reeled(&reeled),
+            Msg::Drawn(drawn) => self.drawn(&drawn),
             Msg::PngReady(result) => self.png_ready(result),
             Msg::FlightDue => self.fly(),
             Msg::FrameDue => self.next_frame(),
@@ -354,7 +360,7 @@ impl App for Viewer {
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
         let task = self.handle(msg);
-        Task::batch([task, self.retitle()])
+        Task::batch([task, self.sharpen(), self.retitle()])
     }
 
     fn view(&self, _: &ViewCx) -> Element<Msg> {

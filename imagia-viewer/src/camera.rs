@@ -144,6 +144,21 @@ impl Camera {
         })
     }
 
+    /// What lies in the area of the picture, from the top left of the picture, with a margin around the area given as a
+    /// share of it. `None` when the picture is outside.
+    pub fn part_in_area(&self, margin: f64) -> Option<Placement> {
+        let whole = self.placement()?;
+        let along = |start: f64, length: f64, area: f64| {
+            let margin = (area * margin).ceil();
+            let from = (-margin - start).max(0.0);
+            let to = (area + margin - start).min(length);
+            (to > from).then_some((from, to - from))
+        };
+        let (x, width) = along(whole.x, whole.width, self.area.x)?;
+        let (y, height) = along(whole.y, whole.height, self.area.y)?;
+        Some(Placement { x, y, width, height })
+    }
+
     fn settle(&mut self) {
         match self.scaling {
             Scaling::Fixed => self.keep_in_touch(),

@@ -6,6 +6,7 @@ use zelazo::app::Task;
 
 use super::{Msg, Viewer, milliseconds};
 use crate::{
+    drawing::{Drawing, Drawn},
     loader::Purpose,
     pictures::{LoadEvent, Picture},
     playback::{Beat, Playing},
@@ -99,6 +100,7 @@ impl Viewer {
             return Task::none();
         };
         let mut tasks = vec![Task::cancel_timer(FRAME_TIMER)];
+        self.drawing = None;
         self.animation = Animation {
             picture: picture.id,
             ..Animation::default()
@@ -106,6 +108,10 @@ impl Viewer {
         if let Some(first) = picture.frames.first() {
             let (tiles, delay_ms) = (Arc::clone(&first.tiles), first.delay_ms);
             self.camera.set_picture(Some((tiles.width, tiles.height)));
+            if first.is_drawing {
+                let (assets, memory) = (self.pictures.assets(), self.pictures.memory());
+                self.drawing = Some(Drawing::new(&target, assets, memory, (tiles.width, tiles.height)));
+            }
             self.shown = Shown::Picture { path: target, tiles };
             let wait = self.animation.beat.start(self.clock.now_ms(), delay_ms);
             if self.is_animated() {
@@ -127,8 +133,23 @@ impl Viewer {
         self.shown = Shown::Nothing;
         self.playing = Playing::Nothing;
         self.animation = Animation::default();
+        self.drawing = None;
         self.camera.set_picture(None);
         Task::cancel_timer(FRAME_TIMER)
+    }
+
+    /// Has an enlarged SVG drawn at the zoom.
+    pub(super) fn sharpen(&mut self) -> Task<Msg> {
+        let drawing = self.drawing.as_mut();
+        drawing.map_or_else(Task::none, |drawing| drawing.sharpen(&self.camera, Msg::Drawn))
+    }
+
+    pub(super) fn drawn(&mut self, drawn: &Drawn) -> Task<Msg> {
+        if self.drawing.as_mut().is_some_and(|drawing| drawing.take_in(drawn)) {
+            Task::none()
+        } else {
+            Task::keep_view()
+        }
     }
 
     /// There is more than one frame, or there may be.

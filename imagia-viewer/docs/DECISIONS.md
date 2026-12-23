@@ -20,6 +20,7 @@
 - Closing the window waits for a file on its way to the trash and for nothing else: a decoder still at work ends with the program.
 - Messages carry decoded frames as something taken out once (`src/parcel.rs`): zelazo keeps every message for tests, the explorer and `--control`, and with it every picture ever shown.
 - Pictures wider or higher than 4096 pixels are cut into tiles, since textures have a largest size; tiles outside of the window are not drawn.
+- An enlarged SVG is drawn again at the zoom, only the part in the window and a quarter of the window around it (`src/drawing.rs`), so its cost does not grow with the zoom. Until that is ready the last drawing is scaled. It has no pixels, so the choice of antialiasing does not touch it.
 - The help lists the keys in effect as text instead of a picture with the default ones.
 
 ## Non-goals

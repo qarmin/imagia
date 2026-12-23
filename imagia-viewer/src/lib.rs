@@ -4,6 +4,7 @@ pub mod app;
 pub mod camera;
 pub mod cli;
 pub mod config;
+pub mod drawing;
 pub mod folder;
 pub mod icons;
 pub mod keys;

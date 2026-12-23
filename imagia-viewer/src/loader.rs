@@ -11,7 +11,7 @@ use std::{
     time::SystemTime,
 };
 
-use imagia::{Decode, Format, FrameIter, Image, Limits};
+use imagia::{Decode, Format, FrameIter, Image, Limits, SvgTree};
 use zelazo::assets::SharedAssets;
 
 use crate::{memory::Memory, tiles::Tiles};
@@ -27,6 +27,8 @@ const PIXELS_WHEN_UNKNOWN: u64 = 25_000_000;
 pub struct Frame {
     pub tiles: Arc<Tiles>,
     pub delay_ms: u64,
+    /// It can be drawn again at any size (`Drawing`).
+    pub is_drawing: bool,
 }
 
 impl Frame {
@@ -37,6 +39,7 @@ impl Frame {
                 0 => DELAY_OF_HURRIED_FRAMES_MS,
                 delay => delay,
             },
+            is_drawing: false,
         })
     }
 }
@@ -181,6 +184,12 @@ pub fn frames(path: &Path, memory: &Memory) -> Result<FrameIter, LoadError> {
     Ok(decode.frame_iter()?)
 }
 
+/// The parsed drawing, for drawing it at other sizes than its own.
+pub fn svg_tree(path: &Path, memory: &Memory) -> Result<SvgTree, LoadError> {
+    let bytes = imagia::read_file(path, memory.capacity())?;
+    Ok(decode(&bytes, path, memory).1.svg_tree()?)
+}
+
 /// Hands the frames of the file to `each` as they are decoded, the only one of a still picture as well. Stops without an
 /// error when cancelled, and when the next frame would take more than an animation may.
 pub fn load(
@@ -204,7 +213,11 @@ pub fn load(
         return Ok(Extent::Whole);
     };
     if !format.is_some_and(is_animated) {
-        each(Frame::new(assets, decode.run()?, 0)?);
+        let frame = Frame::new(assets, decode.run()?, 0)?;
+        each(Frame {
+            is_drawing: format == Some(Format::Svg),
+            ..frame
+        });
         return Ok(Extent::Whole);
     }
     let mut taken = 0;

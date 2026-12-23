@@ -18,6 +18,7 @@ Without them the viewer does not compile. They are on the branch `imagia-viewer`
 | The release of the secondary button: `on_context_menu` hears the press only | the hint "use the left mouse button" goes away after 1.5 s (`HINT_MS` in `src/app/input.rs`) instead of with the button | to add |
 | `Task::copy_data_to_clipboard` offers pictures on Linux only, Windows and macOS take text and HTML | none, the notice says "Copied" there too | to add |
 | Nothing tells the application that the window manager took the window out of full screen | the bar stays hidden until F11 or Escape | to add |
+| The software renderer paints one pixel differently when only the area of the hint is painted again over a picture (`E-RENDER-003`, seen in one of 6 runs of the explorer over a folder of 90 SVGs, seed 36) | none, invisible; the explorer reports it as an error. The same kind is in zelazo's `docs/TODO.md` | to find |
 
 ## winit 0.30.13 (through zelazo)
 

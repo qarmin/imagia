@@ -83,7 +83,15 @@ pub fn area(viewer: &Viewer) -> Element<Msg> {
         if tiles.translucent {
             area = area.child(board(viewer, placement));
         }
-        area = area.with_children(visible(viewer, tiles, placement));
+        let smooth = viewer.antialias.is_smooth(viewer.camera.zoom());
+        let detail = viewer
+            .drawing
+            .as_ref()
+            .and_then(|drawing| drawing.detail(&viewer.camera));
+        area = area.with_children(match detail {
+            Some((tiles, placement)) => visible(viewer, tiles, placement, true),
+            None => visible(viewer, tiles, placement, smooth),
+        });
     }
     area
 }
@@ -110,11 +118,10 @@ fn board(viewer: &Viewer, placement: Placement) -> Element<Msg> {
 }
 
 /// The tiles that lie in the area at least in part.
-fn visible(viewer: &Viewer, tiles: &Tiles, placement: Placement) -> Vec<Element<Msg>> {
+fn visible(viewer: &Viewer, tiles: &Tiles, placement: Placement, smooth: bool) -> Vec<Element<Msg>> {
     let scale = f64::from(viewer.scale);
     let (width, height) = viewer.area();
     let (width, height) = (f64::from(width) * scale, f64::from(height) * scale);
-    let smooth = viewer.antialias.is_smooth(viewer.camera.zoom());
     // Neighbours share a rounded edge, so there is neither a gap nor an overlap between them.
     let edge =
         |start: f64, length: f64, pixel: u32, of: u32| (start + f64::from(pixel) * length / f64::from(of)).round();

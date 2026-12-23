@@ -8,6 +8,7 @@
 | zoom around the pointer, drag, pan with Space, held keys | yes | yes, held zoom keys also leave 1:1 at high frame rates |
 | original size, best fit, fit to borders | yes | yes |
 | antialiasing automatic, on, off | yes | yes |
+| enlarged SVG | pixels of the original size | drawn again at the zoom, sharp |
 | animations | GIF, APNG, WebP | GIF, APNG, WebP, JPEG XL, AVIF |
 | presentation, shuffled, folder as a film | yes | yes |
 | trash, clipboard, user commands, dropped files | yes | yes; commands do not block the window; the clipboard takes pictures on Linux only |

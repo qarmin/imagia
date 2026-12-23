@@ -252,6 +252,7 @@ mod tests {
                 News::Frame(Parcel::new(Frame {
                     tiles: Arc::new(tiles),
                     delay_ms: 1,
+                    is_drawing: false,
                 })),
                 News::End(Ok(Extent::Whole)),
             ];
