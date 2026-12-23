@@ -15,5 +15,6 @@ pub mod playback;
 pub mod services;
 pub mod tiles;
 pub mod view;
+pub mod workers;
 
 pub const APP_NAME: &str = "imagia-viewer";

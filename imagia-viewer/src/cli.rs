@@ -3,7 +3,7 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use zelazo::{
-    app::{Answer, Clock, Executor, InlineExecutor, Runtime, ThreadPool, message_log_wanted},
+    app::{Answer, Clock, Executor, InlineExecutor, Runtime, message_log_wanted},
     assets::SharedAssets,
     ir::named_enum,
     protocol::Server,
@@ -21,6 +21,7 @@ use crate::{
     icons, memory, panic_log,
     services::{Services, report},
     view,
+    workers::Workers,
 };
 
 /// How much larger or smaller one notch of the wheel makes the picture.
@@ -217,7 +218,7 @@ fn open_window(arguments: &Arguments, finish: impl FnOnce(WindowOptions) -> Wind
         path: arguments.path.clone(),
         capacity: memory::default_capacity(),
     };
-    let executor = ThreadPool::new(workers, Some(&shell.waker()));
+    let executor = Workers::new(workers, &shell.waker());
     let mut harness = harness(start, Box::new(executor)).size(size.0, size.1);
     let keep_log = message_log_wanted(options.control.is_some());
     harness.runtime_mut().keep_log(keep_log);

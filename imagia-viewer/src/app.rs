@@ -23,6 +23,7 @@ use crate::{
     playback::{Beat, Playing, Shuffle},
     services::{Services, report},
     view,
+    workers::Errands,
 };
 
 pub const BAR_HEIGHT: f32 = 32.0;
@@ -122,6 +123,7 @@ pub struct Viewer {
     pub(crate) config: Config,
     saved: Saved,
     services: Services,
+    errands: Errands,
     pub(crate) keymap: Arc<Keymap>,
     path_at_start: Option<PathBuf>,
 
@@ -172,6 +174,7 @@ impl Viewer {
             clock: start.clock,
             keymap: Arc::new(Keymap::new(&start.config.bindings, &start.config.commands)),
             services: start.services,
+            errands: Errands::default(),
             path_at_start: start.path,
             window: (0.0, 0.0),
             scale: 1.0,
@@ -369,6 +372,7 @@ impl App for Viewer {
             saved.maximized = window.maximized;
         }
         self.save();
+        self.errands.finish();
     }
 }
 

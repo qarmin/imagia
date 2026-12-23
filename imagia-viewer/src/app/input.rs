@@ -173,7 +173,12 @@ impl Viewer {
             return Task::none();
         };
         let trash = Arc::clone(&self.services.trash);
-        Task::run(move || Msg::Trashed(trash(&file)))
+        let errand = self.errands.begin();
+        Task::run(move || {
+            let result = trash(&file);
+            drop(errand);
+            Msg::Trashed(result)
+        })
     }
 
     fn copy(&mut self) -> Task<Msg> {
@@ -183,7 +188,7 @@ impl Viewer {
         self.notice = Some(Notice::CopyStarted);
         let memory = self.pictures.memory().clone();
         let encode = Task::run(move || {
-            let png = loader::png(&file, &memory);
+            let png = loader::caught(|| loader::png(&file, &memory));
             Msg::PngReady(png.map(Arc::new).map_err(|error| error.to_string()))
         });
         Task::batch([Task::cancel_timer(NOTICE_TIMER), encode])
