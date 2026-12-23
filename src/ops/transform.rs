@@ -75,7 +75,7 @@ impl Orientation {
     }
 
     /// Where the displayed pixel `(x, y)` lies in a stored picture of `width` x `height` (both at least 1).
-    fn source(self, width: usize, height: usize) -> impl Fn(usize, usize) -> (usize, usize) {
+    pub(super) fn source(self, width: usize, height: usize) -> impl Fn(usize, usize) -> (usize, usize) {
         let (right, bottom) = (width - 1, height - 1);
         move |x, y| match self {
             Self::Normal => (x, y),

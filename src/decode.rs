@@ -560,6 +560,7 @@ impl<'a> Decode<'a> {
         crate::animation::frame_iter(format, self.bytes, &self.options())
     }
 
+    /// The picture as `f32` samples: those of the file for float formats (not clamped, unlike [`Decode::run`]), the integer samples divided by their maximum for the others. Always at full size. [`Decode::to_srgb`] is ignored for formats that can hold float samples (`OpenEXR`, HDR, PNM, TIFF, DDS, PSD, JPEG XL).
     pub fn run_float(self) -> Result<crate::FloatImage> {
         if self.format.is_none()
             && let Some(result) = self.custom.decode_float(self.bytes, &self.custom_context())
@@ -570,11 +571,21 @@ impl<'a> Decode<'a> {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
         };
+        if !codecs::holds_float(format) {
+            return self
+                .scale(Scale::Full)
+                .run()
+                .map(|image| crate::FloatImage::from_image(&image));
+        }
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
             ..self.options()
         };
-        codecs::decode_float(format, self.bytes, &options)
+        let image = codecs::decode_float(format, self.bytes, &options)?;
+        Ok(match self.orientation(format) {
+            Some(orientation) => image.apply_orientation(orientation),
+            None => image,
+        })
     }
 
     /// The image together with the EXIF, ICC and XMP bytes of the file (empty for formats that carry none).
@@ -712,6 +723,13 @@ impl<'a> Decode<'a> {
         best.ok_or(error)
     }
 
+    /// The orientation still to be applied to decoded pixels.
+    fn orientation(&self, format: Format) -> Option<crate::ops::Orientation> {
+        (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
+            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
+            .flatten()
+    }
+
     fn run_at_start(self) -> Result<Image> {
         if let Some(result) = self.custom_decode() {
             return result;
@@ -738,9 +756,7 @@ impl<'a> Decode<'a> {
         } else {
             self.scale.apply(&image)?
         };
-        let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
-            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
-            .flatten();
+        let orientation = self.orientation(format);
         let icc = (self.srgb && !converted)
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.icc))
             .flatten();

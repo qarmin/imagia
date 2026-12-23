@@ -4,7 +4,7 @@ use super::{
     compose::{RotateGeometry, expanded_size, rotate_samples},
     filter::gaussian_planes,
 };
-use crate::{Error, FloatImage, Result, prelude::*};
+use crate::{Error, FloatImage, Result, ops::Orientation, prelude::*};
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
@@ -144,6 +144,13 @@ impl FloatImage {
     pub fn rotate270(&self) -> Self {
         let w = self.width() as usize;
         self.remap(self.height(), self.width(), |x, y| (w - 1 - y, x))
+    }
+
+    /// Turns a picture stored with an EXIF orientation into how it should be displayed.
+    pub fn apply_orientation(&self, orientation: Orientation) -> Self {
+        let (width, height) = orientation.displayed(self.width(), self.height());
+        let source = orientation.source(self.width() as usize, self.height() as usize);
+        self.remap(width, height, source)
     }
 
     /// Stretches `black..white` to 0..1 and applies `gamma` (above 1 brightens) to the colour samples; values are not clamped

@@ -50,6 +50,8 @@ mod exr_partial;
 mod external;
 mod ffmpeg_writers;
 mod float_images;
+#[cfg(all(feature = "tiff", feature = "metadata"))]
+mod float_options;
 mod format_list;
 mod frame_limits;
 mod frames_options;

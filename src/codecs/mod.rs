@@ -525,25 +525,39 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
     unused_variables,
     reason = "arguments are unused when no encoding feature is enabled"
 )]
+/// Decodes a format of [`holds_float`].
 pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<crate::FloatImage> {
     let codec = format.feature();
-    guard(codec, || match format {
-        #[cfg(feature = "exr")]
-        Format::Exr => exr::decode_float(bytes, options),
-        #[cfg(feature = "hdr")]
-        Format::Hdr => hdr::decode_float(bytes, options),
-        #[cfg(feature = "pnm")]
-        Format::Pnm => pnm::decode_float(bytes, options),
-        #[cfg(feature = "tiff")]
-        Format::Tiff => tiff::decode_float(bytes, options),
-        #[cfg(feature = "dds")]
-        Format::Dds => dds::decode_float(bytes, options),
-        #[cfg(feature = "psd")]
-        Format::Psd => psd::decode_float(bytes, options),
-        #[cfg(feature = "jxl")]
-        Format::Jxl => jxl::decode_float(bytes, options),
-        _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
+    guard(codec, || {
+        if options.strict {
+            strict::check(format, bytes)?;
+        }
+        match format {
+            #[cfg(feature = "exr")]
+            Format::Exr => exr::decode_float(bytes, options),
+            #[cfg(feature = "hdr")]
+            Format::Hdr => hdr::decode_float(bytes, options),
+            #[cfg(feature = "pnm")]
+            Format::Pnm => pnm::decode_float(bytes, options),
+            #[cfg(feature = "tiff")]
+            Format::Tiff => tiff::decode_float(bytes, options),
+            #[cfg(feature = "dds")]
+            Format::Dds => dds::decode_float(bytes, options),
+            #[cfg(feature = "psd")]
+            Format::Psd => psd::decode_float(bytes, options),
+            #[cfg(feature = "jxl")]
+            Format::Jxl => jxl::decode_float(bytes, options),
+            _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
+        }
     })
+}
+
+/// Formats whose files can hold float samples.
+pub(crate) const fn holds_float(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Exr | Format::Hdr | Format::Pnm | Format::Tiff | Format::Dds | Format::Psd | Format::Jxl
+    )
 }
 
 #[allow(unused_variables, reason = "unused when no float encoder is enabled")]
