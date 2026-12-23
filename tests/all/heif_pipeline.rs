@@ -374,3 +374,37 @@ fn trailing_junk_after_a_complete_file_is_ignored() {
     file.extend_from_slice(&[0xAB; 5]);
     assert_eq!(decode(&file).unwrap().data[0], 90);
 }
+
+#[test]
+fn thumbnails_and_auxiliary_images_share_the_pixel_limit() {
+    const COUNT: u16 = 5;
+    let depth = full(*b"auxC", 0, b"urn:mpeg:hevc:2015:auxid:2\0");
+    let items: Vec<ItemSpec> = (1..=1 + 2 * COUNT)
+        .map(|id| ItemSpec {
+            id,
+            kind: b"fake",
+            payload: vec![4, 4, id as u8],
+            props: if id > 1 + COUNT { vec![1, 2] } else { vec![1] },
+        })
+        .collect();
+    let refs: Vec<(&[u8; 4], u16, Vec<u16>)> = (2..=1 + 2 * COUNT)
+        .map(|id| (if id > 1 + COUNT { b"auxl" } else { b"thmb" }, id, vec![1]))
+        .collect();
+    let file = build(&items, &[hvcc_prop(), depth], &refs, 1);
+    let count = |max_pixels: u64| {
+        let limits = Limits {
+            max_pixels,
+            ..Limits::default()
+        };
+        let decoder = Decoder::new(&file, FakeCodec, limits).unwrap();
+        (
+            decoder.decode_thumbnails().map(|t| t.len()),
+            decoder.decode_auxiliary_images().map(|t| t.len()),
+        )
+    };
+    assert!(matches!(count(5 * 16), (Ok(5), Ok(5))));
+    assert!(matches!(
+        count(5 * 16 - 1),
+        (Err(Error::LimitExceeded(_)), Err(Error::LimitExceeded(_)))
+    ));
+}

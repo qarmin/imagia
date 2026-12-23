@@ -118,8 +118,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             self.container
                 .referrers(primary.id, *b"thmb")
                 .into_iter()
+            let mut pixels = 0;
                 .filter_map(|id| self.container.item(id))
-                .map(|item| self.decode_rgba(item, 0))
+                .map(|item| self.decode_related(item, &mut pixels))
                 .collect()
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
@@ -128,9 +129,19 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// The auxiliary images of the primary image other than its alpha plane (items with an `auxl` reference to it),
     /// with the URN of their `auxC` property (depth maps, gain maps, ...); empty URN when the property is missing.
     pub fn decode_auxiliary_images(&self) -> Result<Vec<(String, RgbaImage)>> {
+    /// One of several pictures that belong to the primary one; together they may have `Limits::max_pixels`.
+    fn decode_related(&self, item: &Item, pixels: &mut u64) -> Result<RgbaImage> {
+        let image = self.decode_rgba(item, 0)?;
+        *pixels += u64::from(image.width) * u64::from(image.height);
+        if *pixels > self.limits.max_pixels {
+            return Err(Error::LimitExceeded("pixels of all thumbnails or auxiliary images"));
+        }
+        Ok(image)
+    }
+
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let primary = self.container.primary()?;
-            let mut out = Vec::new();
+            let (mut out, mut pixels) = (Vec::new(), 0);
             for id in self.container.referrers(primary.id, *b"auxl") {
                 let Some(item) = self.container.item(id) else { continue };
                 let urn = self
@@ -143,7 +154,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 if is_alpha_urn(&urn) {
                     continue;
                 }
-                out.push((urn, self.decode_rgba(item, 0)?));
+                out.push((urn, self.decode_related(item, &mut pixels)?));
             }
             Ok(out)
         }))
