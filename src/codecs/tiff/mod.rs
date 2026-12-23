@@ -269,7 +269,7 @@ fn jpeg_chunk(codec: &Codec, ifd: &Ifd, data: &[u8], g: &Geometry, width: usize,
     };
     if g.per_chunk == 4 {
         // CMYK or RGBA: the components are the samples, whatever an Adobe marker says about them
-        let (w, h, samples) = super::jpeg::decode_stored_inks(&joined, &options.limits)?;
+        let (w, h, samples) = super::jpeg::decode_stored_inks(&joined, &options.limits, options.partial)?;
         return if (w, h) == (width, rows) {
             Ok(samples)
         } else {

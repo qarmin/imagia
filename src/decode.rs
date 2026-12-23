@@ -801,7 +801,7 @@ impl Decode<'_> {
 
     #[cfg(feature = "jpeg")]
     fn full_size_inks(&self) -> Option<(u32, u32, u8, Vec<u16>)> {
-        let (width, height, bits, inks) = codecs::jpeg::decode_cmyk16(self.bytes, &self.limits).ok()?;
+        let (width, height, bits, inks) = codecs::jpeg::decode_cmyk16(self.bytes, &self.limits, self.partial).ok()?;
         Some((width as u32, height as u32, bits as u8, inks))
     }
 
@@ -828,7 +828,8 @@ impl Decode<'_> {
         let (width, height, bits, inks) = if self.scale == Scale::Full {
             self.full_size_inks()?
         } else {
-            let (width, height, inks) = codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits).ok()?;
+            let (width, height, inks) =
+                codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits, self.partial).ok()?;
             (
                 width as u32,
                 height as u32,

@@ -57,7 +57,7 @@ pub(crate) fn decode(bytes: &[u8], ycc: YccOutput, limits: &Limits) -> Result<Jp
         });
     }
     if components == 4 {
-        match super::own_inks(bytes, limits, super::dec::Target::CmykStored) {
+        match super::own_inks(bytes, limits, false, super::dec::Target::CmykStored) {
             Ok((width, height, data)) => {
                 return Ok(JpegComponents {
                     width: width as u32,

@@ -249,7 +249,7 @@ pub fn decode_jpeg2000_components(bytes: &[u8], request: Jpeg2000Request) -> Res
 /// YCCK JPEG, like `decode_jpeg_cmyk` but also for 12-bit extended sequential streams.
 #[cfg(feature = "jpeg")]
 pub fn decode_jpeg_cmyk16(bytes: &[u8]) -> Result<(u32, u32, u8, Vec<u16>)> {
-    let (w, h, bits, data) = codecs::jpeg::decode_cmyk16(bytes, &Limits::default())?;
+    let (w, h, bits, data) = codecs::jpeg::decode_cmyk16(bytes, &Limits::default(), false)?;
     Ok((w as u32, h as u32, bits as u8, data))
 }
 

@@ -12,6 +12,8 @@ mod scan;
 use scan::{Setup, Table, decode_scan};
 
 const CODEC: &str = "jpeg";
+/// Eighths of the side a picture is decoded at without scaling.
+const FULL_SIZE: usize = 8;
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
@@ -569,7 +571,7 @@ pub(crate) fn decode(data: &[u8], limits: &Limits, size: usize, partial: bool) -
 
 /// Width, height and the ink amounts (0 none, 255 full) of a four-component 8-bit stream, interleaved C, M, Y, K.
 pub(crate) fn decode_cmyk(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<u8>)> {
-    let (w, h, bits, wide) = decode_cmyk16(data, limits)?;
+    let (w, h, bits, wide) = decode_cmyk16(data, limits, false)?;
     if bits != 8 {
         return Err(unsupported("8-bit CMYK output of a stream with another precision"));
     }
@@ -579,12 +581,12 @@ pub(crate) fn decode_cmyk(data: &[u8], limits: &Limits) -> Result<(usize, usize,
 /// Width, height, precision (8 or 12) and the ink amounts (0 none, `2^bits - 1` full) of a four-component stream.
 /// Adobe streams store inverted values and YCCK is converted to CMYK first, the same steps `assemble` takes before it
 /// converts to RGB.
-pub(crate) fn decode_cmyk16(data: &[u8], limits: &Limits) -> Result<(usize, usize, u32, Vec<u16>)> {
-    let (f, quant, adobe_transform) = parse(data, limits)?;
+pub(crate) fn decode_cmyk16(data: &[u8], limits: &Limits, partial: bool) -> Result<(usize, usize, u32, Vec<u16>)> {
+    let (f, quant, adobe_transform) = parse_for_pixels(data, limits, partial, FULL_SIZE)?;
     if f.comps.len() != 4 {
         return Err(unsupported("CMYK output of streams without four components"));
     }
-    let planes = full_planes(&f, &quant, 8);
+    let planes = full_planes(&f, &quant, FULL_SIZE);
     let (w, h) = (f.width, f.height);
     let max = (1i32 << f.precision) - 1;
     let half = f64::from(1u32 << (f.precision - 1));
@@ -627,7 +629,7 @@ pub(crate) fn decode_stored_planes(data: &[u8], limits: &Limits) -> Result<(usiz
     if f.precision != 8 {
         return Err(unsupported("planes of non 8-bit streams"));
     }
-    let planes = full_planes(&f, &quant, 8);
+    let planes = full_planes(&f, &quant, FULL_SIZE);
     let bytes = planes
         .into_iter()
         .map(|p| p.into_iter().map(|v| v.clamp(0, 255) as u8).collect())

@@ -347,3 +347,22 @@ fn a_cut_subsampled_strip_counts_the_rows_of_its_units() {
     assert!(agree[..extent.valid_rows].iter().all(|&same| same));
     assert!(!agree[HEIGHT - 1]);
 }
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn a_damaged_four_component_jpeg_strip_keeps_its_rows() {
+    /// 32 one bits: no Huffman code starts with 16 of them.
+    const NO_CODE: [u8; 8] = [0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0];
+    let file = fixture("jpeg-cmyk-one-strip.tif");
+    let whole = imagia::decode(&file).unwrap();
+    let mut damaged = file.clone();
+    let middle = file.len() / 2;
+    damaged[middle..middle + NO_CODE.len()].copy_from_slice(&NO_CODE);
+    let report = Decode::new(&damaged).run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    let extent = report.extent.unwrap();
+    assert_eq!(extent.total_rows, 48);
+    assert!((8..40).contains(&extent.valid_rows), "{extent:?}");
+    let agree = rows_agree(&report.image.unwrap(), &whole);
+    assert!(agree[..extent.valid_rows].iter().all(|&same| same));
+}
