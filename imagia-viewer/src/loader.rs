@@ -11,7 +11,7 @@ use std::{
     time::SystemTime,
 };
 
-use imagia::{Decode, Format, Image, Limits};
+use imagia::{Decode, Format, FrameIter, Image, Limits};
 use zelazo::assets::SharedAssets;
 
 use crate::{memory::Memory, tiles::Tiles};
@@ -27,6 +27,18 @@ const PIXELS_WHEN_UNKNOWN: u64 = 25_000_000;
 pub struct Frame {
     pub tiles: Arc<Tiles>,
     pub delay_ms: u64,
+}
+
+impl Frame {
+    pub fn new(assets: &SharedAssets, image: Image, delay_ms: u32) -> Result<Self, LoadError> {
+        Ok(Self {
+            tiles: Arc::new(Tiles::new(assets, image).ok_or(LoadError::Empty)?),
+            delay_ms: match u64::from(delay_ms) {
+                0 => DELAY_OF_HURRIED_FRAMES_MS,
+                delay => delay,
+            },
+        })
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -154,8 +166,23 @@ fn decode<'a>(bytes: &'a [u8], path: &Path, memory: &Memory) -> (Option<Format>,
     (format, decode)
 }
 
+/// How much of a file `load` handed over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extent {
+    Whole,
+    /// The first frames of an animation that is too long to be kept.
+    Beginning,
+}
+
+/// All frames of the file from its first one.
+pub fn frames(path: &Path, memory: &Memory) -> Result<FrameIter, LoadError> {
+    let bytes = imagia::read_file(path, memory.capacity())?;
+    let (_, decode) = decode(&bytes, path, memory);
+    Ok(decode.frame_iter()?)
+}
+
 /// Hands the frames of the file to `each` as they are decoded, the only one of a still picture as well. Stops without an
-/// error when cancelled, or when the frames together would take more than the kept pictures may.
+/// error when cancelled, and when the next frame would take more than an animation may.
 pub fn load(
     path: &Path,
     assets: &SharedAssets,
@@ -163,9 +190,9 @@ pub fn load(
     purpose: Purpose,
     cancel: &Cancel,
     mut each: impl FnMut(Frame),
-) -> Result<(), LoadError> {
+) -> Result<Extent, LoadError> {
     if cancel.is_cancelled() {
-        return Ok(());
+        return Ok(Extent::Whole);
     }
     let bytes = imagia::read_file(path, memory.capacity())?;
     let (format, decode) = decode(&bytes, path, memory);
@@ -174,44 +201,38 @@ pub fn load(
         return Err(LoadError::Postponed);
     }
     let Some(_reservation) = memory.reserve(expected, cancel) else {
-        return Ok(());
-    };
-    let mut hand_over = |image: Image, delay_ms: u32| -> Result<u64, LoadError> {
-        let tiles = Tiles::new(assets, image).ok_or(LoadError::Empty)?;
-        let size = tiles.bytes();
-        each(Frame {
-            tiles: Arc::new(tiles),
-            delay_ms: match u64::from(delay_ms) {
-                0 => DELAY_OF_HURRIED_FRAMES_MS,
-                delay => delay,
-            },
-        });
-        Ok(size)
+        return Ok(Extent::Whole);
     };
     if !format.is_some_and(is_animated) {
-        return hand_over(decode.run()?, 0).map(|_| ());
+        each(Frame::new(assets, decode.run()?, 0)?);
+        return Ok(Extent::Whole);
     }
     let mut taken = 0;
     let mut largest = 0;
     for frame in decode.frame_iter()? {
         if cancel.is_cancelled() {
-            return Ok(());
+            return Ok(Extent::Whole);
         }
         let frame = match frame {
             Ok(frame) => frame,
             // The frames before the damage still make an animation.
-            Err(_) if taken > 0 => return Ok(()),
+            Err(_) if taken > 0 => return Ok(Extent::Whole),
             Err(error) => return Err(error.into()),
         };
-        if taken + largest > memory.capacity() {
-            crate::services::report(&format!("{} is played only in part, it is too long", path.display()));
-            return Ok(());
+        if taken + largest > memory.most_of_an_animation() {
+            return Ok(Extent::Beginning);
         }
-        let size = hand_over(frame.image, frame.delay_ms)?;
+        let frame = Frame::new(assets, frame.image, frame.delay_ms)?;
+        let size = frame.tiles.bytes();
+        each(frame);
         taken += size;
         largest = largest.max(size);
     }
-    if taken == 0 { Err(LoadError::Empty) } else { Ok(()) }
+    if taken == 0 {
+        Err(LoadError::Empty)
+    } else {
+        Ok(Extent::Whole)
+    }
 }
 
 /// The picture as a PNG file, for the clipboard.

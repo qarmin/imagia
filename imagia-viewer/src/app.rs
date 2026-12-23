@@ -21,6 +21,7 @@ use crate::{
     keys::Keymap,
     pictures::{LoadEvent, Pictures},
     playback::{Beat, Playing, Shuffle},
+    reel::Reeled,
     services::{Services, report},
     view,
     workers::Errands,
@@ -63,6 +64,8 @@ pub enum Msg {
     Scanned(Arc<Scan>),
     Loaded(LoadEvent),
     Trashed(Result<(), String>),
+    /// The next frame of an animation that is too long to be kept.
+    Reeled(Reeled),
     PngReady(Result<Arc<Vec<u8>>, String>),
     FlightDue,
     FrameDue,
@@ -225,6 +228,11 @@ impl Viewer {
         &self.folder
     }
 
+    /// How many tiles the renderer's store holds.
+    pub fn pictures_in_store(&self) -> usize {
+        self.pictures.assets().names().len()
+    }
+
     /// The picture area in units of layout.
     pub(crate) fn area(&self) -> (f32, f32) {
         let bar = if self.shows_bar() { BAR_HEIGHT } else { 0.0 };
@@ -316,6 +324,7 @@ impl Viewer {
                 }
                 self.rescan()
             }
+            Msg::Reeled(reeled) => self.reeled(reeled),
             Msg::PngReady(result) => self.png_ready(result),
             Msg::FlightDue => self.fly(),
             Msg::FrameDue => self.next_frame(),

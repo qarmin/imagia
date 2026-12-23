@@ -13,8 +13,9 @@ use zelazo::{
 };
 
 use crate::{
-    loader::{self, Cancel, Frame, LoadError, Purpose},
+    loader::{self, Cancel, Extent, Frame, LoadError, Purpose},
     memory::Memory,
+    parcel::Parcel,
 };
 
 /// What a decoder sends about a file; `ticket` tells it from an older reading of the same file.
@@ -27,14 +28,18 @@ pub struct LoadEvent {
 
 #[derive(Clone, Debug)]
 enum News {
-    Frame(Frame),
+    Frame(Parcel<Frame>),
     Postponed,
-    End(Result<(), Arc<str>>),
+    End(Result<Extent, Arc<str>>),
 }
 
 #[derive(Debug, Default)]
 pub struct Picture {
+    /// Tells it from another reading of the same file.
+    pub id: u64,
     pub frames: Vec<Frame>,
+    /// There are more frames than those kept here (`Reel`).
+    pub continues: bool,
     /// No more frames come.
     pub complete: bool,
     pub error: Option<Arc<str>>,
@@ -84,6 +89,10 @@ impl Pictures {
             crowded_out: HashSet::new(),
             last_ticket: 0,
         }
+    }
+
+    pub fn assets(&self) -> &SharedAssets {
+        &self.assets
     }
 
     pub fn memory(&self) -> &Memory {
@@ -151,7 +160,10 @@ impl Pictures {
                 ticket,
                 cancel: cancel.clone(),
                 modified: loader::modified(path),
-                picture: Picture::default(),
+                picture: Picture {
+                    id: ticket,
+                    ..Picture::default()
+                },
             },
         );
         let (path, assets, memory): (Arc<Path>, _, _) = (path.into(), self.assets.clone(), self.memory.clone());
@@ -165,7 +177,7 @@ impl Pictures {
             };
             let ended = loader::caught(|| {
                 loader::load(&path, &assets, &memory, purpose, &cancel, |frame| {
-                    sender.send(event(News::Frame(frame)));
+                    sender.send(event(News::Frame(Parcel::new(frame))));
                 })
             });
             event(match ended {
@@ -185,9 +197,10 @@ impl Pictures {
             return false;
         };
         match event.news {
-            News::Frame(frame) => entry.picture.frames.push(frame),
+            News::Frame(frame) => entry.picture.frames.extend(frame.take()),
             News::End(ended) => {
                 entry.picture.complete = true;
+                entry.picture.continues = ended == Ok(Extent::Beginning);
                 entry.picture.error = ended.err();
             }
             News::Postponed => {
@@ -236,11 +249,11 @@ mod tests {
             )
             .unwrap();
             let news = [
-                News::Frame(Frame {
+                News::Frame(Parcel::new(Frame {
                     tiles: Arc::new(tiles),
                     delay_ms: 1,
-                }),
-                News::End(Ok(())),
+                })),
+                News::End(Ok(Extent::Whole)),
             ];
             for news in news {
                 assert!(pictures.take(LoadEvent {
@@ -275,7 +288,7 @@ mod tests {
         let late = LoadEvent {
             path: Path::new("far").into(),
             ticket: pictures.last_ticket,
-            news: News::End(Ok(())),
+            news: News::End(Ok(Extent::Whole)),
         };
         pictures.trim(2, |_| 3);
         assert!(cancel.is_cancelled());

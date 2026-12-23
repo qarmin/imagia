@@ -12,6 +12,8 @@ use crate::loader::Cancel;
 /// The share of the machine's memory the kept pictures may take, and once more those being decoded.
 const SHARE_OF_MEMORY: u64 = 16;
 const LEAST_CAPACITY: u64 = 1 << 30;
+/// The share of that the frames kept of one animation may take: it, its neighbours and still pictures have to fit.
+const SHARE_OF_AN_ANIMATION: u64 = 4;
 const RGBA: u64 = 4;
 /// What a decoder holds, its result turned to RGBA and the tiles cut from that exist together.
 const COPIES: u64 = 3;
@@ -61,6 +63,10 @@ impl Memory {
 
     pub fn capacity(&self) -> u64 {
         self.capacity
+    }
+
+    pub fn most_of_an_animation(&self) -> u64 {
+        self.capacity / SHARE_OF_AN_ANIMATION
     }
 
     /// The most pixels a picture out of a file of this size may have.

@@ -2,7 +2,6 @@
 
 ## Pictures
 
-- An animation whose frames do not fit into the memory limit together is played only up to there; decode such ones again on every round instead of keeping the frames.
 - SVG is drawn at its own size and then scaled; draw it again at the zoom when it is enlarged.
 - Decoding cannot be interrupted inside a frame, so a very large picture that was left behind still occupies a worker until it is done.
 - Several pages (TIFF) and icon sizes (ICO, ICNS): only the first or largest one is shown.
