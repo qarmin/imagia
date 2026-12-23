@@ -65,7 +65,7 @@ pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
     let start = HEADER + h.id_len + map_bytes;
     let pixel_bytes = usize::from(h.depth).div_ceil(8);
     if h.kind < 8 {
-        bytes.len() >= start + h.width * h.height * pixel_bytes
+        bytes.len() as u64 >= start as u64 + h.width as u64 * h.height as u64 * pixel_bytes as u64
     } else {
         bytes.len() > start
     }

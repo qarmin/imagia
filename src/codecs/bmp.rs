@@ -46,7 +46,7 @@ impl Mask {
 
     fn extract(self, value: u32) -> u8 {
         if self.bits == 0 {
-            return 255;
+            return 0;
         }
         let v = (value & self.mask) >> self.shift;
         match self.bits {
@@ -117,7 +117,8 @@ fn read_info(bytes: &[u8]) -> Result<Info> {
     }
     if compression == 3 || compression == 6 {
         masks = [le32(bytes, 54)?, le32(bytes, 58)?, le32(bytes, 62)?, 0];
-        if header >= 56 || compression == 6 {
+        // 24-bit pixels have no room for alpha, whatever the header claims
+        if bpp != 24 && (header >= 56 || compression == 6) {
             masks[3] = le32(bytes, 66)?;
         }
     }

@@ -7,9 +7,10 @@ use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "pnm";
 
-struct Tokens<'a> {
-    bytes: &'a [u8],
-    at: usize,
+/// Header fields and ASCII samples: separated by white space, `#` starts a comment anywhere, also right after a token.
+pub(super) struct Tokens<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) at: usize,
 }
 
 impl<'a> Tokens<'a> {
@@ -27,16 +28,20 @@ impl<'a> Tokens<'a> {
         }
     }
 
-    fn token(&mut self) -> Option<&'a [u8]> {
+    pub(super) fn token(&mut self) -> Option<&'a [u8]> {
         self.skip_blanks();
         let start = self.at;
-        while self.bytes.get(self.at).is_some_and(|b| !b.is_ascii_whitespace()) {
+        while self
+            .bytes
+            .get(self.at)
+            .is_some_and(|&b| !b.is_ascii_whitespace() && b != b'#')
+        {
             self.at += 1;
         }
         (self.at > start).then(|| &self.bytes[start..self.at])
     }
 
-    fn number(&mut self) -> Result<u32> {
+    pub(super) fn number(&mut self) -> Result<u32> {
         let token = self
             .token()
             .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))?;
@@ -46,8 +51,15 @@ impl<'a> Tokens<'a> {
             .ok_or_else(|| Error::corrupt(CODEC, "bad number in header").with_kind(crate::ErrorKind::BadHeader))
     }
 
-    fn binary_start(&self) -> usize {
-        self.at + 1
+    /// The raster starts after the single white space byte, or the comment line, that ends the header.
+    pub(super) fn binary_start(&self) -> usize {
+        let rest = self.bytes.get(self.at..).unwrap_or_default();
+        let separator = if rest.first() == Some(&b'#') {
+            rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len())
+        } else {
+            0
+        };
+        self.at + separator + 1
     }
 }
 
@@ -201,6 +213,7 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     let data = bytes.get(t.binary_start().min(bytes.len())..).unwrap_or_default();
     let padded;
     let body = if options.partial && data.len() < body_len {
+        crate::report::record_rows_from_bottom(data.len() / (row * 4), h);
         padded = [data, &vec![0; body_len - data.len()]].concat();
         &padded[..body_len]
     } else {
@@ -300,27 +313,39 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             samples.extend((0..h.width as usize).map(|x| u16::from(r[x / 8] >> (7 - x % 8) & 1 == 0)));
         }
     } else if h.bitmap {
-        let mut digits = data.iter().filter(|b| !b.is_ascii_whitespace());
+        let mut t = Tokens { bytes: data, at: 0 };
         samples.reserve(count);
-        for _ in 0..count {
-            match digits.next() {
+        let mut first_bad = None;
+        for i in 0..count {
+            t.skip_blanks();
+            let digit = data.get(t.at);
+            t.at += 1;
+            match digit {
                 Some(b'0') => samples.push(1),
                 Some(b'1') => samples.push(0),
-                _ if options.partial => samples.push(1),
+                _ if options.partial => {
+                    first_bad.get_or_insert(i);
+                    samples.push(1);
+                }
                 Some(_) => return Err(Error::corrupt(CODEC, "bad bitmap digit")),
                 None => return Err(truncated()),
             }
         }
+        if let Some(i) = first_bad {
+            crate::report::record_rows(i / h.width as usize, h.height as usize);
+        }
     } else if h.ascii {
         let mut t = Tokens { bytes: data, at: 0 };
         samples.reserve(count);
-        let mut damaged = false;
-        for _ in 0..count {
-            let number = if damaged { Err(truncated()) } else { t.number() };
+        let mut first_bad = None;
+        let mut cut = false;
+        for i in 0..count {
+            let number = if cut { Err(truncated()) } else { t.number() };
             let v = match number {
                 Ok(v) => v,
                 Err(_) if options.partial => {
-                    damaged = true;
+                    first_bad.get_or_insert(i);
+                    cut = true;
                     0
                 }
                 Err(_) => return Err(truncated()),
@@ -328,9 +353,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let v = u16::try_from(v).ok().filter(|&v| u32::from(v) <= h.maxval);
             samples.push(match v {
                 Some(v) => v,
-                None if options.partial => h.maxval as u16,
+                None if options.partial => {
+                    first_bad.get_or_insert(i);
+                    h.maxval as u16
+                }
                 None => return Err(Error::corrupt(CODEC, "sample above the maximum value")),
             });
+        }
+        if let Some(i) = first_bad {
+            crate::report::record_rows(i / (h.width as usize * h.color.channels()), h.height as usize);
         }
     } else if h.maxval < 256 {
         if h.maxval == 255 {

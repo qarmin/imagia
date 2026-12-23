@@ -53,6 +53,7 @@ mod format_list;
 mod gain_map_libavif;
 #[cfg(feature = "gif")]
 mod gif_local_palettes;
+mod hdr_layouts;
 mod hdr_xyze;
 #[cfg(feature = "heif")]
 mod heif_common;
@@ -167,6 +168,7 @@ mod proc_stats;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;
+mod raster_headers;
 mod raw_encode;
 mod raw_own;
 mod repair;

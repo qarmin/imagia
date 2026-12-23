@@ -274,8 +274,8 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
             0x21 => {
                 let label = r.u8().ok()?;
                 let data = r.blocks().ok()?;
-                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
-                    transparent = Some(data[3]);
+                if label == 0xF9 && data.len() >= 4 {
+                    transparent = (data[0] & 1 != 0).then_some(data[3]);
                 }
             }
             0x2C => break,
@@ -330,8 +330,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     Err(_) if options.partial => continue,
                     Err(e) => return Err(e),
                 };
-                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
-                    transparent = Some(data[3]);
+                if label == 0xF9 && data.len() >= 4 {
+                    transparent = (data[0] & 1 != 0).then_some(data[3]);
                 }
             }
             0x2C => break,
@@ -420,7 +420,7 @@ impl Frames {
             return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
         }
         let mut r = Reader { b: bytes, at: 6 };
-        let (screen_w, screen_h) = (r.u16()?, r.u16()?);
+        let (mut screen_w, mut screen_h) = (r.u16()?, r.u16()?);
         let packed = r.u8()?;
         r.take(2)?;
         let global = if packed & 0x80 != 0 {
@@ -429,7 +429,8 @@ impl Frames {
             Vec::new()
         };
         if screen_w == 0 || screen_h == 0 {
-            return Err(corrupt("empty screen"));
+            let first = info(bytes).ok_or_else(|| corrupt("empty screen"))?;
+            (screen_w, screen_h) = (first.width as usize, first.height as usize);
         }
         options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
         Ok(Self {

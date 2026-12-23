@@ -375,7 +375,7 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     let pixels = w * h;
     if mode == Mode::Bitmap {
         let out = (0..pixels)
-            .map(|i| 1 - ((planes[(i / w) * row_len + (i % w) / 8] >> (7 - i % 8)) & 1))
+            .map(|i| 1 - ((planes[(i / w) * row_len + (i % w) / 8] >> (7 - i % w % 8)) & 1))
             .collect();
         return Image::new(w32, h32, 1, ColorType::Gray, Pixels::U8(out)).map(Decoded::Integer);
     }

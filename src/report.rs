@@ -35,7 +35,7 @@ pub(crate) fn record_rows(valid_rows: usize, total_rows: usize) {
 
 /// Like [`record_rows`] for files that store the bottom row first: the rows read are the last ones of the picture.
 #[cfg_attr(
-    not(any(feature = "bmp", feature = "tga")),
+    not(any(feature = "bmp", feature = "tga", feature = "hdr", feature = "pnm")),
     allow(dead_code, reason = "no bottom-up codec enabled")
 )]
 pub(crate) fn record_rows_from_bottom(valid_rows: usize, total_rows: usize) {
@@ -60,7 +60,7 @@ pub struct Extent {
     /// Rows decoded from real data: the leading rows of the picture (rows after a cut, a deflate error or a bad filter type are not counted), or the last ones when `bottom_up` is set.
     pub valid_rows: usize,
     pub total_rows: usize,
-    /// The file stores the bottom row first (bottom-up BMP and TGA), so the rows read are the last `valid_rows` of the picture and the missing ones are at the top.
+    /// The file stores the bottom row first (bottom-up BMP, TGA and HDR, PFM), so the rows read are the last `valid_rows` of the picture and the missing ones are at the top.
     pub bottom_up: bool,
 }
 

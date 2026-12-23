@@ -246,60 +246,28 @@ fn psd(bytes: &[u8]) -> Result<()> {
     }
 }
 
-#[cfg(feature = "pnm")]
-struct PnmTokens<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-#[cfg(feature = "pnm")]
-impl<'a> PnmTokens<'a> {
-    fn token(&mut self) -> Option<&'a [u8]> {
-        loop {
-            match *self.bytes.get(self.at)? {
-                b'#' => {
-                    while *self.bytes.get(self.at)? != b'\n' {
-                        self.at += 1;
-                    }
-                }
-                b if b.is_ascii_whitespace() => self.at += 1,
-                _ => break,
-            }
-        }
-        let start = self.at;
-        while self.bytes.get(self.at).is_some_and(|b| !b.is_ascii_whitespace()) {
-            self.at += 1;
-        }
-        Some(&self.bytes[start..self.at])
-    }
-
-    fn number(&mut self) -> Option<u64> {
-        core::str::from_utf8(self.token()?).ok()?.parse().ok()
-    }
-}
-
 /// Binary PNM, PAM and PFM files hold exactly the header and the raster; ASCII files may only end in white space.
 #[cfg(feature = "pnm")]
 fn pnm(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("pnm", m);
-    let mut tokens = PnmTokens { bytes, at: 0 };
+    let mut tokens = super::pnm::Tokens { bytes, at: 0 };
     let magic = tokens
         .token()
         .ok_or_else(|| bad("missing magic").with_kind(crate::ErrorKind::BadHeader))?;
     let missing = || bad("truncated header").with_kind(crate::ErrorKind::Truncated);
     let expected = match magic {
         b"P1" | b"P2" | b"P3" => {
-            let width = tokens.number().ok_or_else(missing)?;
-            let height = tokens.number().ok_or_else(missing)?;
+            let width = u64::from(tokens.number()?);
+            let height = u64::from(tokens.number()?);
             if magic != b"P1" {
-                tokens.number().ok_or_else(missing)?;
+                tokens.number()?;
             }
             let channels = if magic == b"P3" { 3 } else { 1 };
             let mut count = 0;
             while let Some(token) = tokens.token() {
                 count += if magic == b"P1" { token.len() as u64 } else { 1 };
             }
-            return match count.cmp(&(width * height * channels)) {
+            return match count.cmp(&width.saturating_mul(height).saturating_mul(channels)) {
                 core::cmp::Ordering::Less => {
                     Err(bad("fewer samples than the header says").with_kind(crate::ErrorKind::BadHeader))
                 }
@@ -310,32 +278,32 @@ fn pnm(bytes: &[u8]) -> Result<()> {
             };
         }
         b"P4" => {
-            let width = tokens.number().ok_or_else(missing)?;
-            let height = tokens.number().ok_or_else(missing)?;
+            let width = u64::from(tokens.number()?);
+            let height = u64::from(tokens.number()?);
             width.div_ceil(8) * height
         }
         b"P5" | b"P6" => {
-            let width = tokens.number().ok_or_else(missing)?;
-            let height = tokens.number().ok_or_else(missing)?;
-            let maxval = tokens.number().ok_or_else(missing)?;
+            let width = u64::from(tokens.number()?);
+            let height = u64::from(tokens.number()?);
+            let maxval = u64::from(tokens.number()?);
             let channels = if magic == b"P5" { 1 } else { 3 };
-            width * height * channels * if maxval > 255 { 2 } else { 1 }
+            (width * height).saturating_mul(channels * if maxval > 255 { 2 } else { 1 })
         }
         b"Pf" | b"PF" => {
-            let width = tokens.number().ok_or_else(missing)?;
-            let height = tokens.number().ok_or_else(missing)?;
+            let width = u64::from(tokens.number()?);
+            let height = u64::from(tokens.number()?);
             tokens.token().ok_or_else(missing)?;
-            width * height * if magic == b"Pf" { 4 } else { 12 }
+            (width * height).saturating_mul(if magic == b"Pf" { 4 } else { 12 })
         }
         b"P7" => {
             let (mut width, mut height, mut depth, mut maxval) = (0, 0, 0, 0);
             loop {
                 match tokens.token().ok_or_else(missing)? {
                     b"ENDHDR" => break,
-                    b"WIDTH" => width = tokens.number().ok_or_else(missing)?,
-                    b"HEIGHT" => height = tokens.number().ok_or_else(missing)?,
-                    b"DEPTH" => depth = tokens.number().ok_or_else(missing)?,
-                    b"MAXVAL" => maxval = tokens.number().ok_or_else(missing)?,
+                    b"WIDTH" => width = u64::from(tokens.number()?),
+                    b"HEIGHT" => height = u64::from(tokens.number()?),
+                    b"DEPTH" => depth = u64::from(tokens.number()?),
+                    b"MAXVAL" => maxval = u64::from(tokens.number()?),
                     b"TUPLTYPE" => {
                         while bytes.get(tokens.at).is_some_and(|b| *b != b'\n') {
                             tokens.at += 1;
@@ -344,11 +312,11 @@ fn pnm(bytes: &[u8]) -> Result<()> {
                     _ => {}
                 }
             }
-            width * height * depth * if maxval > 255 { 2 } else { 1 }
+            (width * height).saturating_mul(depth * if maxval > 255 { 2 } else { 1 })
         }
         _ => return Ok(()),
     };
-    let data = bytes.len().saturating_sub(tokens.at + 1) as u64;
+    let data = bytes.len().saturating_sub(tokens.binary_start()) as u64;
     match data.cmp(&expected) {
         core::cmp::Ordering::Less => Err(bad("file is shorter than the raster").with_kind(crate::ErrorKind::Truncated)),
         core::cmp::Ordering::Greater => Err(bad("data after the raster")),

@@ -125,14 +125,16 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
     Ok((kind, HEADER))
 }
 
+/// Saturates, because `expected_len` asks before the size was checked against the limits.
 fn level_len(kind: Kind, w: usize, h: usize) -> usize {
+    let blocks = w.div_ceil(4).saturating_mul(h.div_ceil(4));
     match kind {
-        Kind::Bc1 | Kind::Bc4 { .. } => w.div_ceil(4) * h.div_ceil(4) * 8,
+        Kind::Bc1 | Kind::Bc4 { .. } => blocks.saturating_mul(8),
         Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc5 { .. } | Kind::Bc6h { .. } | Kind::Bc7 => {
-            w.div_ceil(4) * h.div_ceil(4) * 16
+            blocks.saturating_mul(16)
         }
-        Kind::Masks { bits, .. } => (w * h * bits as usize).div_ceil(8),
-        Kind::Rgba16 => w * h * 8,
+        Kind::Masks { bits, .. } => w.saturating_mul(h).saturating_mul(bits as usize / 8),
+        Kind::Rgba16 => w.saturating_mul(h).saturating_mul(8),
     }
 }
 
@@ -164,7 +166,7 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
     let volume = caps2 & 0x20_0000 != 0;
     let depth = if volume { (le32(bytes, 24) as usize).max(1) } else { 1 };
     let faces = if caps2 & 0x200 != 0 {
-        (caps2 & 0xFC00).count_ones() as usize
+        (caps2 & 0xFC00).count_ones().max(1) as usize
     } else {
         1
     };
@@ -235,7 +237,7 @@ pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
         1
     };
     let faces = if caps2 & 0x200 != 0 {
-        (caps2 & 0xFC00).count_ones() as usize
+        (caps2 & 0xFC00).count_ones().max(1) as usize
     } else {
         1
     };
@@ -247,9 +249,10 @@ pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
     let mut total = 0usize;
     for level in 0..levels.min(32) {
         let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-        total += level_len(kind, lw, lh);
+        total = total.saturating_add(level_len(kind, lw, lh));
     }
-    Ok(Some(start + total * faces * slices))
+    let images = faces.saturating_mul(slices);
+    Ok(Some(start.saturating_add(total.saturating_mul(images))))
 }
 
 /// BC6H keeps its full range (signed and above 1.0); every other layout is the integer decode divided by its maximum.
@@ -263,13 +266,14 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             return Err(Error::corrupt(CODEC, "empty image"));
         }
         options.limits.check(w as u32, h as u32, 3, 4)?;
-        let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+        let bw = w.div_ceil(4);
+        let len = level_len(Kind::Bc6h { signed }, w, h);
         let rest = bytes.get(start..).unwrap_or_default();
         let padded;
-        let blocks = match rest.get(..bw * bh * 16) {
+        let blocks = match rest.get(..len) {
             Some(blocks) => blocks,
             None if options.partial => {
-                padded = [rest, &vec![0; bw * bh * 16 - rest.len()]].concat();
+                padded = [rest, &vec![0; len - rest.len()]].concat();
                 &padded
             }
             None => return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated)),
@@ -311,7 +315,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (kind, start) = kind_of(bytes)?;
     let data = &bytes[start..];
     let len = level_len(kind, w, h);
-    if options.partial && data.len() < len {
+    if data.len() < len {
+        if !options.partial {
+            return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated));
+        }
         crate::report::record_rows(valid_rows(kind, w, h, data.len()), h);
         let padded = [data, &vec![0; len - data.len()]].concat();
         return decode_level(kind, &padded, w, h, options);
@@ -436,7 +443,7 @@ fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOpt
             let bytes_per_pixel = bits as usize / 8;
             let raw = data.get(..w * h * bytes_per_pixel).ok_or_else(truncated)?;
             let value = |p: &[u8]| p.iter().rev().fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
-            let deep = bits == 16 && luminance;
+            let deep = luminance && masks[0].count_ones() > 8;
             let channel = |mask: u32, v: u32| -> u16 {
                 if mask == 0 {
                     return 0;
