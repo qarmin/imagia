@@ -963,19 +963,18 @@ fn finish(
             {
                 return Ok(image);
             }
-            return match buf {
-                Buf::U8(v) if bits == 8 => {
-                    let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 255);
-                    let data = if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb };
-                    Image::from_u8(w32, h32, color, data)
+            let max = (1u32 << bits) - 1;
+            let pixels = match buf {
+                Buf::U8(v) => {
+                    let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), max);
+                    Pixels::U8(if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb })
                 }
-                Buf::U16(v) if bits == 16 => {
-                    let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535);
-                    let data = if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb };
-                    Image::from_u16(w32, h32, 16, color, data)
+                Buf::U16(v) => {
+                    let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), max);
+                    Pixels::U16(if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb })
                 }
-                _ => Err(Error::unsupported(CODEC, "CMYK other than 8 or 16 bits")),
             };
+            return Image::new(w32, h32, bits, color, pixels);
         }
         (8, 3) => {
             return match buf {
@@ -1125,7 +1124,12 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
                 limit: options.limits.max_bytes,
             });
         }
-        images.push(image);
+        let orientation = ifd
+            .int(TAG_ORIENTATION)
+            .filter(|_| options.orient)
+            .and_then(|value| crate::ops::Orientation::from_exif(u16::try_from(value).ok()?));
+        let icc = ifd.bytes(TAG_ICC_PROFILE).filter(|_| options.to_srgb);
+        images.push(crate::decode::finish(image, orientation, icc, options.intent));
         if ifd.next == 0 || !seen.insert(ifd.next) {
             break;
         }

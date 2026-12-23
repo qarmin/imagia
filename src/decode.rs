@@ -274,13 +274,17 @@ impl<'a> Decode<'a> {
         }
     }
 
+    fn is_strict(&self) -> bool {
+        self.strict && !self.partial
+    }
+
     fn options(&self) -> codecs::DecodeOptions {
         codecs::DecodeOptions {
             scale: self.scale,
             limits: self.limits,
             threads: self.threads,
             partial: self.partial,
-            strict: self.strict,
+            strict: self.is_strict(),
             raw_preview: self.raw_preview,
             raw_preview_min_long_edge: self.raw_preview_min_long_edge,
             orient: self.orient,
@@ -298,8 +302,7 @@ impl<'a> Decode<'a> {
     }
 
     /// Adds a decoder for this call only; it is asked before the ones of [`crate::register_decoder`] and before the
-    /// built-in formats, and applies to [`Decode::run`], [`Decode::run_with_metadata`] and [`Decode::frames`] (one
-    /// frame) unless [`Decode::format`] is set.
+    /// built-in formats, and applies to every way to decode except [`Decode::run_yuv`] unless [`Decode::format`] is set.
     pub fn decoder(mut self, decoder: alloc::sync::Arc<dyn crate::CustomDecoder>) -> Self {
         self.custom.push(decoder);
         self
@@ -309,7 +312,7 @@ impl<'a> Decode<'a> {
         crate::CustomContext {
             limits: self.limits,
             threads: self.threads,
-            strict: self.strict,
+            strict: self.is_strict(),
             partial: self.partial,
         }
     }
@@ -518,20 +521,30 @@ impl<'a> Decode<'a> {
     }
 
     /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
-    /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
+    /// give their image as the only frame. The total size is bound by `Limits::max_bytes`. [`Decode::orient`] and [`Decode::to_srgb`] apply to every frame, for TIFF with the tags of each page.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
         if let Some(frames) = self.custom_frames() {
             return frames;
         }
-        let format = match self.format {
-            Some(f) => f,
-            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
-        };
-        let options = codecs::DecodeOptions {
-            scale: Scale::Full,
-            ..self.options()
-        };
-        crate::animation::decode_frames(format, self.bytes, &options)
+        let format = self.frames_format()?;
+        if !crate::animation::holds_frames(format) {
+            return self.only_frame();
+        }
+        crate::animation::decode_frames(format, self.bytes, &self.options())
+    }
+
+    /// The format of a file whose frames are asked for, after its strict checks.
+    fn frames_format(&self) -> Result<Format> {
+        let format = self.detected()?;
+        if self.is_strict() {
+            codecs::strict::check(format, self.bytes)?;
+        }
+        Ok(format)
+    }
+
+    fn only_frame(self) -> Result<Vec<crate::Frame>> {
+        let image = self.scale(Scale::Full).run()?;
+        Ok(vec![crate::Frame { image, delay_ms: 0 }])
     }
 
     /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF sequences one frame ahead on a helper thread, other formats
@@ -540,15 +553,11 @@ impl<'a> Decode<'a> {
         if let Some(frames) = self.custom_frames() {
             return Ok(crate::FrameIter::decoded(frames?));
         }
-        let format = match self.format {
-            Some(f) => f,
-            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
-        };
-        let options = codecs::DecodeOptions {
-            scale: Scale::Full,
-            ..self.options()
-        };
-        crate::animation::frame_iter(format, self.bytes, &options)
+        let format = self.frames_format()?;
+        if !crate::animation::holds_frames(format) {
+            return Ok(crate::FrameIter::decoded(self.only_frame()?));
+        }
+        crate::animation::frame_iter(format, self.bytes, &self.options())
     }
 
     pub fn run_float(self) -> Result<crate::FloatImage> {
@@ -715,7 +724,7 @@ impl<'a> Decode<'a> {
         let inks = self.cmyk_inks(format);
         let cmyk = if inks.is_some() { None } else { self.cmyk_srgb(format) };
         let converted = cmyk.is_some() || inks.is_some();
-        if converted && self.strict {
+        if converted && self.is_strict() {
             // the ink decoders tolerate damage
             codecs::decode(format, self.bytes, &options)?;
         }
@@ -732,18 +741,27 @@ impl<'a> Decode<'a> {
         let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
             .flatten();
-        let image = match orientation {
-            Some(o) => image.apply_orientation(o),
-            None => image,
-        };
-        if !self.srgb || converted {
-            return Ok(image);
-        }
-        let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
-        Ok(match icc.map(|icc| crate::to_srgb_with(&image, &icc, self.intent)) {
-            Some(Ok(converted)) => converted,
-            _ => image,
-        })
+        let icc = (self.srgb && !converted)
+            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.icc))
+            .flatten();
+        Ok(finish(image, orientation, icc.as_deref(), self.intent))
+    }
+}
+
+/// The picture turned upright and converted to sRGB, each when the file says how.
+pub(crate) fn finish(
+    image: Image,
+    orientation: Option<crate::ops::Orientation>,
+    icc: Option<&[u8]>,
+    intent: crate::RenderingIntent,
+) -> Image {
+    let image = match orientation {
+        Some(o) => image.apply_orientation(o),
+        None => image,
+    };
+    match icc.map(|icc| crate::to_srgb_with(&image, icc, intent)) {
+        Some(Ok(converted)) => converted,
+        _ => image,
     }
 }
 

@@ -1,6 +1,6 @@
 //! Animated images: every frame composed onto the full canvas, with its display time.
 
-use crate::{Format, Image, Result, codecs::DecodeOptions, prelude::*};
+use crate::{Format, Image, RenderingIntent, Result, codecs::DecodeOptions, ops::Orientation, prelude::*};
 
 /// One frame of an animation, already composed onto the full canvas (so all frames have the size of the image); the
 /// pages of a multi-page TIFF are frames of their own sizes with a delay of 0.
@@ -91,6 +91,46 @@ pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptio
 /// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, AVIF sequences are decoded one frame ahead on a helper thread, every other format decodes all frames first.
 pub struct FrameIter {
     inner: FrameSource,
+    finish: Finish,
+}
+
+/// What [`crate::Decode::orient`] and [`crate::Decode::to_srgb`] do to every frame of a file.
+#[derive(Default)]
+struct Finish {
+    orientation: Option<Orientation>,
+    icc: Option<Vec<u8>>,
+    intent: RenderingIntent,
+}
+
+impl Finish {
+    fn of_file(format: Format, bytes: &[u8], options: &DecodeOptions) -> Self {
+        let read_by_page = format == Format::Tiff;
+        if read_by_page || !(options.orient || options.to_srgb) {
+            return Self::default();
+        }
+        let meta = crate::metadata(bytes).unwrap_or_default();
+        let turned_by_us = options.orient && matches!(format, Format::Png | Format::Webp);
+        Self {
+            orientation: meta.orientation.filter(|_| turned_by_us),
+            icc: meta.icc.filter(|_| options.to_srgb),
+            intent: options.intent,
+        }
+    }
+
+    fn apply(&self, frame: Frame) -> Frame {
+        Frame {
+            image: crate::decode::finish(frame.image, self.orientation, self.icc.as_deref(), self.intent),
+            ..frame
+        }
+    }
+}
+
+/// Whether a file of this format can hold more than one frame that [`decode_frames`] reads.
+pub(crate) const fn holds_frames(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Gif | Format::Png | Format::Webp | Format::Jxl | Format::Avif | Format::Dds | Format::Tiff
+    )
 }
 
 enum FrameSource {
@@ -111,6 +151,7 @@ impl FrameIter {
     pub(crate) fn decoded(frames: Vec<Frame>) -> Self {
         Self {
             inner: FrameSource::Eager(frames.into_iter()),
+            finish: Finish::default(),
         }
     }
 }
@@ -119,7 +160,7 @@ impl Iterator for FrameIter {
     type Item = Result<Frame>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match &mut self.inner {
+        let frame = match &mut self.inner {
             FrameSource::Eager(frames) => frames.next().map(Ok),
             #[cfg(feature = "gif")]
             FrameSource::Gif(frames) => frames
@@ -133,7 +174,8 @@ impl Iterator for FrameIter {
             FrameSource::Jxl(frames) => frames.next(),
             #[cfg(feature = "avif")]
             FrameSource::Avif(frames) => frames.next(),
-        }
+        }?;
+        Some(frame.map(|frame| self.finish.apply(frame)))
     }
 }
 
@@ -142,37 +184,42 @@ pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) 
     if format == Format::Jxl {
         return Ok(FrameIter {
             inner: FrameSource::Jxl(Box::new(crate::codecs::jxl_frame_iter(bytes, options)?)),
+            finish: Finish::of_file(format, bytes, options),
         });
     }
     #[cfg(feature = "avif")]
     if format == Format::Avif {
         return Ok(FrameIter {
             inner: FrameSource::Avif(Box::new(crate::codecs::avif_frame_iter(bytes, options)?)),
+            finish: Finish::of_file(format, bytes, options),
         });
     }
     #[cfg(feature = "gif")]
     if format == Format::Gif {
         return Ok(FrameIter {
             inner: FrameSource::Gif(Box::new(crate::codecs::gif_frame_iter(bytes, options)?)),
+            finish: Finish::of_file(format, bytes, options),
         });
     }
     #[cfg(feature = "png")]
     if format == Format::Png {
         return Ok(FrameIter {
             inner: FrameSource::Png(Box::new(crate::codecs::png_frame_iter(bytes, options)?)),
+            finish: Finish::of_file(format, bytes, options),
         });
     }
     #[cfg(feature = "webp")]
     if format == Format::Webp {
         return Ok(FrameIter {
             inner: FrameSource::Webp(Box::new(crate::codecs::webp_frame_iter(bytes, options)?)),
+            finish: Finish::of_file(format, bytes, options),
         });
     }
     Ok(FrameIter::decoded(decode_frames(format, bytes, options)?))
 }
 
 pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Frame>> {
-    match format {
+    let frames = match format {
         #[cfg(feature = "gif")]
         Format::Gif => crate::codecs::gif_frames(bytes, options),
         #[cfg(feature = "png")]
@@ -197,7 +244,9 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
             let (image, _) = crate::codecs::decode(format, bytes, options)?;
             Ok(vec![Frame { image, delay_ms: 0 }])
         }
-    }
+    }?;
+    let finish = Finish::of_file(format, bytes, options);
+    Ok(frames.into_iter().map(|frame| finish.apply(frame)).collect())
 }
 
 /// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP and JPEG XL have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
