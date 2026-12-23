@@ -102,3 +102,26 @@ fn cmyk_and_ycck_keep_the_samples_as_stored() {
         }
     }
 }
+
+#[test]
+fn narrow_subsampled_planes_repeat_their_samples_like_libjpeg() {
+    // Adobe transform 0 makes the subsampled second and third components green and blue
+    const ADOBE_RGB: [u8; 16] = *b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00";
+    let decoded = |width: u32| {
+        let samples = (0..width * 4).flat_map(|i| [(i * 37 % 256) as u8, (i % width * 60) as u8, 128]);
+        let image = Image::from_u8(width, 4, ColorType::Rgb, samples.collect()).unwrap();
+        let mut file = jpeg(&image, Subsampling::S420);
+        file.splice(2..2, ADOBE_RGB);
+        let decoded = imagia::decode(&file).unwrap();
+        assert_eq!(decoded.color(), ColorType::Rgb);
+        decoded.samples_u16()
+    };
+    let greens = |samples: &[u16], width: usize| -> Vec<u16> { (0..width).map(|x| samples[x * 3 + 1]).collect() };
+    let narrow = decoded(4);
+    let row = greens(&narrow, 4);
+    assert_eq!((row[0], row[2]), (row[1], row[3]));
+    assert_ne!(row[0], row[2]);
+    assert_eq!(row, greens(&narrow[12..], 4));
+    let wide = greens(&decoded(6), 6);
+    assert_ne!(wide[1], wide[0], "three samples are interpolated");
+}

@@ -967,21 +967,22 @@ fn full_planes(f: &Frame, quant: &[[u16; 64]; 4], n: usize) -> Vec<Vec<i32>> {
             (cw, ch),
             ratio,
             (w, h),
-            f.comps.len() == 3,
+            f.comps.len() == 3 && n > 1,
         ));
     }
     planes
 }
 
 /// A component plane (`stride` x `rows` samples of which `size` are real) upsampled by `ratio` and cut to `full`;
-/// three-component images get the fancy filter for 2x1, 2x2 and 1x2, the rest repeats samples.
+/// `fancy` uses the triangle filter for 2x1, 2x2 and 1x2, the rest repeats samples. Like libjpeg, the horizontal filters
+/// need more than two samples in a row.
 fn to_full_size(
     samples: &[i32],
     (pw, ph): (usize, usize),
     (cw, ch): (usize, usize),
     (rx, ry): (usize, usize),
     (w, h): (usize, usize),
-    three: bool,
+    fancy: bool,
 ) -> Vec<i32> {
     match (rx, ry) {
         (1, 1) => {
@@ -991,7 +992,7 @@ fn to_full_size(
             }
             out
         }
-        (2, 1 | 2) | (1, 2) if three => {
+        (2, 1 | 2) | (1, 2) if fancy && (rx == 1 || cw > 2) => {
             let up = upsample_fancy(samples, pw, cw, ch, rx, ry);
             let uw = cw * rx;
             (0..h)
