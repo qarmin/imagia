@@ -295,6 +295,8 @@ fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image
     Some(
         Decode::new(&bytes[start..end])
             .limits(options.limits)
+            .partial(options.partial)
+            .strict(options.strict)
             .format(format)
             .run(),
     )

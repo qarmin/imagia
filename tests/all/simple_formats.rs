@@ -128,6 +128,78 @@ fn ico_picks_the_largest_image_and_applies_the_mask() {
     );
 }
 
+fn icon_of(entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut ico = vec![0, 0, 1, 0, entries.len() as u8, 0];
+    let mut offset = 6 + 16 * entries.len();
+    for payload in entries {
+        ico.extend_from_slice(&[8, 1, 0, 0, 1, 0, 0, 0]);
+        ico.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += payload.len();
+    }
+    ico.extend(entries.concat());
+    ico
+}
+
+#[test]
+fn a_masked_black_and_white_icon_keeps_its_white() {
+    let mut dib = Vec::new();
+    for v in [40u32, 8, 2] {
+        dib.extend_from_slice(&v.to_le_bytes());
+    }
+    dib.extend_from_slice(&[1, 0, 1, 0]);
+    dib.extend_from_slice(&[0; 24]);
+    dib.extend_from_slice(&[0, 0, 0, 0, 255, 255, 255, 0]);
+    dib.extend_from_slice(&[0b1010_0000, 0, 0, 0]);
+    dib.extend_from_slice(&[0b0000_1111, 0, 0, 0]);
+    let img = imagia::decode(&icon_of(&[dib])).unwrap();
+    assert_eq!((img.color(), img.bits()), (ColorType::Rgba, 8));
+    let pixels: Vec<_> = img
+        .as_u8()
+        .unwrap()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| (p[0], p[3]))
+        .collect();
+    assert_eq!(
+        pixels,
+        [
+            (255, 255),
+            (0, 255),
+            (255, 255),
+            (0, 255),
+            (0, 0),
+            (0, 0),
+            (0, 0),
+            (0, 0)
+        ]
+    );
+}
+
+#[test]
+fn the_png_in_an_icon_is_read_as_strictly_as_a_png_file() {
+    let mut png = image(8, 1, 8, ColorType::Rgb, 3).encode(Encode::Png).unwrap();
+    png.extend_from_slice(b"rest");
+    let ico = icon_of(&[png]);
+    imagia::decode(&ico).unwrap();
+    let error = Decode::new(&ico).strict(true).run().unwrap_err().to_string();
+    assert!(error.contains("after IEND"), "{error}");
+}
+
+#[test]
+fn a_partial_icon_gives_the_image_that_is_still_there() {
+    let small = image(4, 1, 8, ColorType::Rgb, 3);
+    let large = image(8, 1, 8, ColorType::Rgb, 5).encode(Encode::Png).unwrap();
+    let mut dib = small.encode(Encode::Bmp).unwrap().split_off(14);
+    dib[8] *= 2;
+    let mut ico = icon_of(&[dib, large.clone()]);
+    ico[6] = 4;
+    ico.truncate(ico.len() - large.len());
+    imagia::decode(&ico).unwrap_err();
+    assert_eq!(Decode::new(&ico).partial(true).run().unwrap(), small);
+}
+
 #[test]
 fn qoi_runs_and_every_chunk_type() {
     let flat = Image::from_u8(200, 3, ColorType::Rgb, vec![9; 200 * 3 * 3]).unwrap();

@@ -179,6 +179,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         Decode::new(file)
             .limits(options.limits)
             .partial(options.partial)
+            .strict(options.strict)
             .format(format)
             .run()
     };

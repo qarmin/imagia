@@ -31,15 +31,21 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let count = usize::from(u16::from_le_bytes([bytes[4], bytes[5]]));
     let mut best: Option<(usize, u16, &[u8])> = None;
     for k in 0..count {
-        let e = bytes
-            .get(6 + 16 * k..22 + 16 * k)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated directory").with_kind(crate::ErrorKind::Truncated))?;
+        let Some(e) = bytes.get(6 + 16 * k..22 + 16 * k) else {
+            if options.partial {
+                break;
+            }
+            return Err(Error::corrupt(CODEC, "truncated directory").with_kind(crate::ErrorKind::Truncated));
+        };
         let side = |v: u8| if v == 0 { 256 } else { usize::from(v) };
         let area = side(e[0]) * side(e[1]);
         let (size, offset) = (le32(e, 8)?, le32(e, 12)?);
         let payload = bytes
             .get(offset..offset.saturating_add(size).min(bytes.len()))
             .unwrap_or_default();
+        if options.partial && payload.is_empty() {
+            continue;
+        }
         let depth = payload_depth(payload);
         if best.is_none_or(|(a, d, _)| (area, depth) > (a, d)) {
             best = Some((area, depth, payload));
@@ -53,6 +59,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Decode::new(payload)
             .limits(options.limits)
             .partial(options.partial)
+            .strict(options.strict)
             .format(Format::Png)
             .run();
     }
@@ -112,11 +119,12 @@ fn decode_dib(dib: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Ok(image);
     };
     let channels = image.channels();
+    let white = if image.bits() == 1 { u8::MAX } else { 1 };
     let mut out = Vec::with_capacity(width * height * 4);
     for (i, p) in samples.chunks_exact(channels).enumerate() {
         let alpha = if transparent(i % width, i / width) { 0 } else { 255 };
         out.extend_from_slice(&match channels {
-            1 => [p[0], p[0], p[0], alpha],
+            1 => [p[0] * white, p[0] * white, p[0] * white, alpha],
             _ => [p[0], p[1], p[2], alpha],
         });
     }
