@@ -3,8 +3,9 @@
 use super::{CODEC, DEFAULT, SIGNATURE, compress_rows, write_chunk};
 use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result, prelude::*};
 
-const DELAY_DENOMINATOR: u16 = 1000;
-const MAX_DELAY: u32 = 65535;
+/// Parts of a second a delay is counted in, the finest one that fits 16 bits is written.
+const DELAY_DENOMINATORS: [u16; 4] = [1000, 100, 10, 1];
+const MS_PER_SECOND: u32 = 1000;
 const OPAQUE: u8 = 255;
 const DISPOSE_NONE: u8 = 0;
 const DISPOSE_BACKGROUND: u8 = 1;
@@ -13,6 +14,20 @@ const BLEND_OVER: u8 = 1;
 const COLOR_RGB: u8 = 2;
 const COLOR_RGBA: u8 = 6;
 const FCTL_LEN: usize = 26;
+
+/// `delay_num` and `delay_den` of an `fcTL` chunk.
+pub(super) fn delay_fraction(delay_ms: u32) -> [u8; 4] {
+    let (numerator, denominator) = DELAY_DENOMINATORS
+        .into_iter()
+        .find_map(|denominator| {
+            let unit = MS_PER_SECOND / u32::from(denominator);
+            let count = delay_ms.saturating_add(unit / 2) / unit;
+            Some((u16::try_from(count).ok()?, denominator))
+        })
+        .unwrap_or((u16::MAX, 1));
+    let ([a, b], [c, d]) = (numerator.to_be_bytes(), denominator.to_be_bytes());
+    [a, b, c, d]
+}
 
 pub(crate) fn encode(canvas: (u32, u32), frames: &[PlacedFrame], loops: u16) -> Result<Vec<u8>> {
     if frames.is_empty() {
@@ -79,8 +94,7 @@ pub(crate) fn encode(canvas: (u32, u32), frames: &[PlacedFrame], loops: u16) -> 
         for v in [sequence, w as u32, h as u32, f.x, f.y] {
             fctl.extend_from_slice(&v.to_be_bytes());
         }
-        fctl.extend_from_slice(&(f.delay_ms.min(MAX_DELAY) as u16).to_be_bytes());
-        fctl.extend_from_slice(&DELAY_DENOMINATOR.to_be_bytes());
+        fctl.extend_from_slice(&delay_fraction(f.delay_ms));
         fctl.push(match f.dispose {
             DisposeMode::None => DISPOSE_NONE,
             DisposeMode::Background => DISPOSE_BACKGROUND,

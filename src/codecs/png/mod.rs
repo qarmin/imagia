@@ -1614,8 +1614,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
             for v in [sequence, plan.fw as u32, plan.fh as u32, plan.x0 as u32, plan.y0 as u32] {
                 fctl.extend_from_slice(&v.to_be_bytes());
             }
-            fctl.extend_from_slice(&(frame.delay_ms.min(65535) as u16).to_be_bytes());
-            fctl.extend_from_slice(&1000u16.to_be_bytes());
+            fctl.extend_from_slice(&placed::delay_fraction(frame.delay_ms));
             fctl.extend_from_slice(&[disposes[n], u8::from(plan.blend_over)]);
             sequence += 1;
             write_chunk(&mut out, *b"fcTL", &fctl);

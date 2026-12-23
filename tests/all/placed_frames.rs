@@ -168,3 +168,35 @@ fn placed_png_rejects_bad_geometry() {
     )];
     imagia::encode_placed_frames((8, 6), &whole, Encode::Png, 0).unwrap();
 }
+
+/// The delay is a fraction of 16-bit numbers: thousandths end at 65.535 s, coarser units go on.
+#[cfg(feature = "png")]
+#[test]
+fn long_png_delays_are_not_cut() {
+    let delays = [40, 65_535, 90_000, 700_040, 6_600_400, u32::MAX];
+    let written = [40, 65_535, 90_000, 700_000, 6_600_000, 65_535_000];
+    let images = (0..6).map(|n| solid(2, 2, [n * 40, 0, 0, 255]));
+    let frames: Vec<_> = images
+        .zip(delays)
+        .map(|(image, delay_ms)| imagia::Frame { image, delay_ms })
+        .collect();
+    let placed: Vec<_> = frames
+        .iter()
+        .map(|frame| PlacedFrame {
+            delay_ms: frame.delay_ms,
+            ..placed(frame.image.clone(), 0, 0, DisposeMode::None, BlendMode::Source)
+        })
+        .collect();
+    for file in [
+        imagia::encode_frames(&frames, Encode::Png, 0).unwrap(),
+        imagia::encode_placed_frames((2, 2), &placed, Encode::Png, 0).unwrap(),
+    ] {
+        let read: Vec<_> = Decode::new(&file)
+            .frames()
+            .unwrap()
+            .iter()
+            .map(|f| f.delay_ms)
+            .collect();
+        assert_eq!(read, written);
+    }
+}
