@@ -1,17 +1,28 @@
 # External dependencies: problems and pitfalls
 
-## tiny-skia 0.11.4 and 0.12.0 (used by resvg 0.51, the SVG differential reference only)
+## tiny-skia 0.12.0 (used by resvg 0.51.0 and usvg 0.51.0, the SVG differential reference only)
 
 - Status: to report (not reported). The non-separable blend modes `color` and `saturation` (`clip_color` in `src/pipeline/highp.rs`) test `mx >= 0` where Skia tests `mn >= 0`, so a colour with a negative channel is never scaled back into range and comes out too bright.
 - Minimal example: `resvg/tests/tests/painting/mix-blend-mode/color.svg` (yellow gradient over green, about 12 levels too bright per channel).
 - Workaround: our own `src/codecs/svg/raster/blend.rs` follows the specification and Skia; the two suite files are listed in `RESVG_CRATE_BUGS` of `verify/tests/all/svg_resvg.rs` and skipped.
+
+## tiff 0.11.3 (reference reader in tests only)
+
+- Status: to report (not reported). Tiled LZW files whose tiles reach past the right edge and compress well fail with "no lzw end code found", whoever wrote them (libtiff, ImageMagick, imagia); the streams do end with the end code. Tiles that fit and strips are read.
+- Minimal example: `convert -size 130x97 'xc:gray(40%)' -depth 8 -define tiff:tile-geometry=64x64 -compress lzw out.tif` and a decode of `out.tif`.
+- Workaround: `tiff_crate_reads_tiled_and_bigtiff_files` in `verify/tests/all/tiff_encoder.rs` skips LZW, libtiff checks those files instead (`tiled_files_round_trip_and_libtiff_reads_them`).
+
+## simd-adler32 0.3.10 (checksum of PNG and TIFF inflate)
+
+- Status: missing feature, not reported. The vector code is chosen at run time only with its `std` feature; without it only what `-C target-feature` allows is used, so a `no_std` build of imagia for x86_64 gets SSE2 instead of AVX2.
+- Workaround: none, `docs/TODO.md` (section no_std) has the idea of an own checksum.
 
 ## OpenJPH 0.26.0 (Debian `openjph-tools`, `ojph_expand`)
 
 - Status: pitfall, probably fixed upstream (not confirmed). `ojph_expand` of the packaged 0.26.0 decodes the HT significance propagation pass of `Encode::Htj2kLossyRefined` streams with differences of up to 36 grey levels; OpenJPH master (0.33.0 and later, built by `scripts/build_openjph.sh`) decodes them exactly as our decoder does.
 - The scalar decoder sources of 0.26.0 and master differ only in alignment-safe loads (`load_le_ui32`, strict aliasing fixes #300), the SSSE3, AVX2 and WASM decoders changed more (#276 AVX2 block coder optimizations, #281), so the packaged build most likely hits an aliasing or SIMD bug that master has fixed.
 - Workaround: `tests/all/htj2k_openjph.rs` compares with the master build only.
-- Pitfall: OpenJPH master refuses a codestream with several quality layers ("The current implementation supports 1 quality layer only"), so `Htj2kLossyRefinedLayers` streams cannot be read back by it; the test compares them with our own single-layer decode and skips the OpenJPH step.
+- Status: pitfall, not a bug. OpenJPH master refuses a codestream with several quality layers ("The current implementation supports 1 quality layer only"), so `Htj2kLossyRefinedLayers` streams cannot be read back by it; the test compares them with our own single-layer decode and skips the OpenJPH step.
 
 ## Pillow 12.1.1 (DDS reader, signed BC6H)
 
@@ -28,9 +39,9 @@
 
 - Status: to report (check first with a current libjxl). `djxl` garbles patches when an extra channel is upsampled more than the colour channels: text drawn with patches is partly missing or misplaced, our decoder shows the source. Minimal example: `cjxl -d 1 -e 7 --patches=1 --resampling=2 --ec_resampling=4` on a picture of repeated text with an alpha channel.
 - Status: to report, not explained. On frames that are not XYB encoded, with Gaborish and two EPF iterations, the first colour channel of `djxl` differs from ours by up to 0.1 while the other two agree to 1e-6 (all three go through the same filter with the same weights); one iteration, no Gaborish or an XYB encoded frame agree. Minimal example: `cjxl -d 2.5 -e 2 --disable_perceptual_optimizations --epf=2 --gaborish=1`.
-- Pitfall: `cjxl --disable_perceptual_optimizations` of a build with assertions stops now and then at `enc_ac_strategy.h:56`; `scripts/make_jxl_libjxl_fixtures.sh` repeats the call.
+- Status: pitfall. `cjxl --disable_perceptual_optimizations` of a build with assertions stops now and then at `enc_ac_strategy.h:56`; `scripts/make_jxl_libjxl_fixtures.sh` repeats the call.
 
 ## libheif 1.21.2 with libde265 1.1.3 and x265 (`heif-dec`, `heif-enc`)
 
-- Pitfall as a reference for HEIC: `heif-dec` leaves the samples of limited range monochrome pictures as they are (white comes out as 235), and libde265 decodes 4:4:4 pictures with a high chroma QP differently from ffmpeg and from the picture hash of the stream. The hash written by `heif-enc -p x265:hash=1` (MD5) or `hash=3` (checksum) is the better check of the HEVC decoder; the CRC of `hash=2` does not match for more than 8 bits although the MD5 of the same picture does.
-- Pitfall: `-p x265:slices=2` writes a damaged picture (ffmpeg reports an overread slice header, the picture has nothing to do with the source) or crashes the encoder, and with a chroma QP above 57 in the deblocking filter x265 clips the mapped QP to 51, which H.265 table 8-10 does not, so its own hash fails.
+- Status: pitfall when used as a reference for HEIC. `heif-dec` leaves the samples of limited range monochrome pictures as they are (white comes out as 235), and libde265 decodes 4:4:4 pictures with a high chroma QP differently from ffmpeg and from the picture hash of the stream. The hash written by `heif-enc -p x265:hash=1` (MD5) or `hash=3` (checksum) is the better check of the HEVC decoder; the CRC of `hash=2` does not match for more than 8 bits although the MD5 of the same picture does.
+- Status: x265 4.1, to report. `-p x265:slices=2` writes a damaged picture (ffmpeg reports an overread slice header, the picture has nothing to do with the source) or crashes the encoder, and with a chroma QP above 57 in the deblocking filter x265 clips the mapped QP to 51, which H.265 table 8-10 does not, so its own hash fails.
