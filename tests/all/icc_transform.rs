@@ -106,6 +106,85 @@ fn lab_white_black_and_middle_gray_land_on_srgb() {
     assert!(rgb[9] > 230 && rgb[10] < 40 && rgb[11] < 40, "{:?}", &rgb[9..]);
 }
 
+fn converted(transform: &SrgbTransform, colour: [u8; 3]) -> [u8; 3] {
+    let mut rgb = [0; 3];
+    transform.to_rgb(&colour, &mut rgb);
+    rgb
+}
+
+fn assert_within(transform: &SrgbTransform, colour: [u8; 3], want: [u8; 3], tolerance: u8) {
+    let got = converted(transform, colour);
+    assert!(
+        got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= tolerance),
+        "{colour:?}: {got:?} instead of {want:?}"
+    );
+}
+
+/// The wanted colours are those of lcms2 2.17 (relative colorimetric, without its optimised tables).
+#[test]
+fn lab_colours_at_the_edge_of_the_srgb_gamut_are_clipped_exactly() {
+    let lab = SrgbTransform::lab();
+    for (colour, want) in [
+        ([138, 208, 197], [253, 7, 2]),
+        ([224, 49, 209], [9, 255, 0]),
+        ([75, 196, 16], [0, 1, 254]),
+        ([25, 200, 60], [69, 0, 126]),
+        ([248, 106, 222], [242, 255, 0]),
+        ([232, 80, 114], [57, 255, 254]),
+        ([154, 226, 67], [255, 0, 255]),
+        ([120, 20, 128], [0, 144, 109]),
+        ([60, 128, 240], [77, 54, 0]),
+        ([200, 160, 20], [114, 181, 255]),
+        ([20, 120, 140], [17, 26, 0]),
+        ([180, 100, 100], [56, 188, 223]),
+    ] {
+        assert_within(&lab, colour, want, 1);
+    }
+}
+
+/// The wanted colours were computed outside this crate: L*a*b* to XYZ of the white, Bradford to D65, then the matrix
+/// of IEC 61966-2-1.
+#[test]
+fn lab_is_relative_to_the_white_point_of_its_colour_space() {
+    const D65: [f64; 3] = [0.95047, 1.0, 1.08883];
+    const ILLUMINANT_A: [f64; 3] = [1.0985, 1.0, 0.35585];
+    let (d65, a) = (
+        SrgbTransform::lab_with_white_point(D65).unwrap(),
+        SrgbTransform::lab_with_white_point(ILLUMINANT_A).unwrap(),
+    );
+    for (colour, under_d65, under_a) in [
+        ([255, 128, 128], [255, 255, 255], [255, 255, 255]),
+        ([138, 160, 150], [190, 106, 93], [185, 101, 95]),
+        ([138, 96, 150], [80, 143, 90], [55, 148, 85]),
+        ([200, 140, 100], [190, 189, 246], [209, 184, 249]),
+        ([100, 110, 110], [0, 102, 121], [41, 103, 121]),
+        ([180, 150, 180], [234, 156, 77], [221, 154, 74]),
+    ] {
+        assert_within(&d65, colour, under_d65, 1);
+        assert_within(&a, colour, under_a, 1);
+    }
+    let d50 = SrgbTransform::lab_with_white_point([0.9642, 1.0, 0.8249]).unwrap();
+    let lab = SrgbTransform::lab();
+    for colour in pixels(3).as_chunks::<3>().0 {
+        assert_eq!(converted(&d50, *colour), converted(&lab, *colour));
+    }
+}
+
+#[test]
+fn a_white_point_that_is_no_light_is_refused() {
+    for white in [
+        [0.0, 1.0, 0.8],
+        [0.9, 0.0, 0.8],
+        [0.9, 1.0, -0.8],
+        [f64::NAN, 1.0, 0.8],
+        [0.9, 1.0, f64::INFINITY],
+        // positive XYZ outside the colours an eye can see: no response of the long wavelength cones
+        [0.01, 1.0, 9.0],
+    ] {
+        assert!(SrgbTransform::lab_with_white_point(white).is_err(), "{white:?}");
+    }
+}
+
 #[test]
 fn a_large_eight_bit_image_goes_through_the_tables_and_keeps_its_alpha() {
     const SIDE: u32 = 300;

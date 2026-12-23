@@ -10,6 +10,7 @@ use crate::{ColorType, Error, Image, Result, prelude::*};
 
 mod b2a;
 mod convert;
+pub(crate) mod lab;
 mod lut;
 mod space;
 mod transform;
@@ -23,7 +24,7 @@ const CODEC: &str = "icc";
 const CMYK_CHANNELS: usize = 4;
 
 /// XYZ (D50) to linear sRGB, the inverse of the Bradford-adapted sRGB colorants.
-const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
+pub(crate) const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
     [3.133_856_1, -1.616_866_7, -0.490_614_6],
     [-0.978_768_4, 1.916_141_5, 0.033_454_0],
     [0.071_945_3, -0.228_991_4, 1.405_242_7],
