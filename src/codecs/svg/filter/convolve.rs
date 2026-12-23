@@ -1,6 +1,6 @@
 //! `feConvolveMatrix` and `feDisplacementMap`.
 
-use super::{Area, Channel, Convolve, EdgeMode};
+use super::{Area, Channel, Convolve, EdgeMode, to_pixel};
 
 const CHANNELS: usize = 4;
 const ALPHA: usize = 3;
@@ -183,8 +183,8 @@ pub(super) fn displacement(
                     0.0
                 }
             };
-            let sx = x as i64 + (scale[0] * (value(cx) - 0.5)).round() as i64;
-            let sy = y as i64 + (scale[1] * (value(cy) - 0.5)).round() as i64;
+            let sx = x as i64 + to_pixel((scale[0] * (value(cx) - 0.5)).round());
+            let sy = y as i64 + to_pixel((scale[1] * (value(cy) - 0.5)).round());
             if sx >= 0 && sy >= 0 && (sx as usize) < width && (sy as usize) < height {
                 let from = (sy as usize * width + sx as usize) * CHANNELS;
                 dst[(y * width + x) * CHANNELS..][..CHANNELS].copy_from_slice(&src[from..from + CHANNELS]);

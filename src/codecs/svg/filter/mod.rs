@@ -215,6 +215,15 @@ impl Area {
     }
 }
 
+/// Pixel positions stop here, so that sums and differences of a few of them fit; far outside every plane.
+const FARTHEST_PIXEL: f32 = (1u64 << 40) as f32;
+
+/// A whole number of pixels as an integer that is safe to calculate with.
+#[inline(always)]
+pub(super) fn to_pixel(v: f32) -> i64 {
+    v.clamp(-FARTHEST_PIXEL, FARTHEST_PIXEL) as i64
+}
+
 pub(super) fn tree_rect(r: Rect) -> [f32; 4] {
     [r.x, r.y, r.width, r.height]
 }

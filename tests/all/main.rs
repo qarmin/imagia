@@ -204,6 +204,7 @@ mod svg;
 mod svg_animation;
 mod svg_animation_values;
 mod svg_css;
+mod svg_filters;
 mod svg_hostile;
 mod svg_stroke;
 mod svg_text;

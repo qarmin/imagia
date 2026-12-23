@@ -8,7 +8,7 @@ use super::{
     convolve, lighting, morphology, noise,
     run::Pool,
     scratch::Scratch,
-    simple,
+    simple, to_pixel,
 };
 use crate::{Result, codecs::svg::raster::Transform};
 
@@ -44,7 +44,7 @@ pub(super) fn primitive(
         cell,
         first_cell,
     } = *ctx;
-    let pixels = |v: f32, scale: f32| (v * scale).round() as i64;
+    let pixels = |v: f32, scale: f32| to_pixel((v * scale).round());
     let sigma = |std_dev: [f32; 2]| [std_dev[0].max(0.0) * ts.sx.abs(), std_dev[1].max(0.0) * ts.sy.abs()];
     match (&node.primitive, inputs) {
         (Primitive::Flood { color }, _) => {
