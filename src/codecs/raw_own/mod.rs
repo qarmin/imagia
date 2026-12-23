@@ -103,6 +103,7 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         };
         let mut candidates: Vec<&[u8]> = candidates;
         preview_fit::order_candidates(&mut candidates);
+        mosaic.previews.limits = options.limits;
         mosaic.previews.jpegs = candidates.into_iter().map(<[u8]>::to_vec).collect();
     }
     Ok(mosaic)

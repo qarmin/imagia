@@ -304,7 +304,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     }
     .into_mosaic()?;
     if stored_pattern.is_none() {
-        choose_red_or_blue(tiff, &mut mosaic, pattern, matrix)?;
+        choose_red_or_blue(tiff, &mut mosaic, pattern, matrix, options.limits)?;
     }
     mosaic.preview_matrix = matrix;
     Ok(mosaic)
@@ -342,6 +342,7 @@ fn choose_red_or_blue(
     mosaic: &mut RawMosaic,
     pattern: Pattern,
     matrix: Option<[[f64; 3]; 3]>,
+    limits: crate::Limits,
 ) -> Result<()> {
     let swapped: Pattern = pattern.map(|c| match c {
         RED => BLUE,
@@ -354,7 +355,7 @@ fn choose_red_or_blue(
     let error = |m: &RawMosaic| {
         jpegs
             .iter()
-            .find_map(|j| preview_fit::colour_error(m, j, &judge))
+            .find_map(|j| preview_fit::colour_error(m, j, &judge, limits))
             .ok_or_else(|| unsupported("ORF Bayer phase: no embedded JPEG to tell red from blue"))
     };
     let as_found = error(mosaic)?;
