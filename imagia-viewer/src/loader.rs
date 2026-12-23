@@ -1,0 +1,165 @@
+//! Reading and decoding of one file, on a worker thread.
+
+use std::{
+    fs,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::SystemTime,
+};
+
+use imagia::{Decode, Format, Image, Limits};
+use zelazo::assets::SharedAssets;
+
+use crate::tiles::Tiles;
+
+/// What browsers show a frame for that asks for no time at all.
+const DELAY_OF_HURRIED_FRAMES_MS: u64 = 100;
+/// How much of a file is read to tell what it is.
+const HEADER_BYTES: u64 = 4096;
+
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub tiles: Arc<Tiles>,
+    pub delay_ms: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    #[error(transparent)]
+    Decode(#[from] imagia::Error),
+    #[error("the picture has no pixels")]
+    Empty,
+}
+
+/// Tells a running decoder that nobody waits for it any more.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+pub fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
+}
+
+/// The format by the content, by the name for what the content does not tell (camera files).
+fn format_of(header: &[u8], path: &Path) -> Option<Format> {
+    Format::detect(header).or_else(|| format_by_name(path))
+}
+
+fn format_by_name(path: &Path) -> Option<Format> {
+    Format::from_extension(path.extension()?.to_str()?)
+}
+
+/// Whether the viewer lists the file: by its name, and by its first bytes when the name says nothing.
+pub fn is_picture(path: &Path) -> bool {
+    use std::io::Read;
+    if let Some(format) = format_by_name(path) {
+        return format.is_enabled();
+    }
+    // Opening a pipe would wait for somebody to write into it.
+    if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return false;
+    }
+    let mut header = Vec::new();
+    let read = fs::File::open(path).and_then(|file| file.take(HEADER_BYTES).read_to_end(&mut header));
+    read.is_ok() && Format::detect(&header).is_some_and(Format::is_enabled)
+}
+
+fn is_animated(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Gif | Format::Png | Format::Webp | Format::Jxl | Format::Avif
+    )
+}
+
+fn limits(max_bytes: u64) -> Limits {
+    Limits {
+        max_side: u32::MAX,
+        max_pixels: max_bytes / 4,
+        max_bytes,
+    }
+}
+
+fn decode<'a>(bytes: &'a [u8], path: &Path, max_bytes: u64) -> (Option<Format>, Decode<'a>) {
+    let format = format_of(bytes, path);
+    let mut decode = Decode::new(bytes).orient(true).partial(true).limits(limits(max_bytes));
+    if let Some(format) = format {
+        decode = decode.format(format);
+    }
+    if format == Some(Format::Svg)
+        && let Some(folder) = path.parent()
+    {
+        decode = decode.svg_base_dir(folder);
+    }
+    (format, decode)
+}
+
+/// Hands the frames of the file to `each` as they are decoded, the only one of a still picture as well. Stops without an
+/// error when cancelled, or when the frames together would take more than `max_bytes`.
+pub fn load(
+    path: &Path,
+    assets: &SharedAssets,
+    max_bytes: u64,
+    cancel: &Cancel,
+    mut each: impl FnMut(Frame),
+) -> Result<(), LoadError> {
+    if cancel.is_cancelled() {
+        return Ok(());
+    }
+    let bytes = imagia::read_file(path, max_bytes)?;
+    let (format, decode) = decode(&bytes, path, max_bytes);
+    let mut hand_over = |image: Image, delay_ms: u32| -> Result<u64, LoadError> {
+        let (width, height) = (image.width(), image.height());
+        let tiles = Tiles::new(assets, width, height, image.into_rgba8()).ok_or(LoadError::Empty)?;
+        let size = tiles.bytes();
+        each(Frame {
+            tiles: Arc::new(tiles),
+            delay_ms: match u64::from(delay_ms) {
+                0 => DELAY_OF_HURRIED_FRAMES_MS,
+                delay => delay,
+            },
+        });
+        Ok(size)
+    };
+    if !format.is_some_and(is_animated) {
+        return hand_over(decode.run()?, 0).map(|_| ());
+    }
+    let mut taken = 0;
+    let mut largest = 0;
+    for frame in decode.frame_iter()? {
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
+        let frame = match frame {
+            Ok(frame) => frame,
+            // The frames before the damage still make an animation.
+            Err(_) if taken > 0 => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let size = hand_over(frame.image, frame.delay_ms)?;
+        taken += size;
+        largest = largest.max(size);
+        if taken + largest > max_bytes {
+            crate::services::report(&format!("{} is played only in part, it is too long", path.display()));
+            return Ok(());
+        }
+    }
+    if taken == 0 { Err(LoadError::Empty) } else { Ok(()) }
+}
+
+/// The picture as a PNG file, for the clipboard.
+pub fn png(path: &Path, max_bytes: u64) -> Result<Vec<u8>, LoadError> {
+    let bytes = imagia::read_file(path, max_bytes)?;
+    Ok(decode(&bytes, path, max_bytes).1.run()?.to_png()?)
+}

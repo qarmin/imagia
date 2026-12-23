@@ -1,0 +1,59 @@
+use imagia_viewer::config::{Antialias, Saved};
+use zelazo::app::{Key, WindowPlacement};
+
+use crate::support::{CLEAR, Desk, pixel, png, press, view};
+
+const fn gray(level: u8) -> [u8; 4] {
+    [level, level, level, 255]
+}
+
+#[test]
+fn the_colours_are_those_of_emulsion_in_both_shades() {
+    let desk = Desk::new(&[("clear.png", png(200, 200, CLEAR))]);
+    let mut h = desk.open("clear.png");
+    assert_eq!(
+        [(5, 5), (300, 556), (195, 180), (200, 170)].map(|(x, y)| pixel(&mut h, x, y)),
+        [237, 255, 251, 192].map(gray)
+    );
+    h.click("shade").unwrap();
+    h.pointer_leave();
+    assert_eq!(
+        [(5, 5), (300, 556), (195, 180), (200, 170)].map(|(x, y)| pixel(&mut h, x, y)),
+        [49, 80, 93, 70].map(gray)
+    );
+}
+
+#[test]
+fn the_first_start_shows_the_help_with_the_keys_in_effect() {
+    let desk = Desk::with_pictures(&["1.png"]);
+    let mut start = desk.start("bindings = { img_next = [\"N\"] }", Some(desk.path("1.png")));
+    start.saved = None;
+    let mut h = view(start);
+    let keys = h.node_json("help-keys-Next picture").unwrap().to_string();
+    assert!(keys.contains("\"N\""), "{keys}");
+    h.click("toggle-help").unwrap();
+    assert!(h.rect("help").is_err());
+}
+
+#[test]
+fn the_state_is_written_when_the_window_closes() {
+    let desk = Desk::with_pictures(&["1.png"]);
+    let mut h = desk.open("1.png");
+    h.click("shade").unwrap();
+    press(&mut h, Key::Char('f'));
+    press(&mut h, Key::Char('s'));
+    h.set_window_placement(WindowPlacement {
+        width: 700,
+        height: 500,
+        position: None,
+        maximized: true,
+    });
+    h.runtime_mut().close();
+    let saved = Saved::read(&desk.path("state/cache.toml")).unwrap().unwrap();
+    assert!(saved.window.dark && saved.window.maximized && saved.image.fit_stretches);
+    assert_eq!(
+        (saved.window.win_w, saved.window.win_h, saved.window.win_x),
+        (700, 500, 64)
+    );
+    assert_eq!(saved.image.antialiasing, Antialias::Always, "large pixels were squares");
+}

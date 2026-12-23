@@ -1,0 +1,18 @@
+//! Fast and minimal image viewer: one picture, the folder it lies in, the keys and the mouse. Behaves as emulsion does.
+
+pub mod app;
+pub mod camera;
+pub mod cli;
+pub mod config;
+pub mod folder;
+pub mod icons;
+pub mod keys;
+pub mod loader;
+pub mod panic_log;
+pub mod pictures;
+pub mod playback;
+pub mod services;
+pub mod tiles;
+pub mod view;
+
+pub const APP_NAME: &str = "imagia-viewer";
