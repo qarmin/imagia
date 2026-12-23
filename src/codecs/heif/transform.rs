@@ -27,23 +27,28 @@ fn ratio(n: u32, d: u32) -> Result<f64> {
     Ok(f64::from(n) / f64::from(d))
 }
 
+/// Width and height of the aperture of `c`.
+pub fn clap_size(c: &Clap) -> Result<(u32, u32)> {
+    let width = ratio(c.width.0, c.width.1)?.round() as u32;
+    let height = ratio(c.height.0, c.height.1)?.round() as u32;
+    Ok((width, height))
+}
+
 /// The aperture of `c` inside a `width` x `height` picture as (left, top, width, height).
 pub fn clap_rect(width: u32, height: u32, c: &Clap) -> Result<(u32, u32, u32, u32)> {
-    let cw = ratio(c.width.0, c.width.1)?.round();
-    let ch = ratio(c.height.0, c.height.1)?.round();
+    let (cw, ch) = clap_size(c)?;
+    if !(1..=width).contains(&cw) || !(1..=height).contains(&ch) {
+        return Err(Error::Invalid("clap outside of the image"));
+    }
     let h_off = f64::from(c.h_off.0) / f64::from(c.h_off.1.max(1));
     let v_off = f64::from(c.v_off.0) / f64::from(c.v_off.1.max(1));
     // The spec leaves half-pixel apertures open; libheif truncates the left edge but rounds the top edge half up.
-    let left = (h_off + f64::from(width - 1) / 2.0 - (cw - 1.0) / 2.0).trunc();
-    let top = (v_off + f64::from(height - 1) / 2.0 - (ch - 1.0) / 2.0 + 0.5).floor();
-    if cw < 1.0 || ch < 1.0 || left < 0.0 || top < 0.0 {
+    let left = (h_off + f64::from(width - 1) / 2.0 - f64::from(cw - 1) / 2.0).trunc();
+    let top = (v_off + f64::from(height - 1) / 2.0 - f64::from(ch - 1) / 2.0 + 0.5).floor();
+    if !(0.0..=f64::from(width - cw)).contains(&left) || !(0.0..=f64::from(height - ch)).contains(&top) {
         return Err(Error::Invalid("clap outside of the image"));
     }
-    let (left, top, cw, ch) = (left as u32, top as u32, cw as u32, ch as u32);
-    if left + cw > width || top + ch > height {
-        return Err(Error::Invalid("clap outside of the image"));
-    }
-    Ok((left, top, cw, ch))
+    Ok((left as u32, top as u32, cw, ch))
 }
 
 fn crop(img: &RgbaImage, c: &Clap) -> Result<RgbaImage> {
@@ -131,6 +136,18 @@ mod tests {
     #[test]
     fn mirror_left_right() {
         assert_eq!(mirror(&img_2x1(), 1).data, vec![2, 2, 2, 255, 1, 1, 1, 255]);
+    }
+
+    #[test]
+    fn an_aperture_wider_than_the_picture_is_refused_however_far_it_is_moved() {
+        let c = Clap {
+            width: (u32::MAX, 1),
+            height: (1, 1),
+            h_off: (i32::MAX, 1),
+            v_off: (0, 1),
+        };
+        clap_rect(1000, 1000, &c).unwrap_err();
+        clap_rect(0, 0, &c).unwrap_err();
     }
 
     #[test]

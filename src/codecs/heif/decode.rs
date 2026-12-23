@@ -11,7 +11,7 @@ use crate::codecs::heif::{
     error::{Error, Limits, Result},
     image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
     overlay,
-    transform::{apply_transformative_properties, clap_rect},
+    transform::{apply_transformative_properties, clap_rect, clap_size},
 };
 
 /// A still-picture codec (HEVC for HEIC, AV1 for AVIF) plugged into the shared pipeline.
@@ -309,9 +309,10 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         let (mut width, mut height) = self.ispe(item).ok_or(Error::Invalid("missing ispe"))?;
         for (p, _) in self.container.item_properties(item) {
             match p {
-                Property::Clap(c) if c.width.1 != 0 && c.height.1 != 0 => {
-                    width = c.width.0 / c.width.1;
-                    height = c.height.0 / c.height.1;
+                Property::Clap(c) => {
+                    if let Ok(size) = clap_size(c) {
+                        (width, height) = size;
+                    }
                 }
                 Property::Irot(a) if a & 1 == 1 => core::mem::swap(&mut width, &mut height),
                 _ => {}
