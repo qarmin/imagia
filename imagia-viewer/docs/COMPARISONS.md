@@ -12,7 +12,7 @@
 | animations | GIF, APNG, WebP | GIF, APNG, WebP, JPEG XL, AVIF |
 | presentation, shuffled, folder as a film | yes | yes |
 | trash, clipboard, user commands, dropped files | yes | yes; commands do not block the window; the clipboard takes pictures on Linux only |
-| hint on the secondary button | while it is held | for a moment after the press |
+| hint while the secondary button is held | yes | yes |
 | light and dark, full screen, window remembered | yes | yes |
 | configuration and state files | yes | same format, own folders; `updates` is ignored |
 | help | picture with the default keys | text with the keys in effect |

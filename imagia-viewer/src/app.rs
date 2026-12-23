@@ -53,6 +53,7 @@ pub enum Msg {
         y: f32,
     },
     SecondaryPress,
+    SecondaryRelease,
     Zoomed {
         x: f32,
         y: f32,
@@ -72,7 +73,6 @@ pub enum Msg {
     FlightDue,
     FrameDue,
     PlaybackDue,
-    HideHint,
     HideNotice,
 }
 
@@ -297,9 +297,10 @@ impl Viewer {
             }
             Msg::Focused(true) => self.rescan(),
             Msg::Focused(false) => {
-                // The release of a key held now goes to another window.
+                // The release of a key or a button held now goes to another window.
                 self.flight = Flight::default();
                 self.key_pan = KeyPan::default();
+                self.hint = false;
                 Task::cancel_timer(input::FLIGHT_TIMER)
             }
             Msg::KeyDown(chord) => self.key_down(chord),
@@ -313,7 +314,14 @@ impl Viewer {
                 self.pointer_moved(x, y);
                 Task::none()
             }
-            Msg::SecondaryPress => self.show_hint(),
+            Msg::SecondaryPress => {
+                self.hint = true;
+                Task::none()
+            }
+            Msg::SecondaryRelease => {
+                self.hint = false;
+                Task::none()
+            }
             Msg::Zoomed { x, y, factor } => {
                 self.zoom_at(x, y, factor);
                 Task::none()
@@ -335,10 +343,6 @@ impl Viewer {
             Msg::FlightDue => self.fly(),
             Msg::FrameDue => self.next_frame(),
             Msg::PlaybackDue => self.playback_due(),
-            Msg::HideHint => {
-                self.hint = false;
-                Task::none()
-            }
             Msg::HideNotice => {
                 self.notice = None;
                 Task::none()

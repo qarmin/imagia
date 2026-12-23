@@ -1,7 +1,7 @@
 From 53b9e6de8d8f5d98f67162c7427a21fe375f0ae1 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Rafa=C5=82=20Mikrut?= <rafal.mikrut@freymedical.eu>
 Date: Wed, 23 Dec 2026 20:44:24 +0100
-Subject: [PATCH 2/2] Add Element::on_pointer_move for moves without a button
+Subject: [PATCH 2/3] Add Element::on_pointer_move for moves without a button
 
 A canvas that follows the pointer while a key is held (panning with the space bar) had no event for it: on_drag needs the button, on_hover tells only of coming and leaving.
 

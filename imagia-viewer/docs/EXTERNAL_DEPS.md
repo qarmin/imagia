@@ -10,12 +10,12 @@ Without them the viewer does not compile. They are on the branch `imagia-viewer`
 |---|---|---|---|---|
 | `0001` | `App::window_scaled(scale)`: the pixels of the screen per unit of layout, before the first `window_resized` and on every change | a picture at 1:1 and the checkerboard lie on pixels of the screen; the layout alone does not know the scale | `src/app.rs` | to merge |
 | `0002` | `Element::on_pointer_move(x, y)`: moves without a button | panning while Space is held; `on_drag` needs the button, `on_hover` tells only of coming and leaving | `src/view/picture.rs` | to merge |
+| `0003` | `Element::on_context_release(msg)`: the secondary button let go after `on_context_menu` of the node | the hint "use the left mouse button" stays for as long as the button is held | `src/view/picture.rs` | to merge |
 
 ### Wanted: gaps with a workaround here
 
 | What is missing | Workaround | Status |
 |---|---|---|
-| The release of the secondary button: `on_context_menu` hears the press only | the hint "use the left mouse button" goes away after 1.5 s (`HINT_MS` in `src/app/input.rs`) instead of with the button | to add |
 | `Task::copy_data_to_clipboard` offers pictures on Linux only, Windows and macOS take text and HTML | none, the notice says "Copied" there too | to add |
 | Nothing tells the application that the window manager took the window out of full screen | the bar stays hidden until F11 or Escape | to add |
 | The software renderer paints one pixel differently when only the area of the hint is painted again over a picture (`E-RENDER-003`, seen in one of 6 runs of the explorer over a folder of 90 SVGs, seed 36) | none, invisible; the explorer reports it as an error. The same kind is in zelazo's `docs/TODO.md` | to find |

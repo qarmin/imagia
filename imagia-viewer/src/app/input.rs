@@ -16,8 +16,6 @@ use crate::{
 
 pub(super) const FLIGHT_TIMER: &str = "flight";
 const FLIGHT_STEP_MS: u64 = 8;
-const HINT_TIMER: &str = "hint";
-const HINT_MS: u64 = 1500;
 const NOTICE_TIMER: &str = "notice";
 const NOTICE_MS: u64 = 3000;
 const PNG_MIME: &str = "image/png";
@@ -161,11 +159,6 @@ impl Viewer {
         let scale = f64::from(self.scale);
         let anchor = Point::new(f64::from(x) * scale, f64::from(y) * scale);
         self.camera.zoom_by(f64::from(factor), anchor);
-    }
-
-    pub(super) fn show_hint(&mut self) -> Task<Msg> {
-        self.hint = true;
-        Task::timer(HINT_TIMER, milliseconds(HINT_MS), Msg::HideHint)
     }
 
     fn delete(&self) -> Task<Msg> {

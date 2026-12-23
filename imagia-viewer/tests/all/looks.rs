@@ -62,6 +62,20 @@ fn the_state_is_written_when_the_window_closes() {
 }
 
 #[test]
+fn the_hint_stays_for_as_long_as_the_secondary_button_is_held() {
+    let desk = Desk::with_pictures(&["1.png"]);
+    let mut h = desk.open("1.png");
+    h.context_click("area").unwrap();
+    h.advance(60_000);
+    h.rect("hint").unwrap();
+    h.context_release().unwrap();
+    h.rect("hint").unwrap_err();
+    h.context_click("area").unwrap();
+    h.runtime_mut().set_window_focused(false);
+    h.rect("hint").unwrap_err();
+}
+
+#[test]
 fn every_look_of_the_window_is_free_of_diagnostics() {
     let desk = Desk::new(&[("1.png", png(200, 200, CLEAR))]);
     let mut h = desk.open("1.png");

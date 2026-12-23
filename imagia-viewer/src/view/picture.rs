@@ -68,6 +68,7 @@ pub fn area(viewer: &Viewer) -> Element<Msg> {
             dy: drag.dy,
         })
         .on_context_menu(|_| Msg::SecondaryPress)
+        .on_context_release(Msg::SecondaryRelease)
         .on_pinch(|pinch| Msg::Zoomed {
             x: pinch.x,
             y: pinch.y,
@@ -83,7 +84,7 @@ pub fn area(viewer: &Viewer) -> Element<Msg> {
         if tiles.translucent {
             area = area.child(board(viewer, placement));
         }
-        let smooth = viewer.antialias.is_smooth(viewer.camera.zoom());
+        let smooth = viewer.drawing.is_some() || viewer.antialias.is_smooth(viewer.camera.zoom());
         let detail = viewer
             .drawing
             .as_ref()
