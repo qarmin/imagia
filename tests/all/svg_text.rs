@@ -250,7 +250,7 @@ fn hidden_text_and_images_keep_their_filter_region() {
     assert!(bytes(&text(r#"fill="none""#)) == bytes(&shown));
     let picture = |how: &str| {
         flooded(&format!(
-            r##"<image x="5" y="5" width="20" height="10" preserveAspectRatio="none" {how} filter="url(#f)" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4'/%3E%3C/svg%3E"/>"##
+            r#"<image x="5" y="5" width="20" height="10" preserveAspectRatio="none" {how} filter="url(#f)" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4'/%3E%3C/svg%3E"/>"#
         ))
     };
     let shown = picture("");
