@@ -710,13 +710,16 @@ impl<'a> Decode<'a> {
     /// Partial mode with an unknown or failing start: the largest picture decoded from a later image signature.
     fn carve(self, error: Error) -> Result<Image> {
         let mut best: Option<Image> = None;
+        crate::report::keep_extent(None);
         for at in carve_offsets(self.bytes) {
             let mut attempt = self.clone();
             attempt.bytes = &self.bytes[at..];
-            if let Ok(image) = attempt.run_at_start() {
+            let (result, extent) = crate::report::separately(|| attempt.run_at_start());
+            if let Ok(image) = result {
                 let area = |i: &Image| u64::from(i.width()) * u64::from(i.height());
                 if best.as_ref().is_none_or(|b| area(&image) > area(b)) {
                     best = Some(image);
+                    crate::report::keep_extent(extent);
                 }
             }
         }
@@ -728,6 +731,19 @@ impl<'a> Decode<'a> {
         (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
             .flatten()
+    }
+
+    /// Whether [`Decode::orient`] moves the rows of this file.
+    pub(crate) fn turns_rows(&self) -> bool {
+        self.detected()
+            .ok()
+            .and_then(|format| self.orientation(format))
+            .is_some_and(|o| {
+                !matches!(
+                    o,
+                    crate::ops::Orientation::Normal | crate::ops::Orientation::FlipHorizontal
+                )
+            })
     }
 
     fn run_at_start(self) -> Result<Image> {

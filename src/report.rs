@@ -54,6 +54,26 @@ fn record_extent(extent: Extent) {
     });
 }
 
+/// Runs one of several attempts at a picture and gives the extent it recorded, so that it can be compared before [`keep_extent`].
+pub(crate) fn separately<T>(attempt: impl FnOnce() -> T) -> (T, Option<Extent>) {
+    let Some(outer) = EXTENT.with(Cell::get) else {
+        return (attempt(), None);
+    };
+    EXTENT.with(|cell| cell.set(Some(None)));
+    let result = attempt();
+    let extent = EXTENT.with(|cell| cell.replace(Some(outer))).flatten();
+    (result, extent)
+}
+
+/// Replaces what was recorded so far.
+pub(crate) fn keep_extent(extent: Option<Extent>) {
+    EXTENT.with(|cell| {
+        if cell.get().is_some() {
+            cell.set(Some(extent));
+        }
+    });
+}
+
 /// How many rows of a partially decoded picture were read from the file; the others are filled in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Extent {
@@ -144,7 +164,7 @@ pub struct DecodeReport {
     pub error: Option<Error>,
     /// The error of the partial decode, `Some` only for `Lost`.
     pub partial_error: Option<Error>,
-    /// For `Partial`: the decoded extent, when the codec reports it (PNG without interlacing so far).
+    /// For `Partial`: the decoded extent, when the codec reports it; `None` when [`Decode::orient`] turned the picture, because the rows are those of the file.
     pub extent: Option<Extent>,
 }
 
@@ -224,8 +244,9 @@ impl Decode<'_> {
             Err(e) => e,
         };
         EXTENT.with(|cell| cell.set(Some(None)));
+        let turned = self.turns_rows();
         let result = self.strict(false).partial(true).run();
-        let extent = EXTENT.with(|cell| cell.replace(None)).flatten();
+        let extent = EXTENT.with(|cell| cell.replace(None)).flatten().filter(|_| !turned);
         match result {
             Ok(image) => DecodeReport {
                 verdict: Verdict::Partial,
