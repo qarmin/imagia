@@ -59,6 +59,25 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
             let y = if s.peek() == Some(b')') { 0.0 } else { s.list_px()? };
             TransformMatrix::new(1.0, 0.0, 0.0, 1.0, x, y)
         }
+        "translate3d" => {
+            let (x, y) = (s.list_px()?, s.list_px()?);
+            s.list_px()?;
+            TransformMatrix::new(1.0, 0.0, 0.0, 1.0, x, y)
+        }
+        "translateZ" => {
+            s.list_px()?;
+            TransformMatrix::IDENTITY
+        }
+        "scale3d" => {
+            let (x, y) = (s.list_number()?, s.list_number()?);
+            s.list_number()?;
+            TransformMatrix::new(x, 0.0, 0.0, y, 0.0, 0.0)
+        }
+        "scaleZ" => {
+            s.list_number()?;
+            TransformMatrix::IDENTITY
+        }
+        "rotateZ" => TransformMatrix::rotation(s.list_angle_degrees()?),
         "translateX" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, s.list_px()?, 0.0),
         "translateY" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, 0.0, s.list_px()?),
         "scaleX" => TransformMatrix::new(s.list_number()?, 0.0, 0.0, 1.0, 0.0, 0.0),

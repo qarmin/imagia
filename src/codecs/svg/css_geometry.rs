@@ -18,7 +18,8 @@ const SIZE_AND_POSITION: &[&str] = &["x", "y", "width", "height"];
 const ROUND_RECT: &[&str] = &["x", "y", "width", "height", "rx", "ry"];
 const CIRCLE: &[&str] = &["cx", "cy", "r"];
 const ELLIPSE: &[&str] = &["cx", "cy", "rx", "ry"];
-const PATH: &[&str] = &["d"];
+const PATH_DATA: &str = "d";
+const PATH: &[&str] = &[PATH_DATA];
 
 pub(super) const PROPERTIES: [&str; 10] = ["x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "d"];
 
@@ -30,6 +31,20 @@ fn properties_of(tag: &str) -> &'static [&'static str] {
         "path" => PATH,
         "image" | "svg" | "use" => SIZE_AND_POSITION,
         _ => &[],
+    }
+}
+
+/// Whether a geometry property is only an attribute on elements called `tag` (`x` of `text`, `r` of a gradient).
+pub(super) fn is_attribute_only(tag: &str, property: &str) -> bool {
+    PROPERTIES.contains(&property) && !properties_of(tag).contains(&property)
+}
+
+/// A value of the attribute as CSS writes it.
+pub(super) fn css_value(property: &str, value: String) -> String {
+    if property == PATH_DATA && !value.starts_with(PATH_FUNCTION) {
+        format!("{PATH_FUNCTION}\"{value}\")")
+    } else {
+        value
     }
 }
 
@@ -50,7 +65,7 @@ fn names_geometry(sheet: &super::css::StyleSheet, doc: &Document) -> bool {
 }
 
 fn attribute_value(property: &str, value: &str) -> Option<String> {
-    if property != "d" {
+    if property != PATH_DATA {
         return Some(value.to_owned());
     }
     let inner = value.strip_prefix(PATH_FUNCTION)?.strip_suffix(')')?;

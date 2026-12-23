@@ -199,6 +199,7 @@ mod simple_info;
 mod svg;
 #[cfg(feature = "svg")]
 mod svg_animation;
+mod svg_animation_values;
 mod svg_css;
 mod svg_hostile;
 mod svg_stroke;

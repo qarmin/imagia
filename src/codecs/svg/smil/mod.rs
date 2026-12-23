@@ -1,21 +1,33 @@
 //! SMIL animation (`animate`, `set`, `animateTransform`) evaluated at one moment.
 //!
-//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: event and `accessKey` begins, `restart` other than `always`, CSS animations and transitions.
+//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: event and `accessKey` begins, `restart` other than `always`.
 
 pub(super) mod motion;
 mod timing;
+pub(super) mod transform;
 pub(super) mod value;
 pub(super) mod xml;
+
+use core::cell::OnceCell;
 
 use roxmltree::{Document, Node, NodeId};
 use timing::Timing;
 use xml::Changes;
 
-use super::build::{XLINK_NS, in_svg_namespace};
+use super::{
+    build::{XLINK_NS, in_svg_namespace},
+    css_geometry,
+};
 use crate::collections::HashMap;
 
 const TRANSFORM: &str = "transform";
-const SEPARATOR: char = ';';
+const SCALE: &str = "scale";
+const TRANSLATE: &str = "translate";
+const NONE: &str = "none";
+const PACED: &str = "paced";
+/// The key of the motion path transform, which is applied on top of the `transform` of the element.
+const MOTION: &str = "motion";
+const SUM: &str = "sum";
 const SYNC_ROUNDS: usize = 4;
 /// Animations beyond this many are ignored: additive ones build strings that grow with every one.
 const MAX_ANIMATIONS: usize = 1 << 12;
@@ -71,7 +83,7 @@ fn collect<'a>(doc: &'a Document<'a>) -> Vec<Animation<'a>> {
         .filter_map(|node| {
             let kind = kind_of(node)?;
             let attribute = if kind == Kind::Motion {
-                TRANSFORM
+                MOTION
             } else {
                 let name = node.attribute("attributeName")?.trim();
                 name.rsplit(':').next().unwrap_or(name)
@@ -111,14 +123,17 @@ pub(super) fn animated_source(doc: &Document, time: f64) -> Option<String> {
         .filter_map(|(i, a)| a.timing.position(time).map(|p| (p.begin, i, p.fraction, p.iteration)))
         .collect();
     active.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let sheet = OnceCell::new();
     let mut current: HashMap<(NodeId, &str), String> = HashMap::new();
     for (_, index, fraction, iteration) in active {
         let animation = &animations[index];
         let key = (animation.target.id(), animation.attribute);
-        let base = current
-            .get(&key)
-            .cloned()
-            .or_else(|| animation.target.attribute(animation.attribute).map(str::to_owned));
+        let base = current.get(&key).cloned().or_else(|| {
+            needs_base(animation).then(|| {
+                let sheet = sheet.get_or_init(|| super::props::parse_stylesheets(doc.root()));
+                super::css_initial::underlying(animation.target, sheet, animation.attribute)
+            })?
+        });
         if let Some(value) = evaluate(doc, animation, (fraction, iteration), base.as_deref()) {
             current.insert(key, value);
         }
@@ -126,16 +141,42 @@ pub(super) fn animated_source(doc: &Document, time: f64) -> Option<String> {
     if current.is_empty() {
         return None;
     }
+    let motions: Vec<(NodeId, String)> = current
+        .extract_if(|(_, name), _| *name == MOTION)
+        .map(|((id, _), motion)| (id, motion))
+        .collect();
+    for (id, motion) in motions {
+        let own = current.remove(&(id, TRANSFORM));
+        let own = own.or_else(|| doc.get_node(id)?.attribute(TRANSFORM).map(str::to_owned));
+        current.insert((id, TRANSFORM), own.map_or(motion.clone(), |t| format!("{motion} {t}")));
+    }
     let mut changes: HashMap<NodeId, Changes> = HashMap::new();
-    for ((node, name), value) in current {
-        let entry = changes.entry(node).or_default();
-        if super::props::is_style_property(name) {
-            entry.style.push((name.to_owned(), value));
+    for ((id, name), value) in current {
+        let entry = changes.entry(id).or_default();
+        let tag = doc.get_node(id).map_or("", |n| n.tag_name().name());
+        if super::props::is_style_property(name) && !css_geometry::is_attribute_only(tag, name) {
+            entry
+                .style
+                .push((name.to_owned(), css_geometry::css_value(name, value)));
         } else {
             entry.attributes.push((name.to_owned(), value));
         }
     }
     Some(xml::write(doc.root_element(), &changes))
+}
+
+fn is_additive(node: Node) -> bool {
+    node.attribute("additive").map(str::trim) == Some(SUM)
+}
+
+/// Whether the value depends on the one the attribute has without the animation.
+fn needs_base(animation: &Animation) -> bool {
+    let node = animation.node;
+    let has_start = node.has_attribute("values") || node.has_attribute("from");
+    match animation.kind {
+        Kind::Set | Kind::Motion => false,
+        Kind::Animate | Kind::Transform => is_additive(node) || !has_start,
+    }
 }
 
 /// Begin and end lists may refer to other animations (`id.end+1s`); a few rounds settle chains of such references.
@@ -166,24 +207,25 @@ fn evaluate(
     let node = animation.node;
     if animation.kind == Kind::Motion {
         let motion = motion::transform_at(node, doc, fraction)?;
-        return Some(base.map_or_else(|| motion.clone(), |b| format!("{b} {motion}")));
+        return Some(match base.filter(|_| is_additive(node)) {
+            Some(base) => format!("{base} {motion}"),
+            None => motion,
+        });
     }
     let value = match animation.kind {
         Kind::Set => node.attribute("to")?.trim().to_owned(),
         Kind::Animate | Kind::Transform | Kind::Motion => animated_value(node, fraction, base, animation.kind)?,
     };
     if animation.kind == Kind::Transform {
-        let kind = node.attribute("type").map_or("translate", str::trim);
+        let kind = node.attribute("type").map_or(TRANSLATE, str::trim);
         let call = format!("{kind}({value})");
-        let additive = node.attribute("additive").map(str::trim) == Some("sum");
-        return Some(match base.filter(|_| additive && animation.attribute == TRANSFORM) {
+        return Some(match base.filter(|b| is_additive(node) && *b != NONE) {
             Some(base) => format!("{base} {call}"),
             None => call,
         });
     }
     let value = accumulated(node, animation.kind, value, iteration, base);
-    let additive = node.attribute("additive").map(str::trim) == Some("sum");
-    match base.filter(|_| additive && animation.kind == Kind::Animate) {
+    match base.filter(|_| is_additive(node) && animation.kind == Kind::Animate) {
         Some(base) if animation.attribute == TRANSFORM => Some(format!("{base} {value}")),
         Some(base) => value::add(base, &value).or(Some(value)),
         None => Some(value),
@@ -192,7 +234,7 @@ fn evaluate(
 
 /// `accumulate="sum"`: every finished repeat adds the value at the end of the simple duration.
 fn accumulated(node: Node, kind: Kind, value: String, iteration: u32, base: Option<&str>) -> String {
-    let sums = node.attribute("accumulate").map(str::trim) == Some("sum");
+    let sums = node.attribute("accumulate").map(str::trim) == Some(SUM);
     if !sums || kind != Kind::Animate || iteration == 0 {
         return value;
     }
@@ -204,16 +246,12 @@ fn accumulated(node: Node, kind: Kind, value: String, iteration: u32, base: Opti
 
 fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> Option<String> {
     let values: Vec<String> = if let Some(list) = node.attribute("values") {
-        list.split(SEPARATOR).map(|v| v.trim().to_owned()).collect()
+        value::list(list).into_iter().map(str::to_owned).collect()
     } else {
         let from = node.attribute("from").map(str::trim);
-        let zero = || {
-            (kind == Kind::Transform)
-                .then(|| zero_like(node.attribute("by").or(node.attribute("to"))?))
-                .flatten()
-        };
+        let zero = || (kind == Kind::Transform).then(|| neutral_like(node)).flatten();
         let from_value = from.map(str::to_owned).or_else(|| {
-            if kind == Kind::Transform && node.attribute("additive").is_none_or(|a| a.trim() != "sum") {
+            if kind == Kind::Transform {
                 zero()
             } else {
                 base.map(str::to_owned).or_else(zero)
@@ -229,17 +267,26 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
     if values.is_empty() || values.iter().any(String::is_empty) {
         return None;
     }
+    let values = if kind == Kind::Transform {
+        let transform_type = node.attribute("type").map_or(TRANSLATE, str::trim);
+        let complete: Option<Vec<String>> = values
+            .iter()
+            .map(|v| transform::parameters(transform_type, v))
+            .collect();
+        complete.unwrap_or(values)
+    } else {
+        values
+    };
     let mode = node.attribute("calcMode").map_or("linear", str::trim);
-    let key_times: Option<Vec<f64>> = node.attribute("keyTimes").and_then(|k| {
-        k.split(SEPARATOR)
-            .map(|t| t.trim().parse::<f64>().ok())
-            .collect::<Option<Vec<_>>>()
-    });
+    let key_times: Option<Vec<f64>> = node
+        .attribute("keyTimes")
+        .filter(|_| mode != PACED)
+        .and_then(|k| value::list(k).into_iter().map(|t| t.parse::<f64>().ok()).collect());
     let n = values.len();
     let key_times = key_times
         .filter(|k| k.len() == n && k.windows(2).all(|w| w[0] <= w[1]))
         .unwrap_or_else(|| {
-            if mode == "paced"
+            if mode == PACED
                 && let Some(times) = paced_times(&values)
             {
                 return times;
@@ -272,7 +319,8 @@ fn animated_value(node: Node, fraction: f64, base: Option<&str>, kind: Kind) -> 
         let splines: Vec<[f64; 4]> = node
             .attribute("keySplines")
             .map(|s| {
-                s.split(SEPARATOR)
+                value::list(s)
+                    .into_iter()
                     .filter_map(|one| {
                         let v: Vec<f64> = one
                             .split([' ', ','])
@@ -318,8 +366,13 @@ fn paced_times(values: &[String]) -> Option<Vec<f64>> {
     (total > 0.0).then(|| times.into_iter().map(|t| t / total).collect())
 }
 
-/// The neutral value shaped like `sample` (`0 0` for `10 20`), the start of a `by` transform.
-fn zero_like(sample: &str) -> Option<String> {
-    let count = value::numbers(sample).len();
-    (count > 0).then(|| vec!["0"; count].join(" "))
+/// The parameters without effect shaped like the end of a transform animation (`0 0` for `10 20`), where it starts without `from`.
+fn neutral_like(node: Node) -> Option<String> {
+    let (end, neutral) = match (node.attribute("by"), node.attribute("to")) {
+        (_, Some(to)) if node.attribute("type").map(str::trim) == Some(SCALE) => (to, "1"),
+        (Some(end), _) | (None, Some(end)) => (end, "0"),
+        (None, None) => return None,
+    };
+    let count = value::numbers(end).len();
+    (count > 0).then(|| vec![neutral; count].join(" "))
 }

@@ -158,6 +158,10 @@ const FONT_KERNING_AUTO: &str = "auto";
 const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
 
+pub(super) fn is_presentation(name: &str) -> bool {
+    PRESENTATION.contains(&name)
+}
+
 /// Whether CSS can set the property, so an animation of it has to go through the `style` attribute to beat style sheets.
 pub(super) fn is_style_property(name: &str) -> bool {
     name != "transform" && PRESENTATION.contains(&name)
@@ -402,7 +406,7 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Opti
     resolve_references(node, sheet, &mut map);
     fold_math(&mut map);
     if let Some(time) = time {
-        super::css_animation::apply(&mut map, sheet, time);
+        super::css_animation::apply(&mut map, node, sheet, time);
     }
     compose_individual_transforms(&mut map);
     Props(map)
