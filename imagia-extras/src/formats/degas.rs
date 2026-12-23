@@ -98,7 +98,7 @@ fn pack_line(line: &[u8], out: &mut Vec<u8>) {
 pub fn encode(image: &Image, packed: bool) -> Result<Vec<u8>> {
     let encoded = atari::encode(image, CODEC)?;
     let flag = if packed { PACKED } else { 0 };
-    let mut out = (encoded.resolution | flag).to_be_bytes().to_vec();
+    let mut out = (encoded.screen.resolution() | flag).to_be_bytes().to_vec();
     out.extend_from_slice(&encoded.registers);
     if !packed {
         out.extend_from_slice(&encoded.rows);

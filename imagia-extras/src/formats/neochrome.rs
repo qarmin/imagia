@@ -28,7 +28,7 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
 pub fn encode(image: &Image) -> Result<Vec<u8>> {
     let encoded = atari::encode(image, CODEC)?;
     let mut out = vec![0u8; 2];
-    out.extend_from_slice(&encoded.resolution.to_be_bytes());
+    out.extend_from_slice(&encoded.screen.resolution().to_be_bytes());
     out.extend_from_slice(&encoded.registers);
     out.resize(HEADER, 0);
     out.extend_from_slice(&encoded.rows);

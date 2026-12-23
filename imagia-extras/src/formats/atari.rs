@@ -30,6 +30,14 @@ impl Screen {
         Self::ALL.get(usize::from(resolution)).copied()
     }
 
+    /// The number of the resolution in the file headers.
+    pub fn resolution(self) -> u16 {
+        (0..)
+            .zip(Self::ALL)
+            .find(|(_, s)| *s == self)
+            .map_or(0, |(number, _)| number)
+    }
+
     pub fn row_len(self) -> usize {
         self.width / 8 * self.planes
     }
@@ -91,7 +99,6 @@ pub(super) fn picture(registers: &[u8], rows: &[u8], screen: Screen) -> Result<I
 }
 
 pub(super) struct Encoded {
-    pub resolution: u16,
     pub screen: Screen,
     /// The palette words, big-endian.
     pub registers: Vec<u8>,
@@ -104,9 +111,9 @@ pub(super) fn encode(image: &Image, codec: &'static str) -> Result<Encoded> {
         return Err(unsupported(codec, format!("{}-bit samples", image.bits())));
     }
     let size = (image.width() as usize, image.height() as usize);
-    let (resolution, screen) = (0..)
-        .zip(Screen::ALL)
-        .find(|(_, screen)| (screen.width, screen.height) == size)
+    let screen = Screen::ALL
+        .into_iter()
+        .find(|screen| (screen.width, screen.height) == size)
         .ok_or_else(|| unsupported(codec, "only 320x200, 640x200 and 640x400"))?;
     let mono = screen.planes == 1;
     let mut palette: Vec<u16> = if mono { vec![WHITE, BLACK] } else { Vec::new() };
@@ -146,7 +153,6 @@ pub(super) fn encode(image: &Image, codec: &'static str) -> Result<Encoded> {
     }
     palette.resize(REGISTERS, BLACK);
     Ok(Encoded {
-        resolution,
         screen,
         registers: palette.iter().flat_map(|word| word.to_be_bytes()).collect(),
         rows,
