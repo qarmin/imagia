@@ -82,6 +82,9 @@ pub struct ProcessArgs {
     /// Filter of --resize
     #[arg(long, value_enum, default_value = "lanczos3")]
     pub filter: FilterArg,
+    /// Do not apply the EXIF orientation
+    #[arg(long)]
+    pub no_orient: bool,
     /// Threads (0 = library default)
     #[arg(long, default_value_t = 0)]
     pub threads: usize,
@@ -143,6 +146,7 @@ pub fn run(args: &ProcessArgs) -> Result<()> {
     let (encoder, how) = args.encode.resolve(&args.output)?;
     let image = Decode::new(&bytes)
         .threads(args.threads)
+        .orient(!args.no_orient)
         .run()
         .map_err(CliError::Decode)?;
     let image = args.apply(image)?;

@@ -42,11 +42,15 @@ fn show(path: &PathBuf) -> Result<()> {
     let (image, metadata) = Decode::new(&bytes).run_with_metadata().map_err(CliError::Decode)?;
     let elapsed = start.elapsed().as_secs_f64() * 1000.0;
     println!("  decoded:   {} in {elapsed:.1} ms", describe(&image));
-    if let Ok(frames) = Decode::new(&bytes).frames()
-        && frames.len() > 1
-    {
-        let total: u64 = frames.iter().map(|f| u64::from(f.delay_ms)).sum();
-        println!("  frames:    {} ({total} ms)", frames.len());
+    if let Ok(frames) = Decode::new(&bytes).frame_iter() {
+        let (count, total) = frames
+            .map_while(Result::ok)
+            .fold((0_usize, 0_u64), |(count, total), f| {
+                (count + 1, total + u64::from(f.delay_ms))
+            });
+        if count > 1 {
+            println!("  frames:    {count} ({total} ms)");
+        }
     }
     print_metadata(&metadata);
     Ok(())

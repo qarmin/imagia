@@ -4,7 +4,7 @@ use std::{
 };
 
 use clap::{Args, ValueEnum};
-use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames, ops::Filter};
+use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Metadata, Scale, encode_frames, ops::Filter};
 
 #[cfg(feature = "svg")]
 const DEFAULT_SVG_DPI: f64 = 96.0;
@@ -17,6 +17,8 @@ use crate::{
     fit::fit_and_encode,
     source::describe,
 };
+
+const LOOP_FOREVER: u16 = 0;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ScaleArg {
@@ -200,6 +202,50 @@ impl ConvertArgs {
         })
     }
 
+    fn metadata_of_output(&self, metadata: Metadata) -> Metadata {
+        if self.no_orient {
+            metadata
+        } else {
+            metadata.after_transform()
+        }
+    }
+
+    fn metadata_to_keep(&self, bytes: &[u8]) -> Result<Option<Metadata>> {
+        if !self.keep_metadata {
+            return Ok(None);
+        }
+        let metadata = imagia::metadata(bytes).map_err(CliError::Decode)?;
+        Ok(Some(self.metadata_of_output(metadata)))
+    }
+
+    /// Every frame, or the one of `--frame` without keeping those before it.
+    fn decode_frames(&self, bytes: &[u8]) -> Result<Vec<Frame>> {
+        let decoder = self.decoder(bytes)?;
+        #[cfg(feature = "svg")]
+        if let Some(fps) = self.svg.svg_fps {
+            let frames = decoder
+                .svg_frames(fps, self.svg.svg_seconds)
+                .map_err(CliError::DecodeFrames)?;
+            return self.choose_frames(frames.into_iter().map(Ok));
+        }
+        self.choose_frames(decoder.frame_iter().map_err(CliError::DecodeFrames)?)
+    }
+
+    fn choose_frames(&self, frames: impl Iterator<Item = imagia::Result<Frame>>) -> Result<Vec<Frame>> {
+        let Some(index) = self.frame else {
+            return frames.collect::<imagia::Result<_>>().map_err(CliError::DecodeFrames);
+        };
+        let mut count = 0;
+        for frame in frames {
+            let frame = frame.map_err(CliError::DecodeFrames)?;
+            if count == index {
+                return Ok(vec![frame]);
+            }
+            count += 1;
+        }
+        Err(CliError::FrameOutOfRange { index, count })
+    }
+
     fn keeps_float(&self) -> bool {
         self.resize.is_none() && self.fit.is_none() && self.frame.is_none() && !self.all_frames && self.scale.is_none()
     }
@@ -227,6 +273,13 @@ fn has_frames(format: Format) -> bool {
         format,
         Format::Gif | Format::Png | Format::Webp | Format::Jxl | Format::Tiff | Format::Ico
     )
+}
+
+fn with_metadata(encoded: Vec<u8>, metadata: Option<&Metadata>) -> Result<Vec<u8>> {
+    match metadata {
+        Some(metadata) => imagia::embed_metadata(&encoded, metadata).map_err(CliError::EmbedMetadata),
+        None => Ok(encoded),
+    }
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -289,12 +342,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
     let start = Instant::now();
     let (image, metadata) = if args.keep_metadata {
         let (image, metadata) = args.decoder(&bytes)?.run_with_metadata().map_err(CliError::Decode)?;
-        let metadata = if args.no_orient {
-            metadata
-        } else {
-            metadata.after_transform()
-        };
-        (image, Some(metadata))
+        (image, Some(args.metadata_of_output(metadata)))
     } else {
         (args.decoder(&bytes)?.run().map_err(CliError::Decode)?, None)
     };
@@ -307,10 +355,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
         encoder: encoder.name(),
         source,
     })?;
-    let out = match metadata {
-        Some(metadata) => imagia::embed_metadata(&fitted.bytes, &metadata).map_err(CliError::EmbedMetadata)?,
-        None => fitted.bytes,
-    };
+    let out = with_metadata(fitted.bytes, metadata.as_ref())?;
     write(&args.output, &out)?;
     let note = if fitted.note.is_empty() {
         String::new()
@@ -328,26 +373,8 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 }
 
 fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encode) -> Result<()> {
-    let decoder = args.decoder(bytes)?;
-    #[cfg(feature = "svg")]
-    let frames = match args.svg.svg_fps {
-        Some(fps) => decoder.svg_frames(fps, args.svg.svg_seconds),
-        None => decoder.frames(),
-    };
-    #[cfg(not(feature = "svg"))]
-    let frames = decoder.frames();
-    let frames = frames.map_err(CliError::DecodeFrames)?;
-    let frames: Vec<Frame> = match args.frame {
-        Some(index) => {
-            let count = frames.len();
-            match frames.into_iter().nth(index) {
-                Some(frame) => vec![frame],
-                None => return Err(CliError::FrameOutOfRange { index, count }),
-            }
-        }
-        None => frames,
-    };
-    let frames = frames
+    let frames = args
+        .decode_frames(bytes)?
         .into_iter()
         .map(|f| {
             Ok(Frame {
@@ -357,18 +384,25 @@ fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encod
         })
         .collect::<Result<Vec<_>>>()?;
 
+    let metadata = args.metadata_to_keep(bytes)?;
     if let [frame] = frames.as_slice() {
         let fitted = fit_and_encode(&frame.image, encoder, how, args.threads)?;
-        write(&args.output, &fitted.bytes)?;
-        eprintln!("1 frame -> {} {} bytes", encoder.name(), fitted.bytes.len());
+        let out = with_metadata(fitted.bytes, metadata.as_ref())?;
+        write(&args.output, &out)?;
+        eprintln!("1 frame -> {} {} bytes", encoder.name(), out.len());
     } else if has_frames(how.format()) {
-        let out = encode_frames(&frames, how, 0).map_err(CliError::EncodeFrames)?;
+        let loops = imagia::animation_loops(bytes).unwrap_or(LOOP_FOREVER);
+        let out = encode_frames(&frames, how, loops).map_err(CliError::EncodeFrames)?;
+        let out = with_metadata(out, metadata.as_ref())?;
         write(&args.output, &out)?;
         eprintln!("{} frames -> {} {} bytes", frames.len(), encoder.name(), out.len());
     } else {
         for (i, frame) in frames.iter().enumerate() {
             let fitted = fit_and_encode(&frame.image, encoder, how, args.threads)?;
-            write(&numbered(&args.output, i), &fitted.bytes)?;
+            write(
+                &numbered(&args.output, i),
+                &with_metadata(fitted.bytes, metadata.as_ref())?,
+            )?;
         }
         eprintln!(
             "{} frames -> {} files {}",
