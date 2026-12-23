@@ -50,6 +50,7 @@ mod external;
 mod ffmpeg_writers;
 mod float_images;
 mod format_list;
+mod frame_limits;
 mod gain_map_libavif;
 #[cfg(feature = "gif")]
 mod gif_local_palettes;
@@ -174,6 +175,7 @@ mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;
 mod raster_headers;
+mod raster_partial;
 mod raw_encode;
 mod raw_own;
 mod repair;
@@ -229,3 +231,16 @@ mod webp_info;
 mod webp_lossy_quality;
 #[cfg(feature = "webp")]
 mod webp_resync;
+
+/// A file that is not listed above is silently never compiled.
+#[test]
+fn every_test_file_is_a_module() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/all");
+    let listed = include_str!("main.rs");
+    let missing: Vec<_> = std::fs::read_dir(dir)
+        .expect("the directory of this file")
+        .filter_map(|entry| entry.ok()?.path().file_stem()?.to_str().map(str::to_owned))
+        .filter(|name| name != "main" && !listed.contains(&format!("mod {name};")))
+        .collect();
+    assert!(missing.is_empty(), "not in main.rs: {missing:?}");
+}

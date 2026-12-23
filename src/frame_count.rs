@@ -80,7 +80,7 @@ fn png(bytes: &[u8]) -> Option<usize> {
             b"fcTL" => frame_control_seen = true,
             b"IDAT" => {
                 return match animation_frames {
-                    None => Some(1),
+                    None | Some(0) => Some(1),
                     Some(n) if frame_control_seen => Some(n),
                     Some(_) => None,
                 };

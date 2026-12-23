@@ -149,3 +149,37 @@ fn info_rejects_what_decode_rejects_in_the_header() {
         assert!(imagia::info(&bytes).is_err(), "{name}");
     }
 }
+
+/// Only the low bits of the key count, whatever the unused high ones hold, as in libpng.
+#[test]
+fn unused_high_bits_of_a_colour_key_are_ignored() {
+    let gray = Image::from_u8(3, 1, ColorType::Gray, vec![8, 9, 10]).unwrap();
+    let keyed = after_ihdr(&gray.encode(Encode::Png).unwrap(), &chunk(*b"tRNS", &[0x40, 9]));
+    assert_eq!(
+        imagia::decode(&keyed).unwrap().as_u8().unwrap(),
+        [8, 255, 9, 0, 10, 255],
+        "8 bits"
+    );
+    let low = Image::from_samples(3, 1, 2, ColorType::Gray, vec![0, 1, 3]).unwrap();
+    let keyed = after_ihdr(&low.encode(Encode::Png).unwrap(), &chunk(*b"tRNS", &[0, 0b101]));
+    assert_eq!(
+        imagia::decode(&keyed).unwrap().as_u8().unwrap(),
+        [0, 255, 85, 0, 255, 255],
+        "2 bits"
+    );
+}
+
+#[test]
+fn an_animation_header_without_frames_is_a_still_picture() {
+    let png = Image::from_u8(2, 1, ColorType::Gray, vec![5, 250])
+        .unwrap()
+        .encode(Encode::Png)
+        .unwrap();
+    for (name, frame_count) in [("no frames", 0u8), ("no frame control", 2)] {
+        let animated = after_ihdr(&png, &chunk(*b"acTL", &[0, 0, 0, frame_count, 0, 0, 0, 0]));
+        let frames = imagia::Decode::new(&animated).frames().unwrap();
+        assert_eq!(frames.len(), 1, "{name}");
+        assert_eq!(frames[0].image, imagia::decode(&png).unwrap(), "{name}");
+        assert_eq!(imagia::frame_count(&animated).unwrap(), 1, "{name}");
+    }
+}

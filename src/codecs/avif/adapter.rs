@@ -83,11 +83,11 @@ pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<c
     })
 }
 
-/// Decodes the frames of an AVIF image sequence one after the other (a file without a sequence gives its one picture): `start` sees the frame count and may refuse the file, `emit` gets every frame or the error that ends the stream and returns false to stop early.
+/// Decodes the frames of an AVIF image sequence one after the other (a file without a sequence gives its one picture): `start` sees the frame count with the bytes of one frame and may refuse the file, `emit` gets every frame or the error that ends the stream and returns false to stop early.
 fn for_each_frame(
     bytes: &[u8],
     options: &DecodeOptions,
-    start: impl FnOnce(usize) -> Result<()>,
+    start: impl FnOnce(usize, u64) -> Result<()>,
     mut emit: impl FnMut(Result<crate::Frame>) -> bool,
 ) -> Result<()> {
     let limits = limits(options);
@@ -98,18 +98,13 @@ fn for_each_frame(
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
     let Some(frames) = decoder.sequence_frames().map_err(|e| Error::corrupt(CODEC, e))? else {
         let image = decode(bytes, options)?;
-        start(1)?;
+        start(1, image.native_len() as u64)?;
         emit(Ok(crate::Frame { image, delay_ms: 0 }));
         return Ok(());
     };
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(info.width, info.height, 4, 1)?;
-    crate::animation::check_total(
-        frames.len(),
-        u64::from(info.width) * u64::from(info.height) * 4,
-        options,
-    )?;
-    start(frames.len())?;
+    start(frames.len(), u64::from(info.width) * u64::from(info.height) * 4)?;
     let (alpha, timescale) = (frames.has_alpha(), u64::from(frames.timescale().max(1)));
     for (produced, frame) in frames.enumerate() {
         let item = match frame {
@@ -136,7 +131,7 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     for_each_frame(
         bytes,
         options,
-        |_| Ok(()),
+        |count, frame_bytes| crate::animation::check_total(count, frame_bytes, options),
         |item| match item {
             Ok(frame) => {
                 out.push(frame);
@@ -172,7 +167,7 @@ impl Frames {
                     for_each_frame(
                         &owned,
                         &options,
-                        |_| {
+                        |_, _| {
                             let _ = started.send(Ok(()));
                             Ok(())
                         },

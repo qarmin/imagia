@@ -566,7 +566,10 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     let mut out = Vec::new();
     loop {
         match frames.next_frame() {
-            Ok(Some(frame)) => out.push(frame),
+            Ok(Some(frame)) => {
+                out.push(frame);
+                crate::animation::check_total(out.len(), frames.frame_bytes(), options)?;
+            }
             Ok(None) => return Ok(out),
             Err(_) if options.partial && frames.skippable() => {}
             Err(_) if options.partial && !out.is_empty() => return Ok(out),
@@ -741,7 +744,6 @@ impl Frames {
         if frame.width as usize != rect.width || frame.height as usize != rect.height {
             return Err(corrupt("frame size differs from its header").with_kind(crate::ErrorKind::BadHeader));
         }
-        crate::animation::check_total(self.produced + 1, self.frame_bytes(), &options)?;
         let canvas = &mut self.canvas;
         if self.dispose_previous
             && let Some(p) = &self.previous

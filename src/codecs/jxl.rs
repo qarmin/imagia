@@ -209,7 +209,6 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
 /// Keyframes rendered one at a time, so a long animation never holds more than the frame in flight.
 pub(crate) struct Frames {
     stream: FrameStream,
-    options: DecodeOptions,
     index: usize,
     count: usize,
 }
@@ -220,7 +219,6 @@ impl Frames {
         let count = stream.visible_frames().max(1);
         Ok(Self {
             stream,
-            options: *options,
             index: 0,
             count,
         })
@@ -234,16 +232,12 @@ impl Iterator for Frames {
         if self.index >= self.count {
             return None;
         }
-        let index = self.index;
         self.index += 1;
         let result = crate::error::guard(CODEC, || {
             let (image, ticks) = self
                 .stream
                 .next_image()?
                 .ok_or_else(|| Error::corrupt(CODEC, "missing frame"))?;
-            if index == 0 {
-                crate::animation::check_total(self.count, image.native_len() as u64, &self.options)?;
-            }
             Ok(crate::Frame {
                 image,
                 delay_ms: delay_ms(self.stream.header(), ticks),

@@ -460,6 +460,12 @@ fn with_palette(mut info: Info, palette: Vec<[u8; 3]>, trns: Vec<u8>) -> Result<
         2 if trns.len() >= 6 => trns[..6].to_vec(),
         _ => Vec::new(),
     };
+    if info.kind != 3 && info.depth < 16 {
+        let mask = (1u16 << info.depth) - 1;
+        for key in info.trns.as_chunks_mut::<2>().0 {
+            *key = (u16::from_be_bytes(*key) & mask).to_be_bytes();
+        }
+    }
     info.palette = palette;
     if info.kind == 3 && info.palette.is_empty() {
         return Err(corrupt("palette image without PLTE"));
@@ -1155,7 +1161,8 @@ impl Frames {
         let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
         let mut still = None;
         let mut pending = Vec::new();
-        if parsed.animation_frames.is_none() {
+        let count = parsed.animation_frames.unwrap_or(0) as usize;
+        if count == 0 || parsed.frames.is_empty() {
             let (color, pixels) = decode_pixels(
                 &parsed.info,
                 parsed.info.width,
@@ -1168,12 +1175,8 @@ impl Frames {
             still = Some(crate::Frame { image, delay_ms: 0 });
         } else {
             options.limits.check(w as u32, h as u32, 4, 1)?;
-            let count = parsed.animation_frames.unwrap_or(0) as usize;
             pending = core::mem::take(&mut parsed.frames);
             pending.truncate(count);
-            if pending.is_empty() {
-                return Err(corrupt("no animation frames"));
-            }
         }
         let canvas = if still.is_some() {
             Vec::new()
