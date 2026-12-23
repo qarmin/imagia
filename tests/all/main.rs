@@ -134,6 +134,7 @@ mod meta_xmp;
     feature = "gif",
     feature = "jpeg",
     feature = "jxl",
+    feature = "metadata",
     feature = "psd",
     feature = "tga",
     feature = "tiff",
