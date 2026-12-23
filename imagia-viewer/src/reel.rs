@@ -125,7 +125,7 @@ impl Reel {
     }
 
     /// False for what an older reel had asked for.
-    pub fn take_in(&mut self, reeled: Reeled) -> bool {
+    pub fn take_in(&mut self, reeled: &Reeled) -> bool {
         if reeled.reel != self.id {
             return false;
         }

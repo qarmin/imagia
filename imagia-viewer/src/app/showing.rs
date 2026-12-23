@@ -188,7 +188,7 @@ impl Viewer {
             .wind(Msg::Reeled)
     }
 
-    pub(super) fn reeled(&mut self, reeled: Reeled) -> Task<Msg> {
+    pub(super) fn reeled(&mut self, reeled: &Reeled) -> Task<Msg> {
         let is_new = self.animation.reel.as_mut().is_some_and(|reel| reel.take_in(reeled));
         if is_new && self.animation.late {
             return self.next_frame();

@@ -324,7 +324,7 @@ impl Viewer {
                 }
                 self.rescan()
             }
-            Msg::Reeled(reeled) => self.reeled(reeled),
+            Msg::Reeled(reeled) => self.reeled(&reeled),
             Msg::PngReady(result) => self.png_ready(result),
             Msg::FlightDue => self.fly(),
             Msg::FrameDue => self.next_frame(),
