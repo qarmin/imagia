@@ -172,6 +172,7 @@ mod proc;
 mod proc_compare;
 mod proc_edge_cases;
 mod proc_stats;
+mod psd_layouts;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;

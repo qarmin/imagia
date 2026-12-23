@@ -233,3 +233,17 @@ fn tiled_sgilog_decodes_like_strips() {
         assert_eq!(tiles.data(), strips.data(), "{name}");
     }
 }
+
+#[test]
+fn cmyk_inks_of_any_depth_are_converted() {
+    let mut e = entries(3, 1, 5, 2, false);
+    e.retain(|&(tag, ..)| tag != 277);
+    e.insert(6, (277, 3, 4));
+    // no ink, cyan, black
+    let file = tiff(&e, &[0b0000_1000, 0b0001_0000], &[]);
+    let img = Decode::new(&file).run().unwrap();
+    assert_eq!((img.color(), img.bits()), (ColorType::Rgb, 1));
+    assert_eq!(img.samples_u16(), [1, 1, 1, 0, 1, 1, 0, 0, 0]);
+    let info = imagia::info(&file).unwrap();
+    assert_eq!((info.bits, info.channels), (1, 3));
+}

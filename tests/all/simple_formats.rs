@@ -1124,6 +1124,33 @@ fn dpx_10_bit_luma_fills_words_from_the_bottom_and_rgb_from_the_top() {
 }
 
 #[test]
+fn dpx_samples_without_padding_fill_words_from_the_low_bits() {
+    const WIDTH: u32 = 5;
+    for bits in [10u8, 12] {
+        for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+            let row = WIDTH as usize * color.channels();
+            let data: Vec<u16> = (0..row * 2).map(|i| (i * 531 % (1 << bits)) as u16).collect();
+            let image = Image::from_u16(WIDTH, 2, bits, color, data.clone()).unwrap();
+            let mut bytes = image.encode(Encode::Dpx).unwrap();
+            let offset = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+            bytes.truncate(offset);
+            bytes[804..806].fill(0);
+            for samples in data.chunks(row) {
+                let mut words = vec![0u32; (row * usize::from(bits)).div_ceil(32)];
+                for bit in 0..row * usize::from(bits) {
+                    let set = samples[bit / usize::from(bits)] >> (bit % usize::from(bits)) & 1;
+                    words[bit / 32] |= u32::from(set) << (bit % 32);
+                }
+                bytes.extend(words.iter().flat_map(|w| w.to_be_bytes()));
+            }
+            let size = bytes.len() as u32;
+            bytes[16..20].copy_from_slice(&size.to_be_bytes());
+            assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{bits} bits, {color:?}");
+        }
+    }
+}
+
+#[test]
 fn ico_with_several_sizes_opens_with_the_largest() {
     let frame = |size: u32, v: u8| imagia::Frame {
         image: Image::from_u8(

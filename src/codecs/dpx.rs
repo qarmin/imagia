@@ -1,5 +1,5 @@
 //! DPX (SMPTE 268M): RGB, RGBA and luma, 8, 10, 12 and 16 bits, both byte orders, uncompressed. 10 and 12-bit
-//! samples must use packing method A or B (3 samples per 32-bit word, or one per 16-bit word).
+//! samples use packing method A or B (3 samples per 32-bit word, or one per 16-bit word) or no padding at all (packing 0).
 //! Encodes 8, 10 (method A) and 16-bit gray, RGB and RGBA.
 
 use super::DecodeOptions;
@@ -7,6 +7,8 @@ use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "dpx";
 const HEADER: usize = 2048;
+/// The packing field of samples that follow each other without padding bits.
+const PACKED: usize = 0;
 
 struct Order(bool);
 
@@ -118,6 +120,7 @@ fn parse(bytes: &[u8]) -> Result<Header> {
         (16, _) => (samples_per_row * 2, 16),
         (10, 1 | 2) => (samples_per_row.div_ceil(3) * 4, 10),
         (12, 1 | 2) => (samples_per_row * 2, 12),
+        (10 | 12, PACKED) => (packed_words(samples_per_row, depth) * 4, depth as u8),
         _ => {
             return Err(Error::unsupported(
                 CODEC,
@@ -193,6 +196,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         match (depth, packing) {
             (8, _) => out.extend(row[..samples_per_row].iter().map(|&v| u16::from(v))),
             (16, _) => out.extend((0..samples_per_row).map(|i| o.u16(row, i * 2) as u16)),
+            (10 | 12, PACKED) => out.extend((0..samples_per_row).map(|i| packed_datum(&o, row, i, depth))),
             (10, p) => {
                 let shift = if p == 1 { 2 } else { 0 };
                 let words = (0..samples_per_row.div_ceil(3)).map(|i| o.u32(row, i * 4));
@@ -210,6 +214,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     out.resize(samples_per_row * h, 0);
     Image::from_samples(w as u32, h as u32, bits, color, out)
+}
+
+/// 32-bit words of a row whose samples are stored without padding.
+fn packed_words(samples: usize, depth: usize) -> usize {
+    samples / 32 * depth + (samples % 32 * depth).div_ceil(32)
+}
+
+/// Sample `i` of a row without padding: the first one in the least significant bits of the first 32-bit word.
+fn packed_datum(order: &Order, row: &[u8], i: usize, depth: usize) -> u16 {
+    let bit = i * depth;
+    let (word, shift) = (bit / 32, bit % 32);
+    let mut v = order.u32(row, word * 4) as u64;
+    if shift + depth > 32 {
+        v |= (order.u32(row, word * 4 + 4) as u64) << 32;
+    }
+    (v >> shift) as u16 & ((1 << depth) - 1)
 }
 
 /// Bit offset (above the padding) of datum `k` in a 10-bit method A/B word: RGB(A) fills it from the top, one-element

@@ -2,8 +2,16 @@
 //! prediction); bitmap, 8, 16 and 32-bit gray and RGB, indexed (with a transparent index) and CMYK (converted to RGB).
 //! Layers are skipped, Lab is refused. The encoder writes the merged image only (`PackBits` or raw).
 
+use miniz_oxide::inflate::TINFLStatus;
+
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
+
+mod colour;
+mod compression;
+
+use colour::{cmyk_to_rgb, cmyk_with_profile, remove_white_matte, with_alpha};
+use compression::{inflate_planes, packbits, packbits_row, undo_prediction};
 
 const CODEC: &str = "psd";
 /// Depth of the integer picture a 32-bit float file decodes to.
@@ -43,67 +51,6 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Result<usize> {
         let s = self.take(4)?;
         Ok(u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize)
-    }
-}
-
-fn packbits(src: &[u8], out: &mut Vec<u8>, wanted: usize) -> Result<()> {
-    let start = out.len();
-    let mut at = 0;
-    while out.len() - start < wanted {
-        let n = *src
-            .get(at)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))?
-            as i8;
-        at += 1;
-        if n >= 0 {
-            let run = src
-                .get(at..at + n as usize + 1)
-                .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))?;
-            out.extend_from_slice(run);
-            at += n as usize + 1;
-        } else if n != -128 {
-            let v = *src
-                .get(at)
-                .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))?;
-            at += 1;
-            out.resize(out.len() + (1 - i16::from(n)) as usize, v);
-        }
-    }
-    out.truncate(start + wanted);
-    Ok(())
-}
-
-/// ZIP with prediction: every row holds differences to the sample on its left (bytes for 8 bits, big-endian words for
-/// 16); 32-bit rows are byte differences over the whole row, whose bytes are stored as four planes (most significant
-/// bytes of all samples first).
-fn undo_prediction(planes: &mut [u8], width: usize, bps: usize) {
-    let mut shuffled = vec![0u8; if bps == 4 { width * 4 } else { 0 }];
-    for row in planes.chunks_exact_mut(width * bps) {
-        match bps {
-            1 => {
-                for i in 1..width {
-                    row[i] = row[i].wrapping_add(row[i - 1]);
-                }
-            }
-            2 => {
-                for i in 1..width {
-                    let sum = u16::from_be_bytes([row[2 * i], row[2 * i + 1]])
-                        .wrapping_add(u16::from_be_bytes([row[2 * i - 2], row[2 * i - 1]]));
-                    row[2 * i..2 * i + 2].copy_from_slice(&sum.to_be_bytes());
-                }
-            }
-            _ => {
-                for i in 1..row.len() {
-                    row[i] = row[i].wrapping_add(row[i - 1]);
-                }
-                shuffled.copy_from_slice(row);
-                for x in 0..width {
-                    for byte in 0..4 {
-                        row[4 * x + byte] = shuffled[byte * width + x];
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -321,7 +268,9 @@ fn read_sections<'a>(r: &mut Reader<'a>, version: usize) -> Result<Sections<'a>>
 
 impl Header {
     fn has_alpha(&self, extra: ExtraChannel) -> bool {
-        self.channels > self.mode.colour_channels() && extra != ExtraChannel::Selection && self.mode != Mode::Cmyk
+        // without the flag the fifth channel of a CMYK file is as likely a spot colour
+        let flagged = extra == ExtraChannel::Transparency || extra == ExtraChannel::Unknown && self.mode != Mode::Cmyk;
+        self.channels > self.mode.colour_channels() && flagged
     }
 
     /// Colour type of the decoded picture.
@@ -330,7 +279,7 @@ impl Header {
             (Mode::Bitmap, _) | (Mode::Gray | Mode::Duotone, false) => ColorType::Gray,
             (Mode::Gray | Mode::Duotone, true) => ColorType::GrayAlpha,
             (Mode::Indexed, _) if transparency_index(resources).is_some() => ColorType::Rgba,
-            (Mode::Rgb, true) => ColorType::Rgba,
+            (Mode::Rgb | Mode::Cmyk, true) => ColorType::Rgba,
             _ => ColorType::Rgb,
         }
     }
@@ -423,15 +372,11 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
             }
         }
         2 | 3 => {
-            let raw =
-                match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels) {
-                    Ok(raw) => raw,
-                    Err(e) if options.partial => e.output,
-                    Err(e) => {
-                        return Err(Error::corrupt(CODEC, format!("zlib: {:?}", e.status))
-                            .with_kind(crate::codecs::zlib_error_kind(e.status)));
-                    }
-                };
+            let (raw, status) = inflate_planes(&bytes[r.at..], plane_len * channels);
+            if status != TINFLStatus::Done && !options.partial {
+                return Err(Error::corrupt(CODEC, format!("zlib: {status:?}"))
+                    .with_kind(crate::codecs::zlib_error_kind(status)));
+            }
             if raw.len() < plane_len * wanted && !options.partial {
                 return Err(Error::corrupt(CODEC, "short ZIP data").with_kind(crate::ErrorKind::Truncated));
             }
@@ -485,19 +430,15 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
         return FloatImage::new(w32, h32, color, out).map(Decoded::Float);
     }
     let max = if bps == 1 { 255u32 } else { 65535 };
-    let profiled = (mode == Mode::Cmyk && options.to_srgb)
-        .then(|| resource(resources, RESOURCE_ICC_PROFILE))
-        .flatten()
-        .and_then(|icc| {
-            let inks: Vec<u16> = (0..pixels)
-                .flat_map(|i| (0..4).map(move |c| (c, i)))
-                .map(|(c, i)| (max - raw(c, i)) as u16)
-                .collect();
-            crate::cmyk_to_srgb_with(w32, h32, depth as u8, &inks, icc, options.intent).ok()
-        });
-    if let Some(image) = profiled {
-        return Ok(Decoded::Integer(image));
-    }
+    let interleaved = |channels: usize| -> Vec<u16> {
+        let mut out: Vec<u16> = (0..pixels)
+            .flat_map(|i| (0..channels).map(move |c| raw(c, i) as u16))
+            .collect();
+        if unmatte {
+            remove_white_matte(&mut out, channels, max);
+        }
+        out
+    };
     let out: Vec<u16> = match mode {
         Mode::Indexed => {
             if palette.len() < 768 {
@@ -516,40 +457,19 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
                 })
                 .collect()
         }
-        // Photoshop stores CMYK inverted: 255 means no ink
-        Mode::Cmyk => (0..pixels)
-            .flat_map(|i| {
-                let k = raw(3, i);
-                [0, 1, 2].map(|c| (raw(c, i) * k / max) as u16)
-            })
-            .collect(),
-        _ => {
-            let channels = color.channels();
-            let mut out: Vec<u16> = (0..pixels)
-                .flat_map(|i| (0..channels).map(move |c| raw(c, i) as u16))
-                .collect();
-            // ImageMagick writes straight colours with the transparency flag; a colour darker than the white matte
-            // allows tells them apart from Photoshop's blended composites
-            let blended = |pixel: &[u16]| {
-                let floor = max.saturating_sub(u32::from(pixel[channels - 1]) + 1);
-                pixel[..channels - 1].iter().all(|&v| u32::from(v) >= floor)
-            };
-            if unmatte && out.chunks_exact(channels).all(blended) {
-                // as OpenImageIO: (stored - (1 - alpha) * white) / alpha, truncated
-                let scale = 1.0 / max as f32;
-                for pixel in out.chunks_exact_mut(channels) {
-                    let alpha = f32::from(pixel[channels - 1]) * scale;
-                    for v in &mut pixel[..channels - 1] {
-                        *v = if alpha > 0.0 {
-                            ((f32::from(*v) - (1.0 - alpha) / scale) / alpha).clamp(0.0, max as f32) as u16
-                        } else {
-                            0
-                        };
-                    }
-                }
+        Mode::Cmyk => {
+            let inks = interleaved(wanted);
+            let icc = resource(resources, RESOURCE_ICC_PROFILE).filter(|_| options.to_srgb);
+            let rgb = icc
+                .and_then(|icc| cmyk_with_profile(&inks, wanted, (w32, h32, depth as u8), icc, options.intent))
+                .unwrap_or_else(|| cmyk_to_rgb(&inks, wanted, max));
+            if has_alpha {
+                with_alpha(&rgb, &inks, wanted)
+            } else {
+                rgb
             }
-            out
         }
+        _ => interleaved(color.channels()),
     };
     let image = if bps == 1 {
         Image::from_u8(w32, h32, color, out.iter().map(|&v| v as u8).collect())
@@ -571,28 +491,6 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     match read(bytes, options)? {
         Decoded::Integer(image) => Ok(FloatImage::from_image(&image)),
         Decoded::Float(image) => Ok(image),
-    }
-}
-
-fn packbits_row(row: &[u8], out: &mut Vec<u8>) {
-    let mut i = 0;
-    while i < row.len() {
-        let mut run = 1;
-        while i + run < row.len() && run < 128 && row[i + run] == row[i] {
-            run += 1;
-        }
-        if run >= 2 {
-            out.push((257 - run) as u8);
-            out.push(row[i]);
-            i += run;
-            continue;
-        }
-        let start = i;
-        while i < row.len() && i - start < 128 && !(i + 1 < row.len() && row[i] == row[i + 1]) {
-            i += 1;
-        }
-        out.push((i - start - 1) as u8);
-        out.extend_from_slice(&row[start..i]);
     }
 }
 

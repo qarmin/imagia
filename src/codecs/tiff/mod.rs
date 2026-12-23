@@ -16,6 +16,7 @@ mod sgilog;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
 
+const TAG_ORIENTATION: u16 = 274;
 const TAG_ICC_PROFILE: u16 = 34675;
 pub(crate) use encode::{encode, encode_big, encode_float, encode_pages, encode_tiled};
 use ifd::Ifd;
