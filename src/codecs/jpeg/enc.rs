@@ -885,7 +885,7 @@ fn encode_avx2(
     encode_impl::<true>(image, quality, subsampling, entropy, restart, cond)
 }
 
-#[cfg(any(test, feature = "fuzzing"))]
+#[cfg(any(test, all(feature = "fuzzing", target_arch = "x86_64")))]
 pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
     encode_impl::<false>(image, quality, subsampling, Entropy::Standard, 0, Cond::DEFAULT)
 }
@@ -1561,7 +1561,7 @@ fn convert_row<const AVX2: bool>(src: &[u8], channels: usize, w: usize, rows: [&
 
 /// Fuzz entry: the first bytes pick size, colour type, subsampling and quality, the rest are the samples; the vector
 /// encoder must write the same bytes as the portable one.
-#[cfg(feature = "fuzzing")]
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub fn fuzz_avx2_matches_portable(data: &[u8]) {
     let [w, h, color, sub, quality, rest @ ..] = data else {
@@ -1589,10 +1589,9 @@ pub fn fuzz_avx2_matches_portable(data: &[u8]) {
 
 /// Fuzz entry: quality, table choice and a 24x8 plane of samples; the vector forward DCT, quantiser and zigzag must
 /// match the portable kernel block by block.
-#[cfg(feature = "fuzzing")]
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
-    #[cfg(target_arch = "x86_64")]
     if crate::cpu::cpu_has!("avx2") {
         let [quality, table, rest @ ..] = data else { return };
         if rest.is_empty() {
@@ -1622,16 +1621,13 @@ pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
             assert_eq!(fast_mask >> 1, portable_mask >> 1, "block {bx}");
         }
     }
-    #[cfg(not(target_arch = "x86_64"))]
-    let _ = data;
 }
 
 /// Fuzz entry: arbitrary RGB and RGBA pixels; the vector colour conversion must match the portable one on every pixel
 /// it converts.
-#[cfg(feature = "fuzzing")]
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub fn fuzz_avx2_ycc_matches_portable(data: &[u8]) {
-    #[cfg(target_arch = "x86_64")]
     if crate::cpu::cpu_has!("avx2") {
         fn check<const C: usize>(data: &[u8]) {
             let pixels = data.len() / C;
@@ -1653,8 +1649,6 @@ pub fn fuzz_avx2_ycc_matches_portable(data: &[u8]) {
         check::<3>(data);
         check::<4>(data);
     }
-    #[cfg(not(target_arch = "x86_64"))]
-    let _ = data;
 }
 
 #[cfg(test)]
