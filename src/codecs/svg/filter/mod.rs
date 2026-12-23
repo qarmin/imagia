@@ -150,6 +150,19 @@ pub(super) struct Lighting {
     pub light: Light,
 }
 
+impl Filter {
+    /// Kernel values that all convolutions together multiply every pixel with.
+    pub(super) fn convolution_values(&self) -> u64 {
+        self.nodes
+            .iter()
+            .map(|node| match &node.primitive {
+                Primitive::ConvolveMatrix(c) => c.kernel.len() as u64,
+                _ => 0,
+            })
+            .sum()
+    }
+}
+
 pub(super) enum Primitive {
     Flood {
         color: [f32; 4],

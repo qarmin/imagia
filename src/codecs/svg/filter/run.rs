@@ -39,8 +39,8 @@ pub(super) struct Pool<'b> {
 }
 
 impl Pool<'_> {
-    pub(super) fn plane(&mut self) -> Result<Vec<u8>> {
-        let bytes = self.len as u64;
+    /// Refuses `bytes` that the budget does not hold; for buffers that are gone when the primitive is done.
+    pub(super) fn check(&self, bytes: u64) -> Result<()> {
         if bytes > *self.left {
             return Err(Error::LimitExceeded {
                 what: "svg filter bytes",
@@ -48,6 +48,12 @@ impl Pool<'_> {
                 limit: *self.left,
             });
         }
+        Ok(())
+    }
+
+    pub(super) fn plane(&mut self) -> Result<Vec<u8>> {
+        let bytes = self.len as u64;
+        self.check(bytes)?;
         *self.left -= bytes;
         Ok(Scratch::take(self.len))
     }

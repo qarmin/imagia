@@ -47,6 +47,14 @@ impl Kernel {
             preserve_alpha: c.preserve_alpha,
         })
     }
+
+    /// Size of the buffer that holds the area with the margins of the kernel.
+    pub(super) fn padded_bytes(&self, area: Area) -> u64 {
+        const PIXEL_BYTES: u64 = (CHANNELS * size_of::<f32>()) as u64;
+        let [width, height] =
+            [(area.width(), self.size[0]), (area.height(), self.size[1])].map(|(side, kernel)| (side + kernel) as u64);
+        width.saturating_mul(height).saturating_mul(PIXEL_BYTES)
+    }
 }
 
 fn extend(index: i64, len: usize, mode: EdgeMode) -> Option<usize> {

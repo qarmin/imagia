@@ -138,7 +138,7 @@ pub(super) fn bbox_transform(b: Rect) -> Transform {
     Transform::from_row(b.width(), 0.0, 0.0, b.height(), b.x(), b.y())
 }
 
-fn limit_error(e: LimitError) -> Error {
+pub(super) fn limit_error(e: LimitError) -> Error {
     Error::LimitExceeded {
         what: e.what,
         value: e.limit,

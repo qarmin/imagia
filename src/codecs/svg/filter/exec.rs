@@ -72,7 +72,10 @@ pub(super) fn primitive(
             noise::turbulence(dst, width, area, t, [ts.sx, ts.sy], [ts.tx, ts.ty], Some(cell));
         }
         (Primitive::ConvolveMatrix(c), [src]) => match convolve::Kernel::new(c) {
-            Some(kernel) => convolve::convolve(src, dst, width, area, &kernel),
+            Some(kernel) => {
+                pool.check(kernel.padded_bytes(area))?;
+                convolve::convolve(src, dst, width, area, &kernel);
+            }
             None => simple::offset(src, dst, width, height, area, 0, 0),
         },
         (Primitive::DisplacementMap { scale, channels }, [src, map]) => {

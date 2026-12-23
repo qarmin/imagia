@@ -3,7 +3,7 @@
 
 use std::{fmt::Write as _, time::Instant};
 
-use imagia::{Decode, Format, Limits};
+use imagia::{Decode, Error, Format, Limits};
 
 const SVG_OPEN: &str =
     r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256">"#;
@@ -354,4 +354,29 @@ fn text_fan_out() {
             "x".repeat(10_000)
         ),
     );
+}
+
+/// The kernel is a one followed by zeros, which the filter skips, so that the test itself stays fast.
+fn convolution(order: &str, values: usize, shapes: usize) -> String {
+    format!(
+        r#"<filter id="f" x="0" y="0" width="1" height="1"><feConvolveMatrix order="{order}" kernelMatrix="1 {}"/></filter>{}"#,
+        "0 ".repeat(values - 1),
+        r#"<rect width="256" height="256" filter="url(#f)"/>"#.repeat(shapes)
+    )
+}
+
+#[test]
+fn convolutions_with_large_kernels() {
+    let refused = |name: &str, body: &str| {
+        bounded(name, body);
+        let svg = format!("{SVG_OPEN}{body}</svg>");
+        let error = Decode::new(svg.as_bytes()).limits(LIMITS).run().unwrap_err();
+        assert!(matches!(error, Error::LimitExceeded { .. }), "{name}: {error}");
+    };
+    refused("a kernel larger than the picture", &convolution("600", 600 * 600, 1));
+    refused("a kernel used by many shapes", &convolution("64", 64 * 64, 100));
+    refused("margins larger than the budget", &convolution("20000 1", 20_000, 1));
+
+    let svg = format!("{SVG_OPEN}{}</svg>", convolution("15", 15 * 15, 4));
+    Decode::new(svg.as_bytes()).limits(LIMITS).run().unwrap();
 }
