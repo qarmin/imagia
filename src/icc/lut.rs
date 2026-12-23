@@ -44,7 +44,7 @@ pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<C
             .get(at..)
             .ok_or_else(|| Error::corrupt(CODEC, "curve outside the tag"))?;
         let len = match body.get(..4) {
-            Some(b"curv") => 12 + 2 * be32(body, 8)? as usize,
+            Some(b"curv") => (be32(body, 8)? as usize).saturating_mul(2).saturating_add(12),
             Some(b"para") => {
                 let kind = short(body, 8)?;
                 12 + 4 * [1, 3, 4, 5, 7]
@@ -65,7 +65,7 @@ pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<C
 /// The CLUT of a `lutAtoB` or `lutBtoA` tag at `clut_at`: the grid points per input and the samples scaled to 0..1.
 pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize) -> Result<(Vec<usize>, Vec<f32>)> {
     let points = d
-        .get(clut_at..clut_at + 20)
+        .get(clut_at..clut_at.saturating_add(20))
         .ok_or_else(|| Error::corrupt(CODEC, "short CLUT").with_kind(crate::ErrorKind::Truncated))?;
     let grid: Vec<usize> = points[..inputs].iter().map(|&g| usize::from(g)).collect();
     if grid.iter().any(|&g| g < 2) {
@@ -77,7 +77,8 @@ pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize)
         .try_fold(outputs, |n, &g| n.checked_mul(g))
         .ok_or_else(|| Error::corrupt(CODEC, "CLUT size"))?;
     let raw = d
-        .get(clut_at + 20..clut_at + 20 + count * usize::from(precision))
+        .get(clut_at + 20..)
+        .and_then(|rest| rest.get(..count.checked_mul(usize::from(precision))?))
         .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
     let clut = match precision {
         1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
@@ -204,7 +205,8 @@ impl Lut {
         let read = |count: usize, at: &mut usize| -> Result<Vec<f32>> {
             let size = if wide { 2 } else { 1 };
             let raw = d
-                .get(*at..*at + count * size)
+                .get(*at..)
+                .and_then(|rest| rest.get(..count.checked_mul(size)?))
                 .ok_or_else(|| Error::corrupt(CODEC, "lookup table outside the tag"))?;
             *at += count * size;
             Ok(if wide {
@@ -274,7 +276,7 @@ impl Lut {
         let matrix = if matrix_at != 0 {
             let mut m = [0.0; 12];
             for (i, v) in m.iter_mut().enumerate() {
-                *v = fixed(d, matrix_at + 4 * i)?;
+                *v = fixed(d, matrix_at.saturating_add(4 * i))?;
             }
             Some(m)
         } else {
