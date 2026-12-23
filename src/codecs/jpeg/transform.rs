@@ -528,7 +528,8 @@ pub fn crop_jpeg(bytes: &[u8], x: usize, y: usize, width: usize, height: usize) 
 }
 
 /// Like [`transform_jpeg`], but a side that a mirror would move and that is not a multiple of the MCU size loses its
-/// partial MCU at the far edge first (`jpegtran -trim`), so every orientation works.
+/// partial MCU at the far edge first (`jpegtran -trim`), so every orientation works. An error for a side to mirror that is
+/// smaller than one MCU, where nothing would be left.
 pub fn transform_jpeg_trimmed(bytes: &[u8], orientation: Orientation) -> Result<Vec<u8>> {
     let edit = Edit {
         orientation_reset: false,
@@ -551,6 +552,12 @@ fn trimmed_with(bytes: &[u8], op: Op, edit: Edit) -> Result<Vec<u8>> {
     } else {
         source.height
     };
+    if width == 0 || height == 0 {
+        return Err(Error::InvalidArgument(format!(
+            "a {}x{} JPEG has no whole {mcu_w}x{mcu_h} block to mirror",
+            source.width, source.height
+        )));
+    }
     let trimmed = crop_coefficients(&source, 0, 0, width, height)?;
     write(bytes, &trimmed, op, edit)
 }
