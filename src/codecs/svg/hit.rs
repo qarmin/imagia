@@ -2,7 +2,7 @@
 
 use super::{
     raster::{Budget, FillRule, Point, Transform, flatten},
-    render::{bbox_transform, bounds},
+    render::bbox_transform,
     tree::{ClipPath, Group, HitMode, Node, PathNode},
 };
 
@@ -46,6 +46,7 @@ fn collect<'t>(
                     out.push(found);
                 }
             }
+            Node::Unpainted(_) => {}
         }
     }
 }
@@ -68,19 +69,13 @@ fn visit<'t>(
     group.children.iter().rev().find_map(|node| match node {
         Node::Group(g) => visit(g, own, point, owner),
         Node::Path(p) => hits(p, own, point).then_some(owner).flatten(),
+        Node::Unpainted(_) => None,
     })
 }
 
 fn passes_clip(group: &Group, own: Transform, point: Point) -> bool {
     let Some(clip) = &group.clip else { return true };
-    let bbox = group
-        .children
-        .iter()
-        .fold(None, |acc, n| {
-            super::render::union(acc, bounds(n, Transform::identity()))
-        })
-        .filter(|b| b.width() > 0.0 && b.height() > 0.0);
-    clip_contains(clip, own, bbox, point)
+    clip_contains(clip, own, super::render::effect_box(&group.children), point)
 }
 
 fn clip_contains(clip: &ClipPath, own: Transform, bbox: Option<super::raster::Rect>, point: Point) -> bool {
@@ -100,6 +95,7 @@ fn fills_point(group: &Group, parent: Transform, point: Point) -> bool {
             .fill
             .as_ref()
             .is_some_and(|f| shape_contains(&p.path, own, point, f.rule)),
+        Node::Unpainted(_) => false,
     })
 }
 

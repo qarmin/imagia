@@ -175,32 +175,26 @@ pub fn cubic_at(a: Point, b: Point, c: Point, d: Point, t: f32) -> Point {
 
 /// Parameters in (0, 1) where the derivative of a Bezier with these control values is zero.
 fn extrema(v: &[f32]) -> impl Iterator<Item = f32> {
-    let mut out = [f32::NAN; 2];
+    let mut out = [f64::NAN; 2];
     match *v {
         [a, b, c] => {
-            let d = a - 2.0 * b + c;
-            if d.abs() > f32::EPSILON {
-                out[0] = (a - b) / d;
-            }
+            let [a, b, c] = [a, b, c].map(f64::from);
+            out[0] = (a - b) / (a - 2.0 * b + c);
         }
         [a, b, c, d] => {
+            let [a, b, c, d] = [a, b, c, d].map(f64::from);
             // derivative / 3: (b-a)(1-t)^2 + 2(c-b)t(1-t) + (d-c)t^2 = qa t^2 + qb t + qc
             let (qa, qb, qc) = (-a + 3.0 * b - 3.0 * c + d, 2.0 * (a - 2.0 * b + c), b - a);
-            if qa.abs() < f32::EPSILON {
-                if qb.abs() > f32::EPSILON {
-                    out[0] = -qc / qb;
-                }
-            } else {
-                let disc = qb * qb - 4.0 * qa * qc;
-                if disc >= 0.0 {
-                    let s = disc.sqrt();
-                    out = [(-qb + s) / (2.0 * qa), (-qb - s) / (2.0 * qa)];
-                }
+            let disc = qb * qb - 4.0 * qa * qc;
+            if disc >= 0.0 {
+                // no difference of nearly equal numbers, also when the cubic is almost a quadratic (`qa` near 0)
+                let q = -0.5 * (qb + disc.sqrt().copysign(qb));
+                out = [q / qa, qc / q];
             }
         }
         _ => {}
     }
-    out.into_iter().filter(|t| *t > 0.0 && *t < 1.0)
+    out.into_iter().filter(|t| *t > 0.0 && *t < 1.0).map(|t| t as f32)
 }
 
 #[derive(Default)]
@@ -299,5 +293,34 @@ impl PathBuilder {
             verbs: self.verbs,
             points: self.points,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quadratic_written_as_a_cubic_has_the_same_bounds() {
+        // x(t) = 1000 t, y(t) = 2 t (1 - t) c + t^2 e with its peak at t = c / (2 c - e)
+        for (c, e) in [(1000.7_f32, 0.0_f32), (733.3, 100.1), (91.7, 33.3), (12_345.6, 789.1)] {
+            let mut b = PathBuilder::new();
+            b.move_to(0.0, 0.0);
+            b.cubic_to(
+                1000.0 / 3.0,
+                2.0 / 3.0 * c,
+                2000.0 / 3.0,
+                2.0 / 3.0 * c + e / 3.0,
+                1000.0,
+                e,
+            );
+            let peak = c * c / (2.0 * c - e);
+            let bounds = b.finish().unwrap().compute_tight_bounds().unwrap();
+            assert!(
+                (bounds.bottom() - peak).abs() < peak * 1.0e-5,
+                "{} for {peak}",
+                bounds.bottom()
+            );
+        }
     }
 }

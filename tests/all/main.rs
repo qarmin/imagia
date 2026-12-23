@@ -197,6 +197,7 @@ mod svg;
 #[cfg(feature = "svg")]
 mod svg_animation;
 mod svg_hostile;
+mod svg_stroke;
 mod svg_text;
 mod svg_tree;
 mod target_size;

@@ -496,16 +496,6 @@ impl<'a> Builder<'a> {
             }
             _ => {}
         }
-        if !self.in_clip && props.get("filter").is_some() && !self.cycle_cuts().contains(&(node.id(), Slot::Filter)) {
-            let bbox = super::render::object_bbox(&group.children);
-            match self.filters(&props, &scope, bbox) {
-                Some(filters) => group.filters = filters,
-                None => return Ok(()),
-            }
-        }
-        if group.children.is_empty() && group.filters.is_empty() {
-            return Ok(());
-        }
         if tag != Tag::Symbol
             && let Some(ts) = transform_box::transform_in_box(
                 &group,
@@ -517,6 +507,22 @@ impl<'a> Builder<'a> {
             && is_drawable(ts)
         {
             group.transform = ts;
+        }
+        // `x` and `y` of a `use` belong to its own transform, so its clip path, mask and filter move with them
+        if tag == Tag::Use
+            && let [tree::Node::Group(content)] = group.children.as_mut_slice()
+        {
+            group.transform = group.transform.pre_concat(core::mem::take(&mut content.transform));
+        }
+        if !self.in_clip && props.get("filter").is_some() && !self.cycle_cuts().contains(&(node.id(), Slot::Filter)) {
+            let bbox = super::render::object_bbox(&group.children);
+            match self.filters(&props, &scope, bbox) {
+                Some(filters) => group.filters = filters,
+                None => return Ok(()),
+            }
+        }
+        if group.children.is_empty() && group.filters.is_empty() {
+            return Ok(());
         }
         self.effects(node, &mut group, &props, &scope)?;
         out.push(tree::Node::Group(group));
@@ -566,7 +572,7 @@ impl<'a> Builder<'a> {
                     .iter()
                     .filter_map(|n| match n {
                         tree::Node::Path(p) => p.stroke.as_ref().map(|s| s.width / 2.0),
-                        tree::Node::Group(_) => None,
+                        tree::Node::Group(_) | tree::Node::Unpainted(_) => None,
                     })
                     .fold(0.0, f32::max);
                 super::render::object_bbox(&group.children)
@@ -734,6 +740,8 @@ impl<'a> Builder<'a> {
         if markers.is_empty() {
             if fill.is_some() || stroke.is_some() || style.pointer.hit(style.visible, 0.0).needs_geometry() {
                 out.push(node_for(path, fill, stroke));
+            } else {
+                out.extend(path.compute_tight_bounds().map(tree::Node::Unpainted));
             }
             return Ok(());
         }

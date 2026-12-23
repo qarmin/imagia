@@ -4,7 +4,7 @@
 use super::{
     filter,
     raster::{Budget, FillRule, IRect, Mask, PathBuilder, Pixmap, Rect, Transform, fill_mask},
-    render::{Renderer, object_bbox},
+    render::{Renderer, effect_box},
     tree::Group,
 };
 use crate::{Error, Result};
@@ -100,7 +100,7 @@ impl Renderer {
             self.layer_budget = budget;
             result
         });
-        let bbox = object_bbox(&group.children).and_then(|b| Rect::from_xywh(b.x, b.y, b.width, b.height));
+        let bbox = effect_box(&group.children);
         let mask = match drawn {
             Ok(()) => self.effect_mask(group, layer_ts, bbox, area.width, area.height),
             Err(e) => Err(e),
