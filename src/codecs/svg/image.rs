@@ -37,9 +37,6 @@ impl Source {
 
 impl<'a> Builder<'a> {
     pub(super) fn image_element(&self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) {
-        if !scope.style.visible {
-            return;
-        }
         let Some(source) = raw_href(node)
             .and_then(|href| self.href_bytes(href))
             .and_then(|bytes| self.load(&bytes))
@@ -59,6 +56,11 @@ impl<'a> Builder<'a> {
             (None, None) => (iw, ih),
         };
         if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
+            return;
+        }
+        if !scope.style.visible {
+            let area = Rect::from_xywh(x as f32, y as f32, width as f32, height as f32);
+            out.extend(area.map(tree::Node::Unpainted));
             return;
         }
         let aspect = node

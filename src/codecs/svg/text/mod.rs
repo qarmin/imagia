@@ -90,9 +90,11 @@ impl<'a> Builder<'a> {
             )?;
         }
         self.font_cache = Some(cache);
-        if !inner.children.is_empty() {
-            group.children.push(tree::Node::Group(inner));
-        }
+        group.children.push(if inner.children.is_empty() {
+            tree::Node::Unpainted(bbox)
+        } else {
+            tree::Node::Group(inner)
+        });
         Ok(())
     }
 }

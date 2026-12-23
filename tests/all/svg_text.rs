@@ -229,3 +229,31 @@ fn text_decoration_line_longhand_and_shorthand_reset() {
     assert!(bytes(&render_with("text-decoration-line: underline; text-decoration: none")) == bytes(&render_with("")));
     assert!(bytes(&render_with("text-decoration: none; text-decoration-line: underline")) == bytes(&underline));
 }
+
+/// The filter fills its region, so the picture shows the box an element has whether or not it paints anything.
+#[test]
+fn hidden_text_and_images_keep_their_filter_region() {
+    let flooded = |element: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><filter id="f" x="0" y="0" width="1" height="1"><feFlood flood-color="red"/></filter>{element}</svg>"#
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    let text = |how: &str| {
+        flooded(&format!(
+            r#"<text x="5" y="30" font-size="28" font-family="sans-serif" {how} filter="url(#f)">Ixo</text>"#
+        ))
+    };
+    let shown = text("");
+    assert!(bytes(&shown).iter().any(|b| *b != 0));
+    assert!(bytes(&text(r#"visibility="hidden""#)) == bytes(&shown));
+    assert!(bytes(&text(r#"fill="none""#)) == bytes(&shown));
+    let picture = |how: &str| {
+        flooded(&format!(
+            r##"<image x="5" y="5" width="20" height="10" preserveAspectRatio="none" {how} filter="url(#f)" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4'/%3E%3C/svg%3E"/>"##
+        ))
+    };
+    let shown = picture("");
+    assert_eq!(bytes(&shown).iter().filter(|b| **b != 0).count(), 2 * 20 * 10);
+    assert!(bytes(&picture(r#"visibility="hidden""#)) == bytes(&shown));
+}
