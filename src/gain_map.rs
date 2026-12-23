@@ -1,10 +1,14 @@
 //! Gain maps: an SDR base picture plus a (usually smaller) map of per-pixel log2 gains that turns it into an HDR
 //! picture (Ultra HDR JPEG, Adobe gain map XMP `hdrgm:*`, ISO 21496-1 metadata). `GainMapImage::to_hdr` applies the map;
-//! `decode_gain_map_jpeg` reads an Ultra HDR JPEG (base image, MPF-linked gain map image, `hdrgm` XMP of the latter).
+//! `decode_gain_map_jpeg` reads an Ultra HDR JPEG (base image, MPF-linked gain map image, ISO 21496-1 or `hdrgm` XMP parameters of the latter).
 
 use crate::{ColorType, Error, FloatImage, Image, Result, prelude::*};
 
 const CODEC: &str = "gain map";
+/// Flag of the ISO 21496-1 metadata: parameters for each colour channel.
+const ISO_MULTI_CHANNEL: u8 = 0x80;
+/// Flag of the ISO 21496-1 metadata: one denominator in front, then numerators only (libultrahdr writes it).
+const ISO_COMMON_DENOMINATOR: u8 = 0x08;
 
 /// The parameters of a gain map; every `[f32; 3]` is per colour channel (a single-channel map uses the first value for
 /// all). Gains are log2 values, `gamma` encodes the map, the offsets keep dark pixels finite.
@@ -73,13 +77,29 @@ impl GainMapMetadata {
 
     /// Reads the binary metadata of an ISO 21496-1 `tmap` payload (HEIF and AVIF gain map items).
     pub fn from_iso21496(data: &[u8]) -> Result<Self> {
-        let mut r = Cursor { data, at: 0 };
-        if r.bytes(1)?[0] != 0 || r.bytes(2)? != [0, 0] {
+        match data.split_first() {
+            Some((0, metadata)) => Self::from_iso21496_binary(metadata),
+            Some(_) => Err(Error::unsupported(CODEC, "ISO 21496-1 metadata version")),
+            None => Err(truncated()),
+        }
+    }
+
+    /// The part a `tmap` payload shares with the APP2 segment of a JPEG, which has no version byte in front.
+    fn from_iso21496_binary(data: &[u8]) -> Result<Self> {
+        let mut r = Cursor {
+            data,
+            at: 0,
+            common_denominator: None,
+        };
+        if r.bytes(2)? != [0, 0] {
             return Err(Error::unsupported(CODEC, "ISO 21496-1 metadata version"));
         }
         r.bytes(2)?;
         let flags = r.bytes(1)?[0];
-        let channels = if flags & 0x80 != 0 { 3 } else { 1 };
+        let channels = if flags & ISO_MULTI_CHANNEL != 0 { 3 } else { 1 };
+        if flags & ISO_COMMON_DENOMINATOR != 0 {
+            r.common_denominator = Some(r.denominator()?);
+        }
         let base_headroom = r.fraction(false)?;
         let alternate_headroom = r.fraction(false)?;
         let mut meta = Self::default();
@@ -103,6 +123,10 @@ impl GainMapMetadata {
             }
         }
         meta.base_is_hdr = base_headroom > alternate_headroom;
+        if meta.base_is_hdr {
+            // the file stores the offset of the base first, whichever rendition that is
+            core::mem::swap(&mut meta.offset_sdr, &mut meta.offset_hdr);
+        }
         meta.hdr_capacity_min = base_headroom.min(alternate_headroom);
         meta.hdr_capacity_max = base_headroom.max(alternate_headroom);
         meta.validate()?;
@@ -119,6 +143,7 @@ impl GainMapMetadata {
         ]
         .iter()
         .flatten()
+        .chain([&self.hdr_capacity_min, &self.hdr_capacity_max])
         .all(|v| v.is_finite());
         if !finite || self.gamma.iter().any(|&g| g <= 0.0) {
             return Err(Error::corrupt(CODEC, "gain map parameters out of range"));
@@ -143,20 +168,31 @@ impl GainMapMetadata {
     }
 }
 
+fn truncated() -> Error {
+    Error::corrupt(CODEC, "truncated ISO 21496-1 metadata").with_kind(crate::ErrorKind::Truncated)
+}
+
 struct Cursor<'a> {
     data: &'a [u8],
     at: usize,
+    common_denominator: Option<f32>,
 }
 
 impl<'a> Cursor<'a> {
     fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.at.checked_add(n);
         let part = end.and_then(|e| self.data.get(self.at..e));
-        let part = part.ok_or_else(|| {
-            Error::corrupt(CODEC, "truncated ISO 21496-1 metadata").with_kind(crate::ErrorKind::Truncated)
-        })?;
+        let part = part.ok_or_else(truncated)?;
         self.at += n;
         Ok(part)
+    }
+
+    fn denominator(&mut self) -> Result<f32> {
+        let d = self.bytes(4)?;
+        match u32::from_be_bytes([d[0], d[1], d[2], d[3]]) {
+            0 => Err(Error::corrupt(CODEC, "zero denominator in ISO 21496-1 metadata")),
+            denominator => Ok(denominator as f32),
+        }
     }
 
     /// A numerator (signed or not) over an unsigned denominator, both big-endian 32-bit.
@@ -168,12 +204,11 @@ impl<'a> Cursor<'a> {
         } else {
             u32::from_be_bytes(n) as f32
         };
-        let d = self.bytes(4)?;
-        let denominator = u32::from_be_bytes([d[0], d[1], d[2], d[3]]);
-        if denominator == 0 {
-            return Err(Error::corrupt(CODEC, "zero denominator in ISO 21496-1 metadata"));
-        }
-        Ok(numerator / denominator as f32)
+        let denominator = match self.common_denominator {
+            Some(common) => common,
+            None => self.denominator()?,
+        };
+        Ok(numerator / denominator)
     }
 }
 
@@ -232,7 +267,7 @@ pub struct GainMapImage {
 
 impl GainMapImage {
     /// The picture for a display with the given `weight` of the map (see [`GainMapMetadata::weight_for`]); 1.0 applies
-    /// the map fully. The result is linear sRGB primaries with 1.0 at SDR white, alpha passed through.
+    /// the map fully, towards SDR when the base is the HDR rendition. The result is linear sRGB primaries with 1.0 at SDR white, alpha passed through.
     pub fn to_hdr(&self, weight: f32) -> Result<FloatImage> {
         self.metadata.validate()?;
         let alpha = self.base.color().has_alpha();
@@ -247,6 +282,12 @@ impl GainMapImage {
         let gain_max = f32::from(gain.max_value());
         let single = self.gain_map.channels() < 3;
         let m = &self.metadata;
+        // the gains always go from SDR to HDR
+        let (weight, base_offset, alternate_offset) = if m.base_is_hdr {
+            (-weight, m.offset_hdr, m.offset_sdr)
+        } else {
+            (weight, m.offset_sdr, m.offset_hdr)
+        };
         let mut out = vec![0f32; w * h * channels];
         for y in 0..h {
             let fy = ((y as f32 + 0.5) * gh as f32 / h as f32 - 0.5).clamp(0.0, (gh - 1) as f32);
@@ -266,7 +307,7 @@ impl GainMapImage {
                     let log_boost = m.min_log2[k] * (1.0 - log_recovery) + m.max_log2[k] * log_recovery;
                     let linear = srgb_to_linear(f32::from(base_samples[(y * w + x) * channels + c]) / base_max);
                     out[(y * w + x) * channels + c] =
-                        (linear + m.offset_sdr[k]) * (log_boost * weight).exp2() - m.offset_hdr[k];
+                        (linear + base_offset[k]) * (log_boost * weight).exp2() - alternate_offset[k];
                 }
                 if alpha {
                     out[(y * w + x) * channels + 3] = f32::from(base_samples[(y * w + x) * channels + 3]) / base_max;
@@ -278,270 +319,9 @@ impl GainMapImage {
 }
 
 #[cfg(feature = "jpeg")]
-mod ultra_hdr {
-    use super::{CODEC, Error, GainMapImage, GainMapMetadata, Result};
-
-    /// Start and length of the second image according to the MPF index (APP2 `MPF\0` of the primary image).
-    fn mpf_second_image(bytes: &[u8]) -> Option<(usize, usize)> {
-        let mut at = 2;
-        while at + 4 <= bytes.len() && bytes[at] == 0xFF {
-            let marker = bytes[at + 1];
-            if marker == 0xDA || marker == 0xD9 {
-                return None;
-            }
-            let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
-            let body = bytes.get(at + 4..at + 2 + len)?;
-            if marker == 0xE2 && body.starts_with(b"MPF\0") {
-                let base = at + 8;
-                let tiff = &body[4..];
-                let big = match tiff.get(..2)? {
-                    b"MM" => true,
-                    b"II" => false,
-                    _ => return None,
-                };
-                let u16_at = |p: usize| -> Option<usize> {
-                    let b = [*tiff.get(p)?, *tiff.get(p + 1)?];
-                    let v = if big {
-                        u16::from_be_bytes(b)
-                    } else {
-                        u16::from_le_bytes(b)
-                    };
-                    Some(usize::from(v))
-                };
-                let u32_at = |p: usize| -> Option<usize> {
-                    let b = [*tiff.get(p)?, *tiff.get(p + 1)?, *tiff.get(p + 2)?, *tiff.get(p + 3)?];
-                    let v = if big {
-                        u32::from_be_bytes(b)
-                    } else {
-                        u32::from_le_bytes(b)
-                    };
-                    Some(v as usize)
-                };
-                let ifd = u32_at(4)?;
-                let entries = u16_at(ifd)?;
-                for i in 0..entries {
-                    let e = ifd + 2 + 12 * i;
-                    if u16_at(e)? == 0xB002 {
-                        let count = u32_at(e + 4)?;
-                        let data = u32_at(e + 8)?;
-                        if count < 32 {
-                            return None;
-                        }
-                        let size = u32_at(data + 16 + 4)?;
-                        let offset = u32_at(data + 16 + 8)?;
-                        return Some((base.checked_add(offset)?, size));
-                    }
-                }
-                return None;
-            }
-            at += 2 + len;
-        }
-        None
-    }
-
-    fn second_image(bytes: &[u8]) -> Result<&[u8]> {
-        if let Some((start, size)) = mpf_second_image(bytes)
-            && let Some(slice) = bytes.get(start..start.saturating_add(size).min(bytes.len()))
-            && slice.starts_with(&[0xFF, 0xD8])
-        {
-            return Ok(slice);
-        }
-        bytes
-            .windows(5)
-            .position(|w| w == [0xFF, 0xD9, 0xFF, 0xD8, 0xFF])
-            .map(|p| &bytes[p + 2..])
-            .ok_or_else(|| Error::corrupt(CODEC, "no second image in the JPEG"))
-    }
-
-    /// Reads an Ultra HDR JPEG: the primary image is the base, the second image (found through the MPF index, else by
-    /// the next SOI) the gain map whose XMP carries the `hdrgm` parameters.
-    pub fn decode_gain_map_jpeg(bytes: &[u8]) -> Result<GainMapImage> {
-        let second = second_image(bytes)?;
-        let xmp = crate::metadata(second)?
-            .xmp
-            .ok_or_else(|| Error::corrupt(CODEC, "the gain map image has no XMP"))?;
-        let metadata = GainMapMetadata::from_xmp(&xmp)?;
-        let primary_end = bytes.len() - second.len();
-        Ok(GainMapImage {
-            base: crate::decode(&bytes[..primary_end])?,
-            gain_map: crate::decode(second)?,
-            metadata,
-        })
-    }
-}
-
+mod ultra_hdr;
 #[cfg(feature = "jpeg")]
-mod ultra_hdr_encode {
-    use super::{ColorType, Error, FloatImage, Image, Result};
-    use crate::{Encode, Metadata, Subsampling, prelude::*};
-
-    const OFFSET: f32 = 1.0 / 64.0;
-    /// MPF APP2 segment with two images: marker, length, `MPF\0`, TIFF header, IFD of three entries, two `MPEntry` records.
-    const MPF_SEGMENT: usize = 90;
-
-    fn linear_to_srgb(v: f32) -> f32 {
-        let v = v.clamp(0.0, 1.0);
-        if v <= 0.003_130_8 {
-            12.92 * v
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        }
-    }
-
-    fn rgb_of(image: &FloatImage) -> Vec<f32> {
-        let ch = image.channels();
-        image
-            .data()
-            .chunks_exact(ch)
-            .flat_map(|p| match image.color() {
-                ColorType::Gray | ColorType::GrayAlpha => [p[0]; 3],
-                _ => [p[0], p[1], p[2]],
-            })
-            .collect()
-    }
-
-    fn mpf_segment(primary_size: usize, secondary_size: usize, tiff_base: usize) -> Vec<u8> {
-        let mut out = vec![0xFF, 0xE2];
-        out.extend_from_slice(&((MPF_SEGMENT - 2) as u16).to_be_bytes());
-        out.extend_from_slice(b"MPF\0");
-        out.extend_from_slice(b"MM\0\x2A\0\0\0\x08");
-        out.extend_from_slice(&3u16.to_be_bytes());
-        let entry = |out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: [u8; 4]| {
-            out.extend_from_slice(&tag.to_be_bytes());
-            out.extend_from_slice(&kind.to_be_bytes());
-            out.extend_from_slice(&count.to_be_bytes());
-            out.extend_from_slice(&value);
-        };
-        entry(&mut out, 0xB000, 7, 4, *b"0100");
-        entry(&mut out, 0xB001, 4, 1, 2u32.to_be_bytes());
-        entry(&mut out, 0xB002, 7, 32, 50u32.to_be_bytes());
-        out.extend_from_slice(&[0, 0, 0, 0]);
-        for (attribute, size, offset) in [
-            (0x0003_0000u32, primary_size, 0usize),
-            (0, secondary_size, primary_size - tiff_base),
-        ] {
-            out.extend_from_slice(&attribute.to_be_bytes());
-            out.extend_from_slice(&(size as u32).to_be_bytes());
-            out.extend_from_slice(&(offset as u32).to_be_bytes());
-            out.extend_from_slice(&[0, 0, 0, 0]);
-        }
-        debug_assert_eq!(out.len(), MPF_SEGMENT);
-        out
-    }
-
-    /// Writes an Ultra HDR JPEG from a linear HDR picture (1.0 = SDR white): the SDR base is the picture clipped to
-    /// 0..1 and sRGB encoded, the second image a per-channel gain map (log2 gains scaled between their extremes, gamma 1,
-    /// offsets 1/64) described by `hdrgm` XMP, both linked by an MPF index.
-    pub fn encode_ultra_hdr(hdr: &FloatImage, quality: u8) -> Result<Vec<u8>> {
-        encode_ultra_hdr_with(hdr, quality, 1)
-    }
-
-    /// [`encode_ultra_hdr`] with a gain map `gain_downscale` times smaller than the base in each direction (box
-    /// averaged log gains; 1 keeps the full size, 4 is what phones usually write).
-    pub fn encode_ultra_hdr_with(hdr: &FloatImage, quality: u8, gain_downscale: u32) -> Result<Vec<u8>> {
-        if gain_downscale == 0 {
-            return Err(Error::InvalidArgument("gain map downscale of 0".into()));
-        }
-        let (w, h) = (hdr.width(), hdr.height());
-        let linear = rgb_of(hdr);
-        if linear.iter().any(|v| !v.is_finite()) {
-            return Err(Error::InvalidArgument("non-finite samples in an HDR picture".into()));
-        }
-        let sdr: Vec<f32> = linear.iter().map(|&v| v.clamp(0.0, 1.0)).collect();
-        let base_pixels: Vec<u8> = sdr.iter().map(|&v| (linear_to_srgb(v) * 255.0 + 0.5) as u8).collect();
-        let gains: Vec<f32> = linear
-            .iter()
-            .zip(&sdr)
-            .map(|(&hv, &sv)| ((hv.max(0.0) + OFFSET) / (sv + OFFSET)).log2())
-            .collect();
-        let n = gain_downscale as usize;
-        let (gw, gh) = (w.div_ceil(gain_downscale), h.div_ceil(gain_downscale));
-        let gains = if n == 1 {
-            gains
-        } else {
-            let (fw, fh) = (w as usize, h as usize);
-            let mut small = Vec::with_capacity(gw as usize * gh as usize * 3);
-            for by in 0..gh as usize {
-                for bx in 0..gw as usize {
-                    let (x1, y1) = ((bx * n + n).min(fw), (by * n + n).min(fh));
-                    for c in 0..3 {
-                        let mut sum = 0.0f32;
-                        for y in by * n..y1 {
-                            for x in bx * n..x1 {
-                                sum += gains[(y * fw + x) * 3 + c];
-                            }
-                        }
-                        small.push(sum / ((x1 - bx * n) * (y1 - by * n)) as f32);
-                    }
-                }
-            }
-            small
-        };
-        let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for (i, &g) in gains.iter().enumerate() {
-            min[i % 3] = min[i % 3].min(g);
-            max[i % 3] = max[i % 3].max(g);
-        }
-        for c in 0..3 {
-            if max[c] - min[c] < 1e-4 {
-                max[c] = min[c] + 1e-4;
-            }
-        }
-        let gain_pixels: Vec<u8> = gains
-            .iter()
-            .enumerate()
-            .map(|(i, &g)| (((g - min[i % 3]) / (max[i % 3] - min[i % 3])).clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
-            .collect();
-        let capacity = max.iter().copied().fold(0.0f32, f32::max);
-
-        let jpeg = |width: u32, height: u32, pixels: Vec<u8>| -> Result<Vec<u8>> {
-            Image::from_u8(width, height, ColorType::Rgb, pixels)?.encode(Encode::Jpeg {
-                quality,
-                subsampling: Subsampling::S444,
-            })
-        };
-        let seq = |name: &str, v: [f32; 3]| {
-            format!(
-                "<hdrgm:{name}><rdf:Seq><rdf:li>{}</rdf:li><rdf:li>{}</rdf:li><rdf:li>{}</rdf:li></rdf:Seq></hdrgm:{name}>",
-                v[0], v[1], v[2]
-            )
-        };
-        let gain_xmp = format!(
-            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" hdrgm:Version=\"1.0\" hdrgm:Gamma=\"1\" hdrgm:OffsetSDR=\"{OFFSET}\" hdrgm:OffsetHDR=\"{OFFSET}\" hdrgm:HDRCapacityMin=\"0\" hdrgm:HDRCapacityMax=\"{capacity}\" hdrgm:BaseRenditionIsHDR=\"False\">{}{}</rdf:Description></rdf:RDF></x:xmpmeta>",
-            seq("GainMapMin", min),
-            seq("GainMapMax", max)
-        );
-        let secondary = crate::embed_metadata(
-            &jpeg(gw, gh, gain_pixels)?,
-            &Metadata {
-                xmp: Some(gain_xmp.into_bytes()),
-                ..Metadata::default()
-            },
-        )?;
-        let primary_xmp = format!(
-            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" hdrgm:Version=\"1.0\"><Container:Directory><rdf:Seq><rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"/></rdf:li><rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"{}\"/></rdf:li></rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>",
-            secondary.len()
-        );
-        let primary = crate::embed_metadata(
-            &jpeg(w, h, base_pixels)?,
-            &Metadata {
-                xmp: Some(primary_xmp.into_bytes()),
-                ..Metadata::default()
-            },
-        )?;
-        let insert_at = if primary.get(2..4) == Some(&[0xFF, 0xE0]) {
-            2 + 2 + usize::from(u16::from_be_bytes([primary[4], primary[5]]))
-        } else {
-            2
-        };
-        let total = primary.len() + MPF_SEGMENT;
-        let mut out = primary[..insert_at].to_vec();
-        out.extend_from_slice(&mpf_segment(total, secondary.len(), insert_at + 8));
-        out.extend_from_slice(&primary[insert_at..]);
-        out.extend_from_slice(&secondary);
-        Ok(out)
-    }
-}
+mod ultra_hdr_encode;
 
 #[cfg(feature = "jpeg")]
 pub use ultra_hdr::decode_gain_map_jpeg;
@@ -588,6 +368,47 @@ mod tests {
         let seq = br#"<hdrgm:GainMapMax><rdf:Seq><rdf:li>1</rdf:li><rdf:li>2</rdf:li><rdf:li>3</rdf:li></rdf:Seq></hdrgm:GainMapMax> hdrgm:Version="1.0""#;
         assert_eq!(GainMapMetadata::from_xmp(seq).unwrap().max_log2, [1.0, 2.0, 3.0]);
         GainMapMetadata::from_xmp(b"<x/>").unwrap_err();
+    }
+
+    /// ISO 21496-1 metadata of a single-channel map without the version byte of `tmap`.
+    fn iso_metadata(flags: u8, numbers: &[i32]) -> Vec<u8> {
+        let mut out = vec![0, 0, 0, 0, flags];
+        out.extend(numbers.iter().flat_map(|n| n.to_be_bytes()));
+        out
+    }
+
+    #[test]
+    fn iso_metadata_with_a_common_denominator() {
+        let separate = [0, 1, 6, 2, -1, 4, 5, 2, 2, 1, 1, 64, 3, 64];
+        let common = [64, 0, 192, -16, 160, 128, 1, 3];
+        let expected = GainMapMetadata::from_iso21496_binary(&iso_metadata(0, &separate)).unwrap();
+        assert_eq!((expected.min_log2, expected.max_log2), ([-0.25; 3], [2.5; 3]));
+        assert_eq!((expected.gamma, expected.hdr_capacity_max), ([2.0; 3], 3.0));
+        assert_eq!(
+            GainMapMetadata::from_iso21496_binary(&iso_metadata(ISO_COMMON_DENOMINATOR, &common)).unwrap(),
+            expected
+        );
+        let mut tmap = vec![0];
+        tmap.extend(iso_metadata(0, &separate));
+        assert_eq!(GainMapMetadata::from_iso21496(&tmap).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_map_on_an_hdr_base_leads_back_to_sdr() {
+        // base headroom 1, alternate 0, gain 0 to 1, base (HDR) offset 1/2, alternate (SDR) offset 1/4
+        let metadata =
+            GainMapMetadata::from_iso21496_binary(&iso_metadata(0, &[1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 2, 1, 4]))
+                .unwrap();
+        assert!(metadata.base_is_hdr);
+        assert_eq!((metadata.offset_hdr, metadata.offset_sdr), ([0.5; 3], [0.25; 3]));
+        let pair = GainMapImage {
+            base: Image::from_u8(1, 1, ColorType::Rgb, vec![255; 3]).unwrap(),
+            gain_map: Image::from_u8(1, 1, ColorType::Gray, vec![255]).unwrap(),
+            metadata,
+        };
+        // (1 + 1/2) / 2 - 1/4
+        assert_eq!(pair.to_hdr(pair.metadata.weight_for(0.0)).unwrap().data(), [0.5; 3]);
+        assert_eq!(pair.to_hdr(pair.metadata.weight_for(1.0)).unwrap().data(), [1.25; 3]);
     }
 
     #[test]
