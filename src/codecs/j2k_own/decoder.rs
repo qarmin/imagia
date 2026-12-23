@@ -89,10 +89,11 @@ fn inverse_mct(planes: &mut Planes) -> Result<()> {
             }
             for i in 0..p[0].len() {
                 let (y, u, v) = (p[0][i], p[1][i], p[2][i]);
-                let g = y - ((u + v) >> 2);
-                p[0][i] = v + g;
+                // damaged coefficients may leave the range of i32
+                let g = y.wrapping_sub(u.wrapping_add(v) >> 2);
+                p[0][i] = v.wrapping_add(g);
                 p[1][i] = g;
-                p[2][i] = u + g;
+                p[2][i] = u.wrapping_add(g);
             }
         }
         Planes::Float(p) => {

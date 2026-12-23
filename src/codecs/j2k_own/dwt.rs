@@ -31,8 +31,8 @@ pub(crate) fn inverse_53(x: &mut [i32], parity: usize) {
         return;
     }
     let first_even = parity & 1;
-    lift_with(x, first_even, |v, l, r| v - ((l + r + 2) >> 2));
-    lift_with(x, 1 - first_even, |v, l, r| v + ((l + r) >> 1));
+    lift_with(x, first_even, step_even);
+    lift_with(x, 1 - first_even, step_odd);
 }
 
 /// Applies `update(sample, left, right)` to every second sample from `first` on, with the whole-sample symmetric extension
@@ -322,6 +322,17 @@ fn vertical_blocks<T: Copy + Default + Send + Sync>(
     }
 }
 
+/// The 5/3 lifting steps; damaged coefficients may leave the range of `i32`, so they wrap.
+#[inline(always)]
+fn step_even(centre: i32, before: i32, after: i32) -> i32 {
+    centre.wrapping_sub(before.wrapping_add(after).wrapping_add(2) >> 2)
+}
+
+#[inline(always)]
+fn step_odd(centre: i32, before: i32, after: i32) -> i32 {
+    centre.wrapping_add(before.wrapping_add(after) >> 1)
+}
+
 fn vertical_53(buf: &mut [i32], bw: usize, parity: usize) {
     let h = buf.len() / bw;
     if h == 1 {
@@ -334,10 +345,10 @@ fn vertical_53(buf: &mut [i32], bw: usize, parity: usize) {
     }
     let first_even = parity & 1;
     for i in (first_even..h).step_by(2) {
-        lift_row(buf, bw, i, |c, a, b| c - ((a + b + 2) >> 2));
+        lift_row(buf, bw, i, step_even);
     }
     for i in ((1 - first_even)..h).step_by(2) {
-        lift_row(buf, bw, i, |c, a, b| c + ((a + b) >> 1));
+        lift_row(buf, bw, i, step_odd);
     }
 }
 
@@ -417,6 +428,26 @@ mod tests {
         (0..n as i32)
             .map(|i| (i * 37 + seed * 11 + (i * i) % 17) % 255 - 100)
             .collect()
+    }
+
+    #[test]
+    fn damaged_coefficients_wrap_the_same_way_in_rows_and_columns() {
+        const SIDE: usize = 7;
+        let mut plane: Vec<i32> = (0..SIDE * SIDE)
+            .map(|i| {
+                if (i / SIDE + i % SIDE).is_multiple_of(3) {
+                    i32::MIN
+                } else {
+                    i32::MAX
+                }
+            })
+            .collect();
+        let mut row = plane[..SIDE].to_vec();
+        inverse_53(&mut row, 0);
+        let mut column = plane[..SIDE].to_vec();
+        vertical_53(&mut column, 1, 0);
+        assert_eq!(row, column);
+        inverse_53_2d(&mut plane, SIDE, SIDE, (0, 0), 1);
     }
 
     #[test]

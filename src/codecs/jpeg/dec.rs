@@ -8,6 +8,8 @@
 //! (one interleaved scan streamed, several scans through a coefficient buffer) and progressive, 8-bit, gray or
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
 //! caller needs another decoder.
+use core::num::Wrapping;
+
 use crate::prelude::*;
 
 mod output;
@@ -2489,12 +2491,12 @@ pub(super) const PASS1_BITS: i32 = 2;
 
 #[inline(always)]
 pub(super) fn descale(x: i32, n: i32) -> i32 {
-    (x + (1 << (n - 1))) >> n
+    x.wrapping_add(1 << (n - 1)) >> n
 }
 
 #[inline(always)]
 pub(super) fn clamp_sample(x: i32) -> u8 {
-    (x + 128).clamp(0, 255) as u8
+    x.saturating_add(128).clamp(0, 255) as u8
 }
 
 /// Dequantise + inverse DCT of `block` to a `ssize` x `ssize` block at `out` (rows `stride` apart).
@@ -2547,28 +2549,28 @@ fn idct<const AVX2: bool>(
 /// `jpeg_idct_islow` (without the zero shortcuts, which give the same numbers).
 #[inline(always)]
 pub(crate) fn idct_8x8(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
-    const F0_298: i32 = 2446;
-    const F0_390: i32 = 3196;
-    const F0_541: i32 = 4433;
-    const F0_765: i32 = 6270;
-    const F0_899: i32 = 7373;
-    const F1_175: i32 = 9633;
-    const F1_501: i32 = 12299;
-    const F1_847: i32 = 15137;
-    const F1_961: i32 = 16069;
-    const F2_053: i32 = 16819;
-    const F2_562: i32 = 20995;
-    const F3_072: i32 = 25172;
+    const F0_298: Wrapping<i32> = Wrapping(2446);
+    const F0_390: Wrapping<i32> = Wrapping(3196);
+    const F0_541: Wrapping<i32> = Wrapping(4433);
+    const F0_765: Wrapping<i32> = Wrapping(6270);
+    const F0_899: Wrapping<i32> = Wrapping(7373);
+    const F1_175: Wrapping<i32> = Wrapping(9633);
+    const F1_501: Wrapping<i32> = Wrapping(12299);
+    const F1_847: Wrapping<i32> = Wrapping(15137);
+    const F1_961: Wrapping<i32> = Wrapping(16069);
+    const F2_053: Wrapping<i32> = Wrapping(16819);
+    const F2_562: Wrapping<i32> = Wrapping(20995);
+    const F3_072: Wrapping<i32> = Wrapping(25172);
     // One 8-point IDCT; returns the 8 outputs before the final descale.
     #[inline(always)]
-    fn one(i: [i32; 8]) -> [i32; 8] {
+    fn one(i: [Wrapping<i32>; 8]) -> [Wrapping<i32>; 8] {
         let z2 = i[2];
         let z3 = i[6];
         let z1 = (z2 + z3) * F0_541;
         let tmp2 = z1 - z3 * F1_847;
         let tmp3 = z1 + z2 * F0_765;
-        let tmp0 = (i[0] + i[4]) << CONST_BITS;
-        let tmp1 = (i[0] - i[4]) << CONST_BITS;
+        let tmp0 = (i[0] + i[4]) << CONST_BITS as usize;
+        let tmp1 = (i[0] - i[4]) << CONST_BITS as usize;
         let tmp10 = tmp0 + tmp3;
         let tmp13 = tmp0 - tmp3;
         let tmp11 = tmp1 + tmp2;
@@ -2602,22 +2604,22 @@ pub(crate) fn idct_8x8(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride:
             tmp10 - t3,
         ]
     }
-    let mut ws = [[0_i32; 8]; 8];
+    let mut ws = [[Wrapping(0_i32); 8]; 8];
     for col in 0..8 {
-        let mut v = [0_i32; 8];
+        let mut v = [Wrapping(0_i32); 8];
         for r in 0..8 {
-            v[r] = i32::from(block[r * 8 + col]) * q[r * 8 + col];
+            v[r] = Wrapping(i32::from(block[r * 8 + col])) * Wrapping(q[r * 8 + col]);
         }
         let o = one(v);
         for r in 0..8 {
-            ws[r][col] = descale(o[r], CONST_BITS - PASS1_BITS);
+            ws[r][col] = Wrapping(descale(o[r].0, CONST_BITS - PASS1_BITS));
         }
     }
     for r in 0..8 {
         let o = one(ws[r]);
         let dst = &mut out[r * stride..r * stride + 8];
         for c in 0..8 {
-            dst[c] = clamp_sample(descale(o[c], CONST_BITS + PASS1_BITS + 3));
+            dst[c] = clamp_sample(descale(o[c].0, CONST_BITS + PASS1_BITS + 3));
         }
     }
 }
@@ -2625,19 +2627,19 @@ pub(crate) fn idct_8x8(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride:
 /// `jpeg_idct_4x4` (`jidctred.c`).
 #[inline(always)]
 fn idct_4x4(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
-    const F0_211: i32 = 1730;
-    const F0_509: i32 = 4176;
-    const F0_601: i32 = 4926;
-    const F0_765: i32 = 6270;
-    const F0_899: i32 = 7373;
-    const F1_061: i32 = 8697;
-    const F1_451: i32 = 11893;
-    const F1_847: i32 = 15137;
-    const F2_172: i32 = 17799;
-    const F2_562: i32 = 20995;
+    const F0_211: Wrapping<i32> = Wrapping(1730);
+    const F0_509: Wrapping<i32> = Wrapping(4176);
+    const F0_601: Wrapping<i32> = Wrapping(4926);
+    const F0_765: Wrapping<i32> = Wrapping(6270);
+    const F0_899: Wrapping<i32> = Wrapping(7373);
+    const F1_061: Wrapping<i32> = Wrapping(8697);
+    const F1_451: Wrapping<i32> = Wrapping(11893);
+    const F1_847: Wrapping<i32> = Wrapping(15137);
+    const F2_172: Wrapping<i32> = Wrapping(17799);
+    const F2_562: Wrapping<i32> = Wrapping(20995);
     #[inline(always)]
-    fn one(i: [i32; 8]) -> [i32; 4] {
-        let tmp0 = i[0] << (CONST_BITS + 1);
+    fn one(i: [Wrapping<i32>; 8]) -> [Wrapping<i32>; 4] {
+        let tmp0 = i[0] << (CONST_BITS as usize + 1);
         let tmp2 = i[2] * F1_847 - i[6] * F0_765;
         let tmp10 = tmp0 + tmp2;
         let tmp12 = tmp0 - tmp2;
@@ -2646,24 +2648,24 @@ fn idct_4x4(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
         let tmp2 = -z1 * F0_509 - z2 * F0_601 + z3 * F0_899 + z4 * F2_562;
         [tmp10 + tmp2, tmp12 + tmp0, tmp12 - tmp0, tmp10 - tmp2]
     }
-    let mut ws = [[0_i32; 8]; 4];
+    let mut ws = [[Wrapping(0_i32); 8]; 4];
     for col in 0..8 {
         if col == 4 {
             continue;
         }
-        let mut v = [0_i32; 8];
+        let mut v = [Wrapping(0_i32); 8];
         for r in 0..8 {
-            v[r] = i32::from(block[r * 8 + col]) * q[r * 8 + col];
+            v[r] = Wrapping(i32::from(block[r * 8 + col])) * Wrapping(q[r * 8 + col]);
         }
         let o = one(v);
         for r in 0..4 {
-            ws[r][col] = descale(o[r], CONST_BITS - PASS1_BITS + 1);
+            ws[r][col] = Wrapping(descale(o[r].0, CONST_BITS - PASS1_BITS + 1));
         }
     }
     for r in 0..4 {
         let o = one(ws[r]);
         for c in 0..4 {
-            out[r * stride + c] = clamp_sample(descale(o[c], CONST_BITS + PASS1_BITS + 3 + 1));
+            out[r * stride + c] = clamp_sample(descale(o[c].0, CONST_BITS + PASS1_BITS + 3 + 1));
         }
     }
 }
@@ -2671,31 +2673,31 @@ fn idct_4x4(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
 /// `jpeg_idct_2x2` (`jidctred.c`).
 #[inline(always)]
 fn idct_2x2(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
-    const F0_720: i32 = 5906;
-    const F0_850: i32 = 6967;
-    const F1_272: i32 = 10426;
-    const F3_624: i32 = 29692;
+    const F0_720: Wrapping<i32> = Wrapping(5906);
+    const F0_850: Wrapping<i32> = Wrapping(6967);
+    const F1_272: Wrapping<i32> = Wrapping(10426);
+    const F3_624: Wrapping<i32> = Wrapping(29692);
     #[inline(always)]
-    fn one(i: [i32; 8]) -> [i32; 2] {
-        let tmp10 = i[0] << (CONST_BITS + 2);
+    fn one(i: [Wrapping<i32>; 8]) -> [Wrapping<i32>; 2] {
+        let tmp10 = i[0] << (CONST_BITS as usize + 2);
         let tmp0 = -i[7] * F0_720 + i[5] * F0_850 - i[3] * F1_272 + i[1] * F3_624;
         [tmp10 + tmp0, tmp10 - tmp0]
     }
-    let mut ws = [[0_i32; 8]; 2];
+    let mut ws = [[Wrapping(0_i32); 8]; 2];
     for col in [0, 1, 3, 5, 7] {
-        let mut v = [0_i32; 8];
+        let mut v = [Wrapping(0_i32); 8];
         for r in [0, 1, 3, 5, 7] {
-            v[r] = i32::from(block[r * 8 + col]) * q[r * 8 + col];
+            v[r] = Wrapping(i32::from(block[r * 8 + col])) * Wrapping(q[r * 8 + col]);
         }
         let o = one(v);
         for r in 0..2 {
-            ws[r][col] = descale(o[r], CONST_BITS - PASS1_BITS + 2);
+            ws[r][col] = Wrapping(descale(o[r].0, CONST_BITS - PASS1_BITS + 2));
         }
     }
     for r in 0..2 {
         let o = one(ws[r]);
         for c in 0..2 {
-            out[r * stride + c] = clamp_sample(descale(o[c], CONST_BITS + PASS1_BITS + 3 + 2));
+            out[r * stride + c] = clamp_sample(descale(o[c].0, CONST_BITS + PASS1_BITS + 3 + 2));
         }
     }
 }
@@ -2761,6 +2763,27 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
 mod tests {
     use super::*;
     use crate::{ColorType, Subsampling};
+
+    #[test]
+    fn inverse_transforms_take_any_coefficient() {
+        const WIDEST_QUANT: i32 = u16::MAX as i32;
+        let mut wild = [0_i16; 64];
+        for (i, v) in wild.iter_mut().enumerate() {
+            *v = if i % 3 == 0 { i16::MIN } else { i16::MAX };
+        }
+        let mut flat = [0_i16; 64];
+        flat[0] = 80;
+        for (side, transform) in [
+            (8, idct_8x8 as fn(&[i16; 64], &[i32; 64], &mut [u8], usize)),
+            (4, idct_4x4),
+            (2, idct_2x2),
+        ] {
+            let mut out = [0_u8; 64];
+            transform(&wild, &[WIDEST_QUANT; 64], &mut out, side);
+            transform(&flat, &[1; 64], &mut out, side);
+            assert!(out[..side * side].iter().all(|&v| v == 138), "{side}: {out:?}");
+        }
+    }
 
     #[test]
     fn per_pixel_ycc_matches_libjpeg_tables_for_every_input() {
