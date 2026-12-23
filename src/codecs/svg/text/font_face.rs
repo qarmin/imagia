@@ -25,11 +25,11 @@ pub(in crate::codecs::svg) struct FontFace {
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+    Some(u32::from_be_bytes(crate::slices::part(bytes, at, 4)?.try_into().ok()?) as usize)
 }
 
 fn be16(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+    Some(u16::from_be_bytes(crate::slices::part(bytes, at, 2)?.try_into().ok()?))
 }
 
 fn align(len: usize) -> usize {

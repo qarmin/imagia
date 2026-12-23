@@ -96,7 +96,7 @@ struct Profile {
 }
 
 fn be32(d: &[u8], at: usize) -> Result<u32> {
-    d.get(at..at + 4)
+    crate::slices::part(d, at, 4)
         .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated profile").with_kind(crate::ErrorKind::Truncated))
 }

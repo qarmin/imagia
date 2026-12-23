@@ -1314,7 +1314,7 @@ mod partition_tests {
     fn frame(partitions: usize) -> Vec<u8> {
         let (w, h) = (64usize, 128usize);
         let rgb: Vec<u8> = (0..w * h * 3)
-            .map(|i| ((i / 3 % w * 3 + i / 3 / w * 2 + i % 3 * 50) ^ (i * 2_654_435_761 >> 27)) as u8)
+            .map(|i| ((i / 3 % w * 3 + i / 3 / w * 2 + i % 3 * 50) ^ (i as u64 * 2_654_435_761 >> 27) as usize) as u8)
             .collect();
         let mut out = Vec::new();
         encode_frame_lossy_partitions(&mut out, &rgb, w as u32, h as u32, ColorType::Rgb8, 80, partitions).unwrap();

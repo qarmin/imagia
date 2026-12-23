@@ -166,7 +166,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         } else if kind != b"TOC " && payload.len() > 8 {
             refused = true;
         }
-        at = at.saturating_add(size);
+        at = at.saturating_add(size).min(bytes.len());
     }
     let Some((pixels, kind, icon, _)) = best else {
         return Err(if refused {

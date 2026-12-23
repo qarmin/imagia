@@ -243,8 +243,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn bytes(&self, entry: &Entry) -> &'a [u8] {
-        let size = usize::try_from(entry.count).unwrap_or(0) * unit_size(entry.kind).unwrap_or(1);
-        self.data.get(entry.at..entry.at + size).unwrap_or(&[])
+        let size = usize::try_from(entry.count)
+            .unwrap_or(0)
+            .saturating_mul(unit_size(entry.kind).unwrap_or(1));
+        crate::slices::part(self.data, entry.at, size).unwrap_or(&[])
     }
 
     /// Unsigned integer values (BYTE, SHORT, LONG, LONG8, IFD, UNDEFINED); signed and floating types give nothing.

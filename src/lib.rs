@@ -111,6 +111,7 @@ mod report;
 mod save;
 #[cfg(feature = "avif")]
 mod simd;
+mod slices;
 mod sync;
 mod threading;
 mod yuv;

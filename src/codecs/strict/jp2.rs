@@ -28,7 +28,7 @@ fn find_box(bytes: &[u8], wanted: [u8; 4]) -> Option<&[u8]> {
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_be_bytes(crate::slices::part(bytes, at, 4)?.try_into().ok()?))
 }
 
 pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {

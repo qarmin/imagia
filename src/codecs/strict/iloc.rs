@@ -129,7 +129,7 @@ fn item_infos(meta: &[u8]) -> Option<Vec<u64>> {
         if size < BOX_HEADER + FULL_BOX_HEADER || head[4..8] != *b"infe" {
             return None;
         }
-        let body = iinf.get(at + BOX_HEADER..at + size)?;
+        let body = crate::slices::part(iinf, at + BOX_HEADER, size - BOX_HEADER)?;
         let mut r = Reader {
             bytes: body,
             at: FULL_BOX_HEADER,

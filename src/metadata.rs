@@ -360,7 +360,7 @@ fn png(bytes: &[u8]) -> Metadata {
     let mut at = 8;
     while let Some(head) = bytes.get(at..at + 8) {
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
-        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+        let Some(body) = crate::slices::part(bytes, at + 8, len) else {
             break;
         };
         match &head[4..8] {
@@ -445,7 +445,7 @@ fn webp(bytes: &[u8]) -> Metadata {
     let mut at = 12;
     while let Some(head) = bytes.get(at..at + 8) {
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+        let Some(body) = crate::slices::part(bytes, at + 8, len) else {
             break;
         };
         match &head[..4] {
@@ -462,11 +462,8 @@ fn webp(bytes: &[u8]) -> Metadata {
 /// Image resources of a PSD file: 0x040F ICC profile, 0x0422 EXIF, 0x0424 XMP.
 fn psd(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
-    let be32 = |at: usize| {
-        bytes
-            .get(at..at + 4)
-            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
-    };
+    let be32 =
+        |at: usize| crate::slices::part(bytes, at, 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
     let Some(mode_len) = be32(26) else { return meta };
     let resources_at = 30usize.saturating_add(mode_len);
     let Some(resources_len) = be32(resources_at) else {

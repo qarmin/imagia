@@ -59,7 +59,7 @@ fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
             continue;
         }
         chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
-        at = (at + 8).saturating_add(size).saturating_add(size & 1);
+        at = (at + 8).saturating_add(size).saturating_add(size & 1).min(bytes.len());
     }
     Ok(chunks)
 }
@@ -800,9 +800,12 @@ fn riff_sub_chunks(mut bytes: &[u8]) -> Chunks<'_> {
     let mut chunks = Vec::new();
     while let Some(head) = bytes.get(..8) {
         let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let end = (8 + size).min(bytes.len());
-        chunks.push(([head[0], head[1], head[2], head[3]], &bytes[8..end]));
-        bytes = bytes.get(8 + size + (size & 1)..).unwrap_or_default();
+        let body = &bytes[8..];
+        chunks.push(([head[0], head[1], head[2], head[3]], &body[..size.min(body.len())]));
+        bytes = body
+            .get(size..)
+            .and_then(|rest| rest.get(size & 1..))
+            .unwrap_or_default();
     }
     chunks
 }

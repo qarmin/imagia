@@ -190,7 +190,9 @@ impl<'a> Chunks<'a> {
         if !kind.iter().all(u8::is_ascii_alphabetic) {
             return false;
         }
-        let end = self.at + 12 + len;
+        let Some(end) = len.checked_add(self.at + 12).filter(|&end| end <= self.bytes.len()) else {
+            return false;
+        };
         end == self.bytes.len()
             || self
                 .bytes
@@ -207,7 +209,7 @@ impl<'a> Chunks<'a> {
             if !kind.iter().all(u8::is_ascii_alphabetic) {
                 return false;
             }
-            let Some(body) = self.bytes.get(p + 8..p + 8 + len) else {
+            let Some(body) = crate::slices::part(self.bytes, p + 8, len) else {
                 return false;
             };
             self.bytes
@@ -235,7 +237,7 @@ impl<'a> Iterator for Chunks<'a> {
             }
             return self.next();
         }
-        let Some(body) = self.bytes.get(self.at + 8..self.at + 8 + len) else {
+        let Some(body) = crate::slices::part(self.bytes, self.at + 8, len) else {
             if !self.lenient {
                 return None;
             }

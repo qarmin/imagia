@@ -99,7 +99,7 @@ fn resource(resources: &[u8], wanted: u16) -> Option<&[u8]> {
         let name = usize::from(*resources.get(at + 6)?);
         let size_at = at + 6 + ((name + 2) & !1);
         let size = u32::from_be_bytes(resources.get(size_at..size_at + 4)?.try_into().ok()?) as usize;
-        let data = resources.get(size_at + 4..size_at + 4 + size)?;
+        let data = crate::slices::part(resources, size_at + 4, size)?;
         if id == wanted {
             return Some(data);
         }

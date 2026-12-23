@@ -25,7 +25,7 @@ const PATTERN: u16 = 0x0131;
 const OLD_WB: u16 = 0x2FF0;
 
 fn be32(b: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
+    Some(u32::from_be_bytes(crate::slices::part(b, at, 4)?.try_into().ok()?) as usize)
 }
 
 fn be16_pair(v: &[u8]) -> Option<(u32, u32)> {

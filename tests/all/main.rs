@@ -234,6 +234,7 @@ mod webp_info;
 mod webp_lossy_quality;
 #[cfg(feature = "webp")]
 mod webp_resync;
+mod wrapping_lengths;
 
 /// A file that is not listed above is silently never compiled.
 #[test]

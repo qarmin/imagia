@@ -59,7 +59,7 @@ fn child(data: &[u8], kind: [u8; 4]) -> Option<&[u8]> {
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_be_bytes(crate::slices::part(b, at, 4)?.try_into().ok()?))
 }
 
 /// Offset and size of the first sample of a track.
@@ -111,7 +111,9 @@ fn cmp1(trak: &[u8]) -> Option<Cmp1> {
 }
 
 fn be16(b: &[u8], at: usize) -> Option<usize> {
-    Some(usize::from(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?)))
+    Some(usize::from(u16::from_be_bytes(
+        crate::slices::part(b, at, 2)?.try_into().ok()?,
+    )))
 }
 
 /// One part listed in the sample header with its data length.
@@ -466,7 +468,7 @@ fn timed_sample<'a>(bytes: &'a [u8], moov: &[u8]) -> Option<&'a [u8]> {
 }
 
 fn le32(b: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
+    Some(u32::from_le_bytes(crate::slices::part(b, at, 4)?.try_into().ok()?) as usize)
 }
 
 /// Every embedded JPEG: the first sample of each track and the `PRVW` box.
@@ -489,7 +491,7 @@ pub(super) fn jpegs(bytes: &[u8]) -> Vec<&[u8]> {
             let at = inner.windows(4).take(64).position(|w| w == b"PRVW")?;
             let prvw = &inner[at + 4..];
             let len = be32(prvw, 12)? as usize;
-            prvw.get(16..16 + len)
+            crate::slices::part(prvw, 16, len)
         });
     tracks.chain(previews).filter(|j| jpeg_area(j).is_some()).collect()
 }

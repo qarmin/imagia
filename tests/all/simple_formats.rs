@@ -651,7 +651,7 @@ fn exr_encoder_round_trips() {
         (ColorType::Rgba, 7, 1),
     ] {
         let n = w * h * color.channels();
-        let data: Vec<u16> = (0..n).map(|i| ((i * 2654435761usize) >> 7) as u16).collect();
+        let data: Vec<u16> = (0..n).map(|i| ((i as u64 * 2_654_435_761) >> 7) as u16).collect();
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
         let bytes = image.encode(Encode::Exr).unwrap();
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");

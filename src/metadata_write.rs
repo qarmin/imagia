@@ -169,10 +169,10 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     }
     let mut chunks: Vec<([u8; 4], &[u8])> = Vec::new();
     let mut at = 12;
-    let riff_end = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize + 8;
+    let riff_end = (u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize).saturating_add(8);
     while let Some(head) = bytes.get(at..at + 8) {
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let body = bytes.get(at + 8..at + 8 + len);
+        let body = crate::slices::part(bytes, at + 8, len);
         let is_tag = head[..4].iter().all(|b| (b' '..=b'~').contains(b));
         if at >= riff_end && (body.is_none() || !is_tag) {
             break;

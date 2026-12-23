@@ -7,7 +7,7 @@ use crate::{ColorType, Decode, Error, Format, Image, Pixels, Result, format::loo
 const CODEC: &str = "ico";
 
 fn le32(b: &[u8], at: usize) -> Result<usize> {
-    b.get(at..at + 4)
+    crate::slices::part(b, at, 4)
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize)
         .ok_or_else(|| Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))
 }
@@ -80,6 +80,11 @@ fn decode_dib(dib: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (compression, used) = (le32(dib, 16)?, le32(dib, 32)?);
     if width == 0 || height == 0 || width > 4096 {
         return Err(Error::corrupt(CODEC, "bad image size"));
+    }
+    if header > dib.len() || (bpp <= 8 && used > dib.len()) {
+        return Err(
+            Error::corrupt(CODEC, "DIB header or palette larger than the file").with_kind(crate::ErrorKind::Truncated)
+        );
     }
     let palette = if bpp <= 8 {
         if used > 0 { used } else { 1 << bpp }

@@ -429,7 +429,7 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
     }
     let le = bytes.starts_with(b"II");
     let u16_at = |at: usize| {
-        bytes.get(at..at + 2).map(|b| {
+        crate::slices::part(bytes, at, 2).map(|b| {
             if le {
                 u16::from_le_bytes([b[0], b[1]])
             } else {
@@ -438,7 +438,7 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
         })
     };
     let u32_at = |at: usize| {
-        bytes.get(at..at + 4).map(|b| {
+        crate::slices::part(bytes, at, 4).map(|b| {
             if le {
                 u32::from_le_bytes([b[0], b[1], b[2], b[3]])
             } else {

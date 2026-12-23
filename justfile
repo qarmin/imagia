@@ -331,6 +331,12 @@ _cli_target dest:
         *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
     esac
 
+# Runs the tests as a 32-bit build under qemu-arm with overflow checks: lengths read from a file wrap `usize` there. Each test gets its own process, since all together they need more than 4 GiB; about 10 min
+[group('test')]
+test-armv7 filter="":
+    CARGO_TARGET_DIR=target/armv7-tests RUSTFLAGS="" cargo zigbuild --tests --all-features -p imagia --profile release-checked --target armv7-unknown-linux-musleabihf
+    scripts/run_armv7_tests.sh target/armv7-tests "{{ filter }}"
+
 # Runs the armv7 build of the CLI under qemu-arm (default `roundtrip`), to catch 32-bit ARM failures without a board; times under qemu mean nothing
 [group('cli')]
 cli-qemu-armv7 *args="roundtrip":

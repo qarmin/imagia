@@ -9,13 +9,13 @@ const CODEC: &str = "bmp";
 const FILE_HEADER: usize = 14;
 
 fn le16(b: &[u8], at: usize) -> Result<u32> {
-    b.get(at..at + 2)
+    crate::slices::part(b, at, 2)
         .map(|s| u32::from(u16::from_le_bytes([s[0], s[1]])))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn le32(b: &[u8], at: usize) -> Result<u32> {
-    b.get(at..at + 4)
+    crate::slices::part(b, at, 4)
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))
 }

@@ -150,7 +150,7 @@ fn webp(bytes: &[u8]) -> Result<()> {
     let size = bytes
         .get(4..8)
         .ok_or_else(|| bad("truncated header").with_kind(crate::ErrorKind::Truncated))?;
-    let end = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize + 8;
+    let end = (u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize).saturating_add(8);
     if bytes.len() < end {
         return Err(bad("file is shorter than the RIFF size").with_kind(crate::ErrorKind::Truncated));
     }
