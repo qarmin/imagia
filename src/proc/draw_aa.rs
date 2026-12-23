@@ -1,6 +1,7 @@
 use super::draw::Canvas;
 
 const BEZIER_STEPS_PER_PIXEL: f32 = 0.5;
+const MAX_BEZIER_STEPS: usize = 1 << 16;
 const FILL_SUBSCANLINES: usize = 8;
 
 impl Canvas {
@@ -19,7 +20,8 @@ impl Canvas {
         let gradient = (p1.1 - p0.1) / (p1.0 - p0.0).max(f32::EPSILON);
         let first = p0.0.round() as i32;
         let last = p1.0.round() as i32;
-        for x in first..=last {
+        let limit = if steep { self.height } else { self.width };
+        for x in first.max(0)..=last.min(limit - 1) {
             let y = p0.1 + gradient * (x as f32 - p0.0);
             let base = y.floor();
             let frac = y - base;
@@ -36,7 +38,7 @@ impl Canvas {
 
     fn plot_pair(&mut self, x: i32, y: i32, steep: bool, coverage: [f32; 2], weight: f32, color: &[u16]) {
         for (offset, c) in coverage.into_iter().enumerate() {
-            let y = y + offset as i32;
+            let y = y.saturating_add(offset as i32);
             let (px, py) = if steep { (y, x) } else { (x, y) };
             self.put_weighted(px, py, color, c * weight);
         }
@@ -90,10 +92,12 @@ impl Canvas {
     /// Cubic Bezier curve from `p0` to `p3` with the control points `p1` and `p2`, drawn with Bresenham segments.
     pub fn cubic_bezier(&mut self, p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), color: &[u16]) {
         let points = flatten_cubic(p0, p1, p2, p3);
+        let mut outline = self.outline();
         for pair in points.windows(2) {
             let round = |p: (f32, f32)| (p.0.round() as i32, p.1.round() as i32);
-            self.line(round(pair[0]), round(pair[1]), color);
+            outline.line(round(pair[0]), round(pair[1]));
         }
+        self.put_outline(outline, color);
     }
 
     /// Antialiased variant of [`Canvas::cubic_bezier`].
@@ -107,7 +111,7 @@ impl Canvas {
 
 fn flatten_cubic(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32)) -> Vec<(f32, f32)> {
     let length = dist(p0, p1) + dist(p1, p2) + dist(p2, p3);
-    let steps = ((length * BEZIER_STEPS_PER_PIXEL).ceil() as usize).max(2) * 2;
+    let steps = ((length * BEZIER_STEPS_PER_PIXEL).ceil() as usize).clamp(2, MAX_BEZIER_STEPS) * 2;
     (0..=steps)
         .map(|i| {
             let t = i as f32 / steps as f32;

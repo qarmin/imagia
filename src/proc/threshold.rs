@@ -50,24 +50,20 @@ pub fn kapur_level(image: &Image) -> u16 {
     }
     let total = gray.data.len() as f64;
     let p: Vec<f64> = hist.iter().map(|&n| n as f64 / total).collect();
-    let entropy = |range: &[f64], mass: f64| -> f64 {
-        range
-            .iter()
-            .filter(|&&q| q > 0.0)
-            .map(|&q| {
-                let r = q / mass;
-                -r * r.ln()
-            })
-            .sum()
-    };
-    let (mut best, mut level, mut mass_low) = (f64::NEG_INFINITY, 0_usize, 0.0_f64);
-    for t in 0..p.len().saturating_sub(1) {
-        mass_low += p[t];
+    let term = |q: f64| if q > 0.0 { -q * q.ln() } else { 0.0 };
+    let term_sum: f64 = p.iter().map(|&q| term(q)).sum();
+    // the entropy of a class of probability `mass` from the sum of its terms, without going through the class again
+    let entropy = |terms: f64, mass: f64| terms / mass + mass.ln();
+    let (mut best, mut level) = (f64::NEG_INFINITY, 0_usize);
+    let (mut mass_low, mut terms_low) = (0.0_f64, 0.0_f64);
+    for (t, &q) in p.iter().enumerate().take(p.len().saturating_sub(1)) {
+        mass_low += q;
+        terms_low += term(q);
         let mass_high = 1.0 - mass_low;
         if mass_low <= 0.0 || mass_high <= f64::EPSILON {
             continue;
         }
-        let sum = entropy(&p[..=t], mass_low) + entropy(&p[t + 1..], mass_high);
+        let sum = entropy(terms_low, mass_low) + entropy(term_sum - terms_low, mass_high);
         if sum > best {
             best = sum;
             level = t;
