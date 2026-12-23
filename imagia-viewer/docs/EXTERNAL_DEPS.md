@@ -30,3 +30,10 @@ Without them the viewer does not compile. They are on the branch `imagia-viewer`
 
 - Names too long for `<name>.trashinfo` fail with ENAMETOOLONG; the file stays and the error is written to stderr. mykrut keeps a patched copy.
 - Status: pitfall, the crate is unmaintained.
+
+## lexical-sort 0.3.1
+
+- `natural_lexical_cmp` reads a run of digits into a `u64` without a check: names with numbers of 20 digits or more are ordered wrongly, and panic with "attempt to multiply with overflow" in debug builds.
+- Minimal example: `natural_lexical_cmp("99999999999999999999", "99999999999999999998")`.
+- Workaround: `natural_cmp` in `src/folder.rs` has the same order without numbers, only `iter::iterate_lexical` of the crate is used.
+- Status: to report.

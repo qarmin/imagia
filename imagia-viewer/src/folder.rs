@@ -9,6 +9,8 @@ use std::{
     time::SystemTime,
 };
 
+use lexical_sort::iter::iterate_lexical;
+
 use crate::loader;
 
 fn by_name(a: &Path, b: &Path) -> Ordering {
@@ -18,7 +20,37 @@ fn by_name(a: &Path, b: &Path) -> Ordering {
             .to_string_lossy()
             .into_owned()
     };
-    lexical_sort::natural_lexical_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
+    natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
+}
+
+/// The order of `lexical_sort::natural_lexical_cmp`, which overflows on numbers of 20 digits.
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let is_digit = |c: &char| c.is_ascii_digit();
+    let (mut a, mut b) = (iterate_lexical(a).peekable(), iterate_lexical(b).peekable());
+    loop {
+        if a.peek().is_some_and(is_digit) && b.peek().is_some_and(is_digit) {
+            // Of two numbers the one with more digits is larger, else the first digit that differs decides.
+            let mut numbers = Ordering::Equal;
+            while let Some(order) = match (a.next_if(is_digit), b.next_if(is_digit)) {
+                (Some(digit), Some(other)) => Some(digit.cmp(&other)),
+                (None, None) => None,
+                (digit, other) => return digit.cmp(&other),
+            } {
+                numbers = numbers.then(order);
+            }
+            if numbers.is_ne() {
+                return numbers;
+            }
+        }
+        match (a.next(), b.next()) {
+            (None, None) => return Ordering::Equal,
+            (letter, other) if letter == other => {}
+            (letter, other) => {
+                let key = |c: Option<char>| c.map(|c| (c.is_alphanumeric(), c));
+                return key(letter).cmp(&key(other));
+            }
+        }
+    }
 }
 
 /// What to look at on the disk.
@@ -64,7 +96,7 @@ fn pictures_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file() || kind.is_symlink()))
         .map(|entry| entry.path())
-        .filter(|path| !path.is_dir() && loader::is_picture(path))
+        .filter(|path| path.is_file() && loader::is_picture(path))
         .collect();
     files.sort_by(|a, b| by_name(a, b));
     Ok(files)
@@ -156,6 +188,10 @@ mod tests {
         }
         fs::write(dir.path().join("nameless"), b"GIF89a......").unwrap();
         fs::create_dir(dir.path().join("folder.png")).unwrap();
+        #[cfg(unix)]
+        for (name, target) in [("device.png", "/dev/zero"), ("dangling.png", "gone.png")] {
+            std::os::unix::fs::symlink(target, dir.path().join(name)).unwrap();
+        }
         let scan = scan(&ScanRequest {
             folder: dir.path().to_owned(),
             current: Some(dir.path().join("gone.png")),
@@ -169,6 +205,39 @@ mod tests {
         assert_eq!(names, ["IMG1.JPG", "img2.png", "img10.png", "nameless"]);
         assert!(scan.current_gone && scan.error.is_none());
         assert_eq!(scan.changed, [dir.path().join("img2.png")]);
+    }
+
+    #[test]
+    fn names_are_ordered_as_by_emulsion_and_numbers_may_be_of_any_length() {
+        let parts = [
+            "",
+            "7",
+            "07",
+            "12",
+            "120",
+            "a",
+            "B",
+            "-",
+            " ",
+            "\u{17c}",
+            "\u{bd}",
+            "\u{1f600}",
+            "_",
+            "9a",
+        ];
+        let names: Vec<_> = parts
+            .iter()
+            .flat_map(|a| parts.iter().map(move |b| format!("{a}{b}")))
+            .collect();
+        for a in &names {
+            for b in &names {
+                let ours = natural_cmp(a, b).then_with(|| a.cmp(b));
+                assert_eq!(ours, lexical_sort::natural_lexical_cmp(a, b), "{a:?} {b:?}");
+            }
+        }
+        let (smaller, larger) = ("img18446744073709551616.png", "img18446744073709551617.png");
+        assert_eq!(natural_cmp(smaller, larger), Ordering::Less);
+        assert_eq!(natural_cmp("img9.png", smaller), Ordering::Less);
     }
 
     #[test]
