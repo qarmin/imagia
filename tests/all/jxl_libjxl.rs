@@ -1,4 +1,4 @@
-//! JPEG XL files made with rarely used `cjxl` options against the decoding of `djxl` (`tests/data/jxl_libjxl`, written by `scripts/make_jxl_libjxl_fixtures.sh`).
+//! JPEG XL files made with rarely used `cjxl` options against the decoding of `djxl` (`tests/data/jxl_libjxl`, written by `scripts/make_jxl_libjxl_fixtures.sh`; the reference of `lz77_across_channels` is from jxl-oxide).
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
 
@@ -42,6 +42,12 @@ fn an_lf_frame_of_an_rgb_encoded_image_is_used() {
 #[test]
 fn an_lf_frame_of_a_cropped_frame_covers_the_image() {
     check("lf_frame_cropped", 2);
+}
+
+/// `djxl` 0.11.1 drops the rest of the copy where a channel has a single symbol, which changes colours by up to 34 (`docs/EXTERNAL_DEPS.md`).
+#[test]
+fn an_lz77_copy_goes_on_in_the_next_channel() {
+    check("lz77_across_channels", 1);
 }
 
 #[test]
