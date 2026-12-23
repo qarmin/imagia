@@ -5,7 +5,7 @@ use std::fs;
 use imagia_viewer::app::Msg;
 use zelazo::{app::Key, test::Selector};
 
-use crate::support::{CTRL, Desk, RED, chord, corpus, pixel, png, press, shown_name, view};
+use crate::support::{BLUE, CTRL, Desk, RED, chord, corpus, pixel, png, press, shown_name, view};
 
 const EVERY_KEY: [Key; 14] = [
     Key::Right,
@@ -119,4 +119,17 @@ fn the_extremes_of_the_zoom_can_be_drawn() {
         h.pinch(Selector::Point(290.0, 263.0), factor).unwrap();
         h.png().unwrap();
     }
+}
+
+#[test]
+fn a_neighbour_that_does_not_fit_in_memory_is_not_read_over_and_over() {
+    let desk = Desk::new(&[("1.png", png(500, 500, RED)), ("2.png", png(1000, 900, BLUE))]);
+    let mut start = desk.start("", Some(desk.path("1.png")));
+    start.capacity = 4_100_000;
+    let mut h = view(start);
+    assert_eq!(shown_name(&h), "1.png");
+    press(&mut h, Key::Right);
+    assert_eq!(shown_name(&h), "2.png");
+    press(&mut h, Key::Right);
+    assert_eq!(shown_name(&h), "1.png");
 }

@@ -147,13 +147,13 @@ pub fn load(
             Err(_) if taken > 0 => return Ok(()),
             Err(error) => return Err(error.into()),
         };
-        let size = hand_over(frame.image, frame.delay_ms)?;
-        taken += size;
-        largest = largest.max(size);
         if taken + largest > max_bytes {
             crate::services::report(&format!("{} is played only in part, it is too long", path.display()));
             return Ok(());
         }
+        let size = hand_over(frame.image, frame.delay_ms)?;
+        taken += size;
+        largest = largest.max(size);
     }
     if taken == 0 { Err(LoadError::Empty) } else { Ok(()) }
 }

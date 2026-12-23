@@ -10,6 +10,7 @@ use zelazo::app::{FileDrop, Task};
 use super::{Msg, Shown, Viewer, milliseconds};
 use crate::{
     folder::{self, Scan, ScanRequest},
+    pictures::Picture,
     playback::Playing,
     services::report,
 };
@@ -34,7 +35,7 @@ impl Viewer {
         if let Some(folder) = path.parent() {
             self.folder.change_to(folder);
         }
-        Task::batch([self.go_to(path), self.scan()])
+        Task::batch([self.go_to(&path), self.scan()])
     }
 
     fn scan(&self) -> Task<Msg> {
@@ -81,18 +82,21 @@ impl Viewer {
             target => self.folder.step(target.as_deref(), steps).cloned(),
         };
         match next {
-            Some(path) => self.go_to(path),
+            Some(path) => self.go_to(&path),
             None => Task::none(),
         }
     }
 
     /// Makes `path` the wanted picture.
-    pub(super) fn go_to(&mut self, path: PathBuf) -> Task<Msg> {
-        let is_new = self.target.as_ref() != Some(&path);
-        self.target = Some(path.clone());
+    pub(super) fn go_to(&mut self, path: &Path) -> Task<Msg> {
+        let is_new = self.target.as_deref() != Some(path);
+        self.target = Some(path.to_owned());
+        if is_new {
+            self.pictures.forgive();
+        }
         self.trim();
-        let load = self.pictures.load(&path, Msg::Loaded);
-        let is_shown = !is_new && load.is_none() && self.shown.path() == Some(&path);
+        let load = self.pictures.load(path, Msg::Loaded);
+        let is_shown = !is_new && load.is_none() && self.shown.path().is_some_and(|shown| shown == path);
         let show = if is_shown { self.prefetch() } else { self.show_target() };
         Task::batch([load, show])
     }
@@ -103,14 +107,14 @@ impl Viewer {
             return Task::none();
         }
         match self.folder.step(self.target.as_deref(), steps).cloned() {
-            Some(path) => self.go_to(path),
+            Some(path) => self.go_to(&path),
             None => Task::none(),
         }
     }
 
     fn go_to_index(&mut self, index: usize) -> Task<Msg> {
         match self.folder.get(index).cloned() {
-            Some(path) if self.target.as_ref() != Some(&path) => self.go_to(path),
+            Some(path) if self.target.as_ref() != Some(&path) => self.go_to(&path),
             _ => Task::none(),
         }
     }
@@ -149,7 +153,7 @@ impl Viewer {
         let Some(target) = self.target.clone() else {
             return Task::none();
         };
-        if !self.folder.is_ready() || self.pictures.get(&target).is_none_or(|picture| picture.is_waiting()) {
+        if !self.folder.is_ready() || self.pictures.get(&target).is_none_or(Picture::is_waiting) {
             return Task::none();
         }
         let next = if self.playing == Playing::Shuffled {
@@ -169,7 +173,9 @@ impl Viewer {
             if self.pictures.loading() >= LOADING_AT_ONCE || !self.pictures.has_room() {
                 break;
             }
-            tasks.push(self.pictures.load(&path, Msg::Loaded));
+            if !self.pictures.was_crowded_out(&path) {
+                tasks.push(self.pictures.load(&path, Msg::Loaded));
+            }
         }
         Task::batch(tasks)
     }

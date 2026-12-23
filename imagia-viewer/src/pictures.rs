@@ -1,7 +1,7 @@
 //! The decoded pictures kept in memory: the one on the screen, its neighbours, and as many others as fit.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     time::SystemTime,
@@ -71,6 +71,8 @@ pub struct Pictures {
     assets: SharedAssets,
     capacity: u64,
     entries: HashMap<PathBuf, Entry>,
+    /// Did not fit next to the wanted picture: decoded ahead again, they would only be forgotten again, without end.
+    crowded_out: HashSet<PathBuf>,
     last_ticket: u64,
 }
 
@@ -87,6 +89,7 @@ impl Pictures {
             assets,
             capacity,
             entries: HashMap::new(),
+            crowded_out: HashSet::new(),
             last_ticket: 0,
         }
     }
@@ -107,6 +110,15 @@ impl Pictures {
 
     pub fn forget(&mut self, path: &Path) {
         self.entries.remove(path);
+    }
+
+    pub fn was_crowded_out(&self, path: &Path) -> bool {
+        self.crowded_out.contains(path)
+    }
+
+    /// Another picture is wanted, with it others may fit.
+    pub fn forgive(&mut self) {
+        self.crowded_out.clear();
     }
 
     pub fn loading(&self) -> usize {
@@ -196,6 +208,7 @@ impl Pictures {
             }
             if let Some(entry) = self.entries.remove(&path) {
                 bytes -= entry.picture.bytes();
+                self.crowded_out.insert(path);
             }
         }
     }
