@@ -733,19 +733,6 @@ impl<'a> Decode<'a> {
             .flatten()
     }
 
-    /// Whether [`Decode::orient`] moves the rows of this file.
-    pub(crate) fn turns_rows(&self) -> bool {
-        self.detected()
-            .ok()
-            .and_then(|format| self.orientation(format))
-            .is_some_and(|o| {
-                !matches!(
-                    o,
-                    crate::ops::Orientation::Normal | crate::ops::Orientation::FlipHorizontal
-                )
-            })
-    }
-
     fn run_at_start(self) -> Result<Image> {
         if let Some(result) = self.custom_decode() {
             return result;
@@ -773,6 +760,10 @@ impl<'a> Decode<'a> {
             self.scale.apply(&image)?
         };
         let orientation = self.orientation(format);
+        if orientation.is_some_and(|o| !o.keeps_rows()) {
+            // the rows recorded are those of the file
+            crate::report::keep_extent(None);
+        }
         let icc = (self.srgb && !converted)
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.icc))
             .flatten();

@@ -636,7 +636,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
                 Ok(chunk) => {
                     if let Some(valid) = chunk.damaged_after {
                         damaged = true;
-                        first_failed = first_failed.min(job.y0 + valid);
+                        // Every row can be there although the size of the data is wrong.
+                        if valid < job.rows {
+                            first_failed = first_failed.min(job.y0 + valid);
+                        }
                     }
                     match sink {
                         Sink::Planes(planes) => place_chunk(g, job, &chunk.raw, &mut planes[job.plane]),

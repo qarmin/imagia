@@ -81,6 +81,32 @@ fn a_cut_strip_keeps_its_rows() {
 }
 
 #[test]
+fn a_strip_with_a_wrong_size_does_not_hide_the_following_rows() {
+    const STRIP_BYTE_COUNTS: [u8; 4] = [0x17, 0x01, 4, 0];
+    const HUGE: u32 = 0x4000_0000;
+    let image = picture(400, 500);
+    let mut file = image
+        .encode(Encode::TiffWith {
+            compression: TiffCompression::None,
+        })
+        .unwrap();
+    let u32_at = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+    let directory = u32_at(4);
+    let entry = (directory + 2..file.len() - 12)
+        .step_by(12)
+        .find(|&at| file[at..at + 4] == STRIP_BYTE_COUNTS)
+        .unwrap();
+    assert!(u32_at(entry + 4) > 1, "the picture has several strips");
+    let counts = u32_at(entry + 8);
+    file[counts..counts + 4].copy_from_slice(&HUGE.to_le_bytes());
+    let report = Decode::new(&file).run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    assert_eq!(report.image.unwrap(), image);
+    let extent = report.extent.unwrap();
+    assert_eq!((extent.valid_rows, extent.total_rows), (500, 500));
+}
+
+#[test]
 fn a_cut_group_4_strip_keeps_its_rows() {
     let (width, height) = (200u32, 160u32);
     let bits = (0..width * height)
@@ -153,4 +179,36 @@ fn the_extent_of_a_damaged_jpeg_tile_counts_picture_rows() {
         }
     }
     assert!(partial > 0);
+}
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn the_extent_of_a_damaged_jpeg_strip_counts_picture_rows() {
+    const STRIP_ROWS: usize = 24;
+    const BLOCK_ROWS: usize = 8;
+    /// 32 one bits: no Huffman code starts with 16 of them.
+    const NO_CODE: [u8; 8] = [0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0];
+    let file = fixture("jpeg-strips.tif");
+    let whole = imagia::decode(&file).unwrap();
+    let start_of_image = [0xFF, 0xD8, 0xFF, 0xC0];
+    let strips: Vec<usize> = (0..file.len() - 4)
+        .filter(|&at| file[at..at + 4] == start_of_image)
+        .collect();
+    let &[first, second] = &strips[..] else {
+        panic!("{strips:?} is not the start of two strips");
+    };
+    let len = second - first;
+    for (strip, start) in [first, second].into_iter().enumerate() {
+        let mut damaged = file.clone();
+        let middle = start + len * 3 / 5;
+        damaged[middle..middle + NO_CODE.len()].copy_from_slice(&NO_CODE);
+        let report = Decode::new(&damaged).run_report();
+        assert_eq!(report.verdict, Verdict::Partial, "strip {strip}");
+        let extent = report.extent.unwrap();
+        assert_eq!(extent.total_rows, whole.height() as usize, "strip {strip}");
+        assert_eq!(extent.valid_rows, strip * STRIP_ROWS + BLOCK_ROWS, "strip {strip}");
+        let agree = rows_agree(&report.image.unwrap(), &whole);
+        assert!(agree[..extent.valid_rows].iter().all(|&same| same), "strip {strip}");
+        assert!(!agree[extent.valid_rows..][..BLOCK_ROWS].iter().all(|&same| same));
+    }
 }

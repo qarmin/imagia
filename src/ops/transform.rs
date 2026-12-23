@@ -22,6 +22,11 @@ impl Orientation {
         )
     }
 
+    /// True when every row of the stored picture is the same row of the displayed one.
+    pub(crate) const fn keeps_rows(self) -> bool {
+        matches!(self, Self::Normal | Self::FlipHorizontal)
+    }
+
     pub fn from_exif(value: u16) -> Option<Self> {
         Some(match value {
             1 => Self::Normal,

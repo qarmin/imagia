@@ -241,9 +241,8 @@ impl Decode<'_> {
             Err(e) => e,
         };
         EXTENT.with(|cell| cell.set(Some(None)));
-        let turned = self.turns_rows();
         let result = self.strict(false).partial(true).run();
-        let extent = EXTENT.with(|cell| cell.replace(None)).flatten().filter(|_| !turned);
+        let extent = EXTENT.with(|cell| cell.replace(None)).flatten();
         match result {
             Ok(image) => DecodeReport {
                 verdict: Verdict::Partial,

@@ -154,21 +154,38 @@ fn a_turned_picture_is_repaired_as_it_is_stored() {
 
 #[test]
 fn the_extent_belongs_to_the_picture_that_was_found() {
-    let small = Image::from_u8(16, 16, ColorType::Gray, (0..=255).collect()).unwrap();
+    const SMALL: u32 = 16;
+    let noise = picture().as_u8().unwrap()[..(SMALL * SMALL * 3) as usize].to_vec();
+    let small = Image::from_u8(SMALL, SMALL, ColorType::Rgb, noise).unwrap();
     let (large, small) = (
         picture().encode(Encode::Png).unwrap(),
         small.encode(Encode::Png).unwrap(),
     );
-    let file = [
-        &[0u8; 100][..],
-        &large[..large.len() / 2],
-        &small[..small.len() * 2 / 3],
-    ]
-    .concat();
-    let report = Decode::new(&file).run_report();
-    assert_eq!(report.verdict, Verdict::Partial);
-    assert_eq!(report.image.unwrap().height(), SIDE);
-    assert_eq!(report.extent.unwrap().total_rows, SIDE as usize);
+    let (large, small) = (&large[..large.len() / 2], &small[..small.len() * 2 / 3]);
+    let extent = |file: &[u8]| Decode::new(file).run_report().extent.unwrap();
+    assert_eq!(extent(small).total_rows, SMALL as usize);
+    let readable = extent(large).valid_rows;
+    assert!(readable > SMALL as usize);
+    for pictures in [[large, small], [small, large]] {
+        let file = [&[0u8; 100], pictures[0], pictures[1]].concat();
+        let report = Decode::new(&file).run_report();
+        assert_eq!(report.verdict, Verdict::Partial);
+        let image = report.image.unwrap();
+        assert_eq!(image.height(), SIDE);
+        assert_eq!(rows_of(&image, readable), rows_of(&picture(), readable));
+        // The bytes behind the cut can pass for a few more rows.
+        let found = report.extent.unwrap();
+        assert_eq!(found.total_rows, SIDE as usize);
+        assert!(found.valid_rows >= readable);
+    }
+}
+
+#[test]
+fn a_turned_picture_behind_unknown_bytes_has_no_extent() {
+    let file = turned(&picture().encode(Encode::Png).unwrap(), 6);
+    let moved = [&[0u8; 100], &file[..file.len() * 2 / 3]].concat();
+    assert!(Decode::new(&moved).run_report().extent.is_some());
+    assert_eq!(Decode::new(&moved).orient(true).run_report().extent, None);
 }
 
 #[cfg(feature = "jpeg")]

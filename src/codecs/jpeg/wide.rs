@@ -74,7 +74,6 @@ fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<
     parse_frame(data, limits, Mode::default())
 }
 
-/// `differential_ok` lets the differential frames of a hierarchical file through.
 #[derive(Clone, Copy, Default)]
 struct Mode {
     /// Accept the differential frames of hierarchical files.
