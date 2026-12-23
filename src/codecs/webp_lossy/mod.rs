@@ -846,7 +846,8 @@ impl<R: Read> Vp8Decoder<R> {
         ) {
             return Ok(coded);
         }
-        block.fill(0);
+        // the DC of a luma block after a Y2 block is already in place
+        block[first_coeff..].fill(0);
 
         let mut res = decoder.start_accumulated_result();
 

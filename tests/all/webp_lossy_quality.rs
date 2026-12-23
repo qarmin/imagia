@@ -65,3 +65,22 @@ fn odd_sizes_and_alpha_round_trip() {
         }
     }
 }
+
+#[test]
+fn the_last_macroblock_keeps_its_brightness() {
+    const TOLERANCE: u8 = 6;
+    for (w, h) in [(1, 1), (7, 5), (16, 16), (65, 33)] {
+        for level in [0, 40, 200, 255] {
+            for quality in [5, 50, 100] {
+                let source = Image::filled(w, h, 8, ColorType::Rgb, &[u16::from(level); 3]).unwrap();
+                let file = source.encode(Encode::WebpLossy { quality }).unwrap();
+                let decoded = Decode::new(&file).run().unwrap().to_color(ColorType::Rgb);
+                let worst = decoded.as_u8().unwrap().iter().map(|v| v.abs_diff(level)).max();
+                assert!(
+                    worst <= Some(TOLERANCE),
+                    "{w}x{h}, level {level}, quality {quality}: {worst:?}"
+                );
+            }
+        }
+    }
+}
