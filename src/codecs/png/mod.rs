@@ -376,7 +376,8 @@ fn be32(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
+fn parse(bytes: &[u8], with_frames: bool, options: &DecodeOptions) -> Result<Parsed> {
+    let lenient = options.partial;
     let mut info: Option<Info> = None;
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut trns: Vec<u8> = Vec::new();
@@ -441,7 +442,9 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     }
     let info = match info {
         Some(info) => info,
-        None if lenient => guess_header(&idat, !palette.is_empty()).ok_or_else(|| corrupt("no IHDR"))?,
+        None if lenient => {
+            guess_header(&idat, !palette.is_empty(), options.limits.max_bytes).ok_or_else(|| corrupt("no IHDR"))?
+        }
         None => return Err(corrupt("no IHDR")),
     };
     let info = with_palette(info, palette, trns)?;
@@ -512,9 +515,16 @@ pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
 }
 
 /// Header of a file whose IHDR is missing or damaged: 8-bit samples, the row length found by requiring a valid filter type at the start of every row.
-fn guess_header(idat: &[u8], indexed: bool) -> Option<Info> {
-    const LIMIT: usize = 1 << 27;
-    let data = match crate::codecs::inflate_zlib_with_limit(idat, LIMIT) {
+fn guess_header(idat: &[u8], indexed: bool, max_bytes: u64) -> Option<Info> {
+    const LIMIT: u64 = 1 << 27;
+    /// Deflate spends at least two bits on a match of 258 bytes.
+    const MAX_DEFLATE_RATIO: u64 = 1032;
+    // twice the samples, since a row of one sample has a filter byte too
+    let limit = (idat.len() as u64)
+        .saturating_mul(MAX_DEFLATE_RATIO)
+        .min(max_bytes.saturating_mul(2))
+        .min(LIMIT);
+    let data = match crate::codecs::inflate_zlib_with_limit(idat, limit as usize) {
         Ok(v) => v,
         Err(e) if !e.output.is_empty() => e.output,
         Err(_) => return None,
@@ -1103,7 +1113,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
 /// The image and whether `options.scale` is already applied: a non-interlaced well-formed picture is averaged in
 /// blocks while it is decoded, so a scaled decode never holds the full size.
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
-    let parsed = parse(bytes, false, options.partial)?;
+    let parsed = parse(bytes, false, options)?;
     let info = &parsed.info;
     let bits = if info.depth == 16 { 16 } else { 8 };
     let color = info.out_color();
@@ -1157,7 +1167,7 @@ pub(crate) struct Frames {
 
 impl Frames {
     pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
-        let mut parsed = parse(bytes, true, options.partial)?;
+        let mut parsed = parse(bytes, true, options)?;
         let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
         let mut still = None;
         let mut pending = Vec::new();
