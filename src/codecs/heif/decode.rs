@@ -219,15 +219,15 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         }
         let info = OverlayInfo::parse(&self.container.item_data(item)?, ids.len())?;
         self.check_size(info.width, info.height)?;
-        let mut layers = Vec::with_capacity(ids.len());
-        for id in ids {
+        let mut canvas = overlay::canvas16(&info);
+        for (id, &offset) in ids.into_iter().zip(&info.offsets) {
             let layer = self
                 .container
                 .item(id)
                 .ok_or(Error::Invalid("missing overlay layer item"))?;
-            layers.push(self.decode_rgba16(layer, depth + 1)?);
+            overlay::paint16(&mut canvas, &self.decode_rgba16(layer, depth + 1)?, offset);
         }
-        Ok(overlay::compose16(&info, &layers))
+        Ok(canvas)
     }
 
     /// The frames of an image sequence one at a time, as RGBA with their duration in units of `timescale`; `None` for
@@ -317,15 +317,15 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         }
         let info = OverlayInfo::parse(&self.container.item_data(item)?, ids.len())?;
         self.check_size(info.width, info.height)?;
-        let mut layers = Vec::with_capacity(ids.len());
-        for id in ids {
+        let mut canvas = overlay::canvas(&info);
+        for (id, &offset) in ids.into_iter().zip(&info.offsets) {
             let layer = self
                 .container
                 .item(id)
                 .ok_or(Error::Invalid("missing overlay layer item"))?;
-            layers.push(self.decode_rgba(layer, depth + 1)?);
+            overlay::paint(&mut canvas, &self.decode_rgba(layer, depth + 1)?, offset);
         }
-        Ok(overlay::compose(&info, &layers))
+        Ok(canvas)
     }
 
     /// Size and format of the primary image without decoding any pixels.
