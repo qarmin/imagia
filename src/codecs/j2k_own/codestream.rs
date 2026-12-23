@@ -380,6 +380,14 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
 const RESERVED_WITHOUT_SEGMENT: core::ops::RangeInclusive<u8> = 0x30..=0x3F;
 
 /// With `partial`, a damaged marker segment or tile-part after the main header ends the walk and keeps the tiles read so far.
+/// The image and tile sizes, which T.800 puts right behind the SOC marker; `None` when something else is there.
+pub(super) fn leading_siz(data: &[u8]) -> Option<Siz> {
+    let [0xFF, 0x4F, 0xFF, 0x51, a, b, ..] = *data else {
+        return None;
+    };
+    parse_siz(data.get(6..4 + usize::from(u16::from_be_bytes([a, b])))?).ok()
+}
+
 pub(super) fn parse(data: &[u8], partial: bool) -> Result<Codestream> {
     if !data.starts_with(&[0xFF, 0x4F]) {
         return Err(corrupt("no SOC marker"));

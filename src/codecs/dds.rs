@@ -138,6 +138,60 @@ fn level_len(kind: Kind, w: usize, h: usize) -> usize {
     }
 }
 
+/// Colour type and depth of the decoded picture; `None` for BC1, whose blocks decide whether there is alpha.
+fn layout_of(kind: Kind) -> Option<(ColorType, u8)> {
+    Some(match kind {
+        Kind::Bc1 => return None,
+        Kind::Bc2 | Kind::Bc3 | Kind::Bc7 => (ColorType::Rgba, 8),
+        Kind::Bc4 { .. } => (ColorType::Gray, 8),
+        Kind::Bc5 { .. } | Kind::Rxgb => (ColorType::Rgb, 8),
+        Kind::Bc6h { .. } => (ColorType::Rgb, 16),
+        Kind::Rgba16 => (ColorType::Rgba, 16),
+        Kind::Masks { masks, luminance, .. } => {
+            let [red, green, blue, alpha] = masks.map(|mask| mask != 0);
+            let only_alpha = alpha && !luminance && !red && !green && !blue;
+            let gray = luminance || (red && !green && !blue);
+            let color = match (gray, alpha) {
+                _ if only_alpha => ColorType::Gray,
+                (true, true) => ColorType::GrayAlpha,
+                (true, false) => ColorType::Gray,
+                (false, true) => ColorType::Rgba,
+                (false, false) => ColorType::Rgb,
+            };
+            (color, if is_deep(masks, luminance) { 16 } else { 8 })
+        }
+    })
+}
+
+/// Luminance of more than 8 bits is decoded to 16.
+fn is_deep(masks: [u32; 4], luminance: bool) -> bool {
+    luminance && masks[0].count_ones() > 8
+}
+
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let (kind, width, height) = top_level(bytes).ok()?;
+    let (color, bits) = layout_of(kind)?;
+    Some(crate::Info {
+        format: crate::Format::Dds,
+        width,
+        height,
+        bits,
+        channels: color.channels(),
+    })
+}
+
+fn top_level(bytes: &[u8]) -> Result<(Kind, u32, u32)> {
+    if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
+    }
+    let (height, width) = (le32(bytes, 12), le32(bytes, 16));
+    if width == 0 || height == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    Ok((kind_of(bytes)?.0, width, height))
+}
+
 fn valid_rows(kind: Kind, w: usize, h: usize, have: usize) -> usize {
     let block_rows = h.div_ceil(4);
     match kind {
@@ -443,7 +497,7 @@ fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOpt
             let bytes_per_pixel = bits as usize / 8;
             let raw = data.get(..w * h * bytes_per_pixel).ok_or_else(truncated)?;
             let value = |p: &[u8]| p.iter().rev().fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
-            let deep = luminance && masks[0].count_ones() > 8;
+            let deep = is_deep(masks, luminance);
             let channel = |mask: u32, v: u32| -> u16 {
                 if mask == 0 {
                     return 0;

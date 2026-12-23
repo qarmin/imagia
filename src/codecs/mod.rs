@@ -1101,6 +1101,62 @@ pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> 
     {
         return Some(Ok(info));
     }
+    #[cfg(feature = "pnm")]
+    if format == Format::Pnm {
+        return Some(guard("pnm", || pnm::info(bytes)));
+    }
+    #[cfg(feature = "tga")]
+    if format == Format::Tga {
+        return Some(guard("tga", || tga::info(bytes)));
+    }
+    #[cfg(feature = "hdr")]
+    if format == Format::Hdr {
+        return Some(guard("hdr", || hdr::info(bytes)));
+    }
+    #[cfg(feature = "dpx")]
+    if format == Format::Dpx {
+        return Some(guard("dpx", || dpx::info(bytes)));
+    }
+    #[cfg(feature = "exr")]
+    if format == Format::Exr {
+        return Some(guard("exr", || exr::info(bytes)));
+    }
+    #[cfg(feature = "psd")]
+    if format == Format::Psd
+        && let Some(info) = psd::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "dds")]
+    if format == Format::Dds
+        && let Some(info) = dds::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "jpeg2000")]
+    if matches!(format, Format::Jpeg2000 | Format::Htj2k)
+        && let Some(info) = j2k_own::decoder::info(format, bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "jxl")]
+    if format == Format::Jxl
+        && let Some(info) = jxl_dec::still::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "avif")]
+    if format == Format::Avif
+        && let Some(info) = avif::adapter::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "heif")]
+    if format == Format::Heif
+        && let Some(info) = heif::adapter::info(bytes)
+    {
+        return Some(Ok(info));
+    }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
         return Some(

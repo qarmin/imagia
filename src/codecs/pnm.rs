@@ -6,6 +6,8 @@ use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "pnm";
+/// Depth of the integer picture a PFM file decodes to.
+const PFM_BITS: u8 = 16;
 
 /// Header fields and ASCII samples: separated by white space, `#` starts a comment anywhere, also right after a token.
 pub(super) struct Tokens<'a> {
@@ -142,6 +144,35 @@ fn expand_xv332(index: u8) -> [u8; 3] {
 }
 
 fn parse_header(bytes: &[u8]) -> Result<Header> {
+    let header = parse_fields(bytes)?;
+    if header.width == 0 || header.height == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    if header.maxval == 0 || header.maxval > u32::from(u16::MAX) {
+        return Err(Error::corrupt(CODEC, format!("maximum value {}", header.maxval)));
+    }
+    Ok(header)
+}
+
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let (width, height, bits, color) = if is_pfm(bytes) {
+        let h = parse_pfm_header(bytes)?;
+        (h.width, h.height, PFM_BITS, h.color)
+    } else {
+        let h = parse_header(bytes)?;
+        (h.width, h.height, bit_length(h.maxval), h.color)
+    };
+    Ok(crate::Info {
+        format: crate::Format::Pnm,
+        width,
+        height,
+        bits,
+        channels: color.channels(),
+    })
+}
+
+fn parse_fields(bytes: &[u8]) -> Result<Header> {
     let mut t = Tokens { bytes, at: 0 };
     let magic = t
         .token()
@@ -183,7 +214,19 @@ fn bit_length(maxval: u32) -> u8 {
     (32 - maxval.leading_zeros()) as u8
 }
 
-fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+fn is_pfm(bytes: &[u8]) -> bool {
+    matches!(bytes.get(..2), Some(b"PF" | b"Pf"))
+}
+
+struct PfmHeader {
+    width: u32,
+    height: u32,
+    color: ColorType,
+    little: bool,
+    data: usize,
+}
+
+fn parse_pfm_header(bytes: &[u8]) -> Result<PfmHeader> {
     let mut t = Tokens { bytes, at: 0 };
     let magic = t
         .token()
@@ -193,24 +236,40 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     } else {
         ColorType::Gray
     };
-    let (w, h) = (t.number()?, t.number()?);
+    let (width, height) = (t.number()?, t.number()?);
     let scale: f32 = t
         .token()
         .and_then(|s| core::str::from_utf8(s).ok())
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| Error::corrupt(CODEC, "bad PFM scale"))?;
-    if w == 0 || h == 0 || scale == 0.0 || !scale.is_finite() {
+    if width == 0 || height == 0 || scale == 0.0 || !scale.is_finite() {
         return Err(Error::corrupt(CODEC, "bad PFM header").with_kind(crate::ErrorKind::BadHeader));
     }
-    options.limits.check(w, h, color.channels(), 2)?;
-    let little = scale < 0.0;
-    let (w, h, channels) = (w as usize, h as usize, color.channels());
+    Ok(PfmHeader {
+        width,
+        height,
+        color,
+        little: scale < 0.0,
+        data: t.binary_start(),
+    })
+}
+
+fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    let PfmHeader {
+        width,
+        height,
+        color,
+        little,
+        data,
+    } = parse_pfm_header(bytes)?;
+    options.limits.check(width, height, color.channels(), 2)?;
+    let (w, h, channels) = (width as usize, height as usize, color.channels());
     let row = w * channels;
     let body_len = row
         .checked_mul(h)
         .and_then(|n| n.checked_mul(4))
         .ok_or_else(|| Error::corrupt(CODEC, "size overflows"))?;
-    let data = bytes.get(t.binary_start().min(bytes.len())..).unwrap_or_default();
+    let data = bytes.get(data.min(bytes.len())..).unwrap_or_default();
     let padded;
     let body = if options.partial && data.len() < body_len {
         crate::report::record_rows_from_bottom(data.len() / (row * 4), h);
@@ -232,11 +291,11 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
             *slot = value;
         }
     }
-    FloatImage::new(w as u32, h as u32, color, out)
+    FloatImage::new(width, height, color, out)
 }
 
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
-    if matches!(bytes.get(..2), Some(b"PF" | b"Pf")) {
+    if is_pfm(bytes) {
         return decode_pfm(bytes, options);
     }
     decode(bytes, options).map(|image| FloatImage::from_image(&image))
@@ -262,16 +321,10 @@ pub(crate) fn encode_pfm_float(image: &FloatImage) -> Vec<u8> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    if matches!(bytes.get(..2), Some(b"PF" | b"Pf")) {
-        return decode_pfm(bytes, options)?.to_image(16);
+    if is_pfm(bytes) {
+        return decode_pfm(bytes, options)?.to_image(PFM_BITS);
     }
     let h = parse_header(bytes)?;
-    if h.width == 0 || h.height == 0 {
-        return Err(Error::corrupt(CODEC, "empty image"));
-    }
-    if h.maxval == 0 || h.maxval > 65535 {
-        return Err(Error::corrupt(CODEC, format!("maximum value {}", h.maxval)));
-    }
     options.limits.check(
         h.width,
         h.height,

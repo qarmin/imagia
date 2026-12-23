@@ -16,6 +16,8 @@ use super::DecodeOptions;
 use crate::{ColorType, Error, ExrCompression, FloatImage, Image, Result};
 
 const CODEC: &str = "exr";
+/// Depth of the integer picture [`decode`] gives.
+const INTEGER_BITS: u8 = 16;
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
@@ -348,7 +350,21 @@ fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> 
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    decode_float(bytes, options)?.to_image(16)
+    decode_float(bytes, options)?.to_image(INTEGER_BITS)
+}
+
+/// Size and layout from the headers alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let (header, ..) = parse_file(bytes)?;
+    let (width, height) = header.size()?;
+    let (_, color) = layout_of(&header.channels)?;
+    Ok(crate::Info {
+        format: crate::Format::Exr,
+        width: width as u32,
+        height: height as u32,
+        bits: INTEGER_BITS,
+        channels: color.channels(),
+    })
 }
 
 /// Indices of the channels that make the image (R, G, B and A, or Y and A) and its colour type.
@@ -369,7 +385,20 @@ fn layout_of(channels: &[Channel]) -> Result<(Vec<usize>, ColorType)> {
     }
 }
 
-pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+impl Header {
+    fn size(&self) -> Result<(usize, usize)> {
+        let (x0, y0, x1, y1) = self.window;
+        let (width, height) = (i64::from(x1) - i64::from(x0) + 1, i64::from(y1) - i64::from(y0) + 1);
+        if width <= 0 || height <= 0 || width > i64::from(u32::MAX) || height > i64::from(u32::MAX) {
+            return Err(corrupt("bad data window"));
+        }
+        Ok((width as usize, height as usize))
+    }
+}
+
+/// The header of the part that is decoded (the first flat one), the offset of its chunk table and whether the file has
+/// several parts.
+fn parse_file(bytes: &[u8]) -> Result<(Header, usize, bool)> {
     if !is_exr(bytes) {
         return Err(corrupt("bad magic").with_kind(crate::ErrorKind::BadHeader));
     }
@@ -407,20 +436,22 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     } else {
         parse_header(&mut r, version & 0x200 != 0, false)?
     };
+    Ok((header, r.at, multipart))
+}
+
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    let (header, table_at, multipart) = parse_file(bytes)?;
+    let (width, height) = header.size()?;
+    let mut r = Reader { b: bytes, at: table_at };
     let deep = header.deep;
     let Header {
         channels,
         compression,
-        window: (x0, y0, x1, y1),
+        window: (_, y0, ..),
         tiles,
         level_mode,
         ..
     } = header;
-    let (width, height) = (i64::from(x1) - i64::from(x0) + 1, i64::from(y1) - i64::from(y0) + 1);
-    if width <= 0 || height <= 0 || width > i64::from(u32::MAX) || height > i64::from(u32::MAX) {
-        return Err(corrupt("bad data window"));
-    }
-    let (width, height) = (width as usize, height as usize);
     let (layout, color) = layout_of(&channels)?;
     options.limits.check(width as u32, height as u32, color.channels(), 2)?;
     if deep {

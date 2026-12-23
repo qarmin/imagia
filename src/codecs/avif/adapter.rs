@@ -45,6 +45,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     from_rgba(rgba.width, rgba.height, rgba.data, info.has_alpha, info.monochrome)
 }
 
+/// Size and layout from the item properties, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let options = DecodeOptions::default();
+    let backend = crate::codecs::avif::Av1Backend {
+        max_pixels: u32::MAX,
+        threads: av1_threads(&options),
+    };
+    let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits(&options)).ok()?;
+    crate::codecs::heif::header_info(crate::Format::Avif, &decoder)
+}
+
 pub(crate) fn from_rgba(width: u32, height: u32, data: Vec<u8>, alpha: bool, mono: bool) -> Result<Image> {
     crate::codecs::heif::rgba8_to_image(width, height, data, alpha, mono)
 }

@@ -6,6 +6,8 @@ use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "psd";
+/// Depth of the integer picture a 32-bit float file decodes to.
+const FLOAT_BITS: u8 = 16;
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -247,8 +249,16 @@ enum Decoded {
     Float(FloatImage),
 }
 
-fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
-    let mut r = Reader { b: bytes, at: 0 };
+struct Header {
+    version: usize,
+    channels: usize,
+    height: usize,
+    width: usize,
+    depth: usize,
+    mode: Mode,
+}
+
+fn read_header(r: &mut Reader) -> Result<Header> {
     if r.take(4)? != b"8BPS" {
         return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
@@ -275,21 +285,85 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     if channels < mode.colour_channels() {
         return Err(Error::corrupt(CODEC, "fewer channels than the colour mode needs"));
     }
+    Ok(Header {
+        version,
+        channels,
+        height: h,
+        width: w,
+        depth,
+        mode,
+    })
+}
+
+/// The sections between the header and the merged image.
+struct Sections<'a> {
+    palette: &'a [u8],
+    resources: &'a [u8],
+    extra: ExtraChannel,
+}
+
+fn read_sections<'a>(r: &mut Reader<'a>, version: usize) -> Result<Sections<'a>> {
+    let palette = r.take_u32_section()?;
+    let resources = r.take_u32_section()?;
+    let layers = if version == 2 {
+        let hi = r.u32()? as u64;
+        let lo = r.u32()? as u64;
+        usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
+    } else {
+        r.u32()?
+    };
+    Ok(Sections {
+        palette,
+        resources,
+        extra: extra_channel(r.take(layers)?, version),
+    })
+}
+
+impl Header {
+    fn has_alpha(&self, extra: ExtraChannel) -> bool {
+        self.channels > self.mode.colour_channels() && extra != ExtraChannel::Selection && self.mode != Mode::Cmyk
+    }
+
+    /// Colour type of the decoded picture.
+    fn color(&self, extra: ExtraChannel, resources: &[u8]) -> ColorType {
+        match (self.mode, self.has_alpha(extra)) {
+            (Mode::Bitmap, _) | (Mode::Gray | Mode::Duotone, false) => ColorType::Gray,
+            (Mode::Gray | Mode::Duotone, true) => ColorType::GrayAlpha,
+            (Mode::Indexed, _) if transparency_index(resources).is_some() => ColorType::Rgba,
+            (Mode::Rgb, true) => ColorType::Rgba,
+            _ => ColorType::Rgb,
+        }
+    }
+}
+
+/// Size and layout from the sections before the picture, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let mut r = Reader { b: bytes, at: 0 };
+    let header = read_header(&mut r).ok()?;
+    let sections = read_sections(&mut r, header.version).ok()?;
+    Some(crate::Info {
+        format: crate::Format::Psd,
+        width: header.width as u32,
+        height: header.height as u32,
+        bits: (header.depth as u8).min(FLOAT_BITS),
+        channels: header.color(sections.extra, sections.resources).channels(),
+    })
+}
+
+fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
+    let mut r = Reader { b: bytes, at: 0 };
+    let header = read_header(&mut r)?;
+    let Header {
+        version,
+        channels,
+        height: h,
+        width: w,
+        depth,
+        mode,
+    } = header;
     options.limits.check(w as u32, h as u32, 4, 4)?;
     let row_len = (w * depth).div_ceil(8);
-    let sections = (|| -> Result<(&[u8], &[u8], ExtraChannel, usize)> {
-        let palette = r.take_u32_section()?;
-        let resources = r.take_u32_section()?;
-        let layers = if version == 2 {
-            let hi = r.u32()? as u64;
-            let lo = r.u32()? as u64;
-            usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
-        } else {
-            r.u32()?
-        };
-        let extra = extra_channel(r.take(layers)?, version);
-        Ok((palette, resources, extra, r.u16()?))
-    })();
+    let sections = read_sections(&mut r, version).and_then(|s| Ok((s.palette, s.resources, s.extra, r.u16()?)));
     let none = &bytes[..0];
     let (palette, resources, extra, compression) = match sections {
         Ok(found) if found.3 <= 3 || !options.partial => found,
@@ -309,7 +383,7 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     };
     let bps = (depth / 8).max(1);
     let plane_len = row_len * h;
-    let has_alpha = channels > mode.colour_channels() && extra != ExtraChannel::Selection && mode != Mode::Cmyk;
+    let has_alpha = header.has_alpha(extra);
     let wanted = mode.colour_channels() + usize::from(has_alpha);
     let mut planes = Vec::with_capacity(plane_len * wanted);
     match compression {
@@ -386,13 +460,7 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
         let at = (c * pixels + i) * bps;
         planes[at..at + bps].iter().fold(0, |acc, &b| acc << 8 | u32::from(b))
     };
-    let color = match (mode, has_alpha) {
-        (Mode::Gray | Mode::Duotone, false) => ColorType::Gray,
-        (Mode::Gray | Mode::Duotone, true) => ColorType::GrayAlpha,
-        (Mode::Indexed, _) if transparency_index(resources).is_some() => ColorType::Rgba,
-        (Mode::Rgb, true) => ColorType::Rgba,
-        _ => ColorType::Rgb,
-    };
+    let color = header.color(extra, resources);
     let unmatte = extra == ExtraChannel::Transparency && has_alpha;
     if depth == 32 {
         let channels = color.channels();
@@ -494,7 +562,7 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     match read(bytes, options)? {
         Decoded::Integer(image) => Ok(image),
-        Decoded::Float(image) => image.to_image(16),
+        Decoded::Float(image) => image.to_image(FLOAT_BITS),
     }
 }
 

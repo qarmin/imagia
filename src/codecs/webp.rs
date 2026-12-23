@@ -232,14 +232,21 @@ fn frame_bounds(bodies: &[&[u8]], options: &DecodeOptions) -> (usize, usize) {
     })
 }
 
-/// Size and layout of a still picture from its headers alone, the same as [`decode`] gives; `None` for animated or
-/// irregular files, which the caller decodes instead.
+/// Size and layout from the headers alone, the same as [`decode`] gives; `None` for irregular files, which the caller decodes instead.
 pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
     const VP8_START_CODE: [u8; 3] = [0x9D, 0x01, 0x2A];
     const VP8L_SIGNATURE: u8 = 0x2F;
     let chunks = riff_chunks(bytes, false).ok()?;
     if animated(&chunks, false) {
-        return None;
+        let head = chunks.first().filter(|c| &c.0 == b"VP8X" && c.1.len() >= 10)?.1;
+        chunks.iter().find(|c| &c.0 == b"ANMF")?;
+        return Some(crate::Info {
+            format: crate::Format::Webp,
+            width: u24(&head[4..]) + 1,
+            height: u24(&head[7..]) + 1,
+            bits: 8,
+            channels: if head[0] & 0x10 != 0 { 4 } else { 3 },
+        });
     }
     let find = |kind: &[u8; 4]| chunks.iter().find(|c| &c.0 == kind).map(|c| c.1);
     let (width, height, bitstream_alpha) = if let Some(lossless) = find(b"VP8L") {

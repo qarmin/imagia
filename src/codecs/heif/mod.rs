@@ -135,6 +135,20 @@ pub(crate) fn extras_of<B: CodecBackend>(
     Ok((thumbnails, auxiliary))
 }
 
+/// What `decode` returns for the primary image, from its properties; `None` for sequences and for files that do not state the bit depth.
+pub(crate) fn header_info<B: CodecBackend>(format: crate::Format, decoder: &Decoder<'_, B>) -> Option<crate::Info> {
+    let info = decoder.info().ok().filter(|i| !i.is_sequence)?;
+    let bits = if info.bit_depth? > 8 { 16 } else { 8 };
+    let colour_channels = if info.monochrome { 1 } else { 3 };
+    Some(crate::Info {
+        format,
+        width: info.width,
+        height: info.height,
+        bits,
+        channels: colour_channels + usize::from(info.has_alpha),
+    })
+}
+
 /// 8-bit RGBA samples as an `Image`: with or without alpha, and as gray when the codec said 4:0:0.
 pub(crate) fn rgba8_to_image(
     width: u32,

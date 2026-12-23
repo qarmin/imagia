@@ -6,6 +6,8 @@ use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Result, prelude::*};
 
 const CODEC: &str = "hdr";
+/// Depth of the integer picture [`decode`] gives.
+const INTEGER_BITS: u8 = 16;
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
@@ -161,10 +163,28 @@ impl Layout {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    decode_float(bytes, options)?.to_image(16)
+    decode_float(bytes, options)?.to_image(INTEGER_BITS)
 }
 
-pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let Header { layout, .. } = parse_header(bytes)?;
+    Ok(crate::Info {
+        format: crate::Format::Hdr,
+        width: layout.width as u32,
+        height: layout.height as u32,
+        bits: INTEGER_BITS,
+        channels: ColorType::Rgb.channels(),
+    })
+}
+
+struct Header {
+    layout: Layout,
+    xyze: bool,
+    data: usize,
+}
+
+fn parse_header(bytes: &[u8]) -> Result<Header> {
     if !is_hdr(bytes) {
         return Err(corrupt("not a Radiance file").with_kind(crate::ErrorKind::BadHeader));
     }
@@ -186,6 +206,15 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         }
     }
     let layout = Layout::parse(line(bytes, &mut at).ok_or_else(|| corrupt("missing resolution"))?)?;
+    Ok(Header { layout, xyze, data: at })
+}
+
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    let Header {
+        layout,
+        xyze,
+        data: mut at,
+    } = parse_header(bytes)?;
     let (width, height) = (layout.width, layout.height);
     options.limits.check(width as u32, height as u32, 3, 2)?;
     let mut pixels = vec![[0u8; 4]; width * height];

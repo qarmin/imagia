@@ -28,6 +28,8 @@ use crate::{
 };
 
 const CODEC: &str = "jxl";
+/// EXIF orientations from this one on swap width and height.
+const FIRST_TRANSPOSED_ORIENTATION: u32 = 5;
 
 /// The visible frames of a codestream one at a time: each is rendered, composed on the canvas and converted when asked for.
 pub(crate) struct FrameStream {
@@ -169,6 +171,23 @@ pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Imag
         .next_image()?
         .ok_or_else(|| Error::corrupt(CODEC, "no visible frame"))?;
     Ok(image)
+}
+
+/// Size and layout from the image header, the same as [`decode_still`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let stream = container::codestream(bytes).ok()?;
+    let header = ImageHeader::parse(&mut BitReader::new(stream.strip_prefix(&[0xFF, 0x0A])?)).ok()?;
+    let (mut width, mut height) = (header.size.width, header.size.height);
+    if header.metadata.orientation >= FIRST_TRANSPOSED_ORIENTATION {
+        core::mem::swap(&mut width, &mut height);
+    }
+    Some(crate::Info {
+        format: crate::Format::Jxl,
+        width,
+        height,
+        bits: output_bits(&header),
+        channels: canvas_layout(&header).0.channels(),
+    })
 }
 
 struct Rendered {
@@ -758,8 +777,12 @@ fn quantise_planes<T: Copy + Default + Send>(
     Ok(samples)
 }
 
+fn output_bits(image: &ImageHeader) -> u8 {
+    image.metadata.bit_depth.bits_per_sample.clamp(1, 16) as u8
+}
+
 fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) -> Result<Image> {
-    let bits = image.metadata.bit_depth.bits_per_sample.clamp(1, 16) as u8;
+    let bits = output_bits(image);
     let max = ((1u32 << bits) - 1) as f32;
     let (color, wanted) = canvas_layout(image);
     let pixels = image.size.width as usize * image.size.height as usize;

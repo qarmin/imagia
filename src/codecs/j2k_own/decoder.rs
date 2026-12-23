@@ -7,6 +7,9 @@ use super::{
 };
 use crate::{ColorType, Image, Result, codecs::DecodeOptions, prelude::*};
 
+/// Channels of the pictures [`decode`] gives: colour and alpha.
+const MAX_CHANNELS: usize = 4;
+
 /// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
 fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
     if bytes.starts_with(&[0xFF, 0x4F]) {
@@ -157,7 +160,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let request = Request {
         fit: None,
         resolve_palette: true,
-        max_channels: Some(4),
+        max_channels: Some(MAX_CHANNELS),
     };
     let Decoded {
         width,
@@ -175,14 +178,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         _ => ColorType::Rgba,
     };
     let max = (1i32 << precision) - 1;
-    let has_alpha_definition = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
-    if jp2.enumerated_colourspace == Some(ENUMCS_CMYK) && planes.len() == 4 && !has_alpha_definition {
-        let rgb = cmyk_to_rgb_planes(&planes, max);
-        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
-    }
-    if jp2.enumerated_colourspace == Some(ENUMCS_YCCK) && planes.len() == 4 && !has_alpha_definition {
-        let cmyk = ycck_to_cmyk_planes(&planes, precision, max);
-        let rgb = cmyk_to_rgb_planes(&cmyk, max);
+    if let Some(inks) = ink_colourspace(&jp2, planes.len()) {
+        let rgb = if inks == ENUMCS_YCCK {
+            cmyk_to_rgb_planes(&ycck_to_cmyk_planes(&planes, precision, max), max)
+        } else {
+            cmyk_to_rgb_planes(&planes, max)
+        };
         return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
     }
     if planes.len() == 3 && (jp2.enumerated_colourspace == Some(ENUMCS_SYCC) || subsampled_chroma) {
@@ -190,6 +191,52 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
     }
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}
+
+/// How many channels come out and how deep they are, after the palette.
+fn channels_and_precision(siz: &Siz, jp2: &jp2::Jp2, max_channels: Option<usize>) -> Result<(usize, u32)> {
+    let count = if jp2.palette.is_some() {
+        jp2.map.len()
+    } else {
+        siz.comps.len()
+    };
+    if count == 0 || max_channels.is_some_and(|max| count > max) {
+        return Err(unsupported(format!("{count} components")));
+    }
+    let palette_precision = jp2
+        .palette
+        .as_ref()
+        .map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
+    let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
+    if !(1..=16).contains(&precision) {
+        return Err(unsupported(format!("{precision}-bit samples")));
+    }
+    Ok((count, precision))
+}
+
+/// Size and layout from the headers alone, the same as [`decode`] gives.
+pub(crate) fn info(format: crate::Format, bytes: &[u8]) -> Option<crate::Info> {
+    let siz = codestream::leading_siz(codestream_bytes(bytes).ok()?)?;
+    let jp2 = jp2::parse(bytes).ok()?;
+    let (channels, precision) = channels_and_precision(&siz, &jp2, Some(MAX_CHANNELS)).ok()?;
+    Some(crate::Info {
+        format,
+        width: u32::try_from(siz.x1 - siz.x0).ok()?,
+        height: u32::try_from(siz.y1 - siz.y0).ok()?,
+        bits: precision as u8,
+        channels: if ink_colourspace(&jp2, channels).is_some() {
+            ColorType::Rgb.channels()
+        } else {
+            channels
+        },
+    })
+}
+
+/// `ENUMCS_CMYK` or `ENUMCS_YCCK` when the four channels are inks and not RGB with alpha.
+fn ink_colourspace(jp2: &jp2::Jp2, channels: usize) -> Option<u32> {
+    let has_alpha = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
+    jp2.enumerated_colourspace
+        .filter(|cs| matches!(*cs, ENUMCS_CMYK | ENUMCS_YCCK) && channels == 4 && !has_alpha)
 }
 
 pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Request) -> Result<Decoded> {
@@ -202,22 +249,7 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         jp2.map.clear();
         jp2.definitions.clear();
     }
-    let channel_count = if jp2.palette.is_some() {
-        jp2.map.len()
-    } else {
-        siz.comps.len()
-    };
-    if channel_count == 0 || request.max_channels.is_some_and(|max| channel_count > max) {
-        return Err(unsupported(format!("{channel_count} components")));
-    }
-    let palette_precision = jp2
-        .palette
-        .as_ref()
-        .map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
-    let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
-    if !(1..=16).contains(&precision) {
-        return Err(unsupported(format!("{precision}-bit samples")));
-    }
+    let (channel_count, precision) = channels_and_precision(siz, &jp2, request.max_channels)?;
     let reduce = levels_to_skip(&stream, request.fit);
     let reduced = |v: usize| v.div_ceil(1 << reduce);
     let (width, height) = (reduced(siz.x1) - reduced(siz.x0), reduced(siz.y1) - reduced(siz.y0));

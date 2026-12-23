@@ -52,7 +52,34 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+struct Header {
+    order: Order,
+    width: usize,
+    height: usize,
+    color: ColorType,
+    depth: usize,
+    packing: usize,
+    /// Depth of the decoded samples.
+    bits: u8,
+    /// Without padding at the row ends.
+    row_bytes: usize,
+    offset: usize,
+    data_offset: usize,
+}
+
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let h = parse(bytes)?;
+    Ok(crate::Info {
+        format: crate::Format::Dpx,
+        width: h.width as u32,
+        height: h.height as u32,
+        bits: h.bits,
+        channels: h.color.channels(),
+    })
+}
+
+fn parse(bytes: &[u8]) -> Result<Header> {
     if bytes.len() < 812 {
         return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
@@ -82,13 +109,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if encoding != 0 {
         return Err(Error::unsupported(CODEC, "run-length encoding"));
     }
-    options.limits.check(w as u32, h as u32, channels, 2)?;
-    let start = if data_offset > 0 && data_offset < bytes.len() {
-        data_offset
-    } else {
-        offset
-    };
-    let samples_per_row = w * channels;
+    let samples_per_row = w
+        .checked_mul(channels)
+        .filter(|n| n.checked_mul(2).is_some())
+        .ok_or_else(|| Error::corrupt(CODEC, "row length overflows"))?;
     let (row_bytes, bits) = match (depth, packing) {
         (8, _) => (samples_per_row, 8u8),
         (16, _) => (samples_per_row * 2, 16),
@@ -100,6 +124,41 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 format!("{depth}-bit samples with packing {packing}"),
             ));
         }
+    };
+    Ok(Header {
+        order: o,
+        width: w,
+        height: h,
+        color,
+        depth,
+        packing,
+        bits,
+        row_bytes,
+        offset,
+        data_offset,
+    })
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let Header {
+        order: o,
+        width: w,
+        height: h,
+        color,
+        depth,
+        packing,
+        bits,
+        row_bytes,
+        offset,
+        data_offset,
+    } = parse(bytes)?;
+    let channels = color.channels();
+    options.limits.check(w as u32, h as u32, channels, 2)?;
+    let samples_per_row = w * channels;
+    let start = if data_offset > 0 && data_offset < bytes.len() {
+        data_offset
+    } else {
+        offset
     };
     // writers differ on padding rows to 32-bit words (ImageMagick does for 8-bit, not for 16-bit): take the padded layout when the file is long enough
     let padded = row_bytes.div_ceil(4) * 4;

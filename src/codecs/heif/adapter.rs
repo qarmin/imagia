@@ -39,6 +39,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     crate::codecs::heif::rgba8_to_image(rgba.width, rgba.height, rgba.data, info.has_alpha, info.monochrome)
 }
 
+/// Size and layout from the item properties, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
+    let backend = crate::codecs::heif::hevc::HevcBackend::default();
+    let decoder = crate::codecs::heif::Decoder::new(bytes, backend, crate::codecs::heif::Limits::default()).ok()?;
+    crate::codecs::heif::header_info(crate::Format::Heif, &decoder)
+}
+
 /// The `tmap` gain map of a HEIC file: base picture, gain map picture and ISO 21496-1 parameters.
 pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<crate::GainMapImage> {
     let limits = crate::codecs::heif::Limits {
