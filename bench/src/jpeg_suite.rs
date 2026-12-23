@@ -61,7 +61,7 @@ pub enum Imp {
     Imagia,
     /// jpeg-decoder (with its own scaled IDCT), jpeg-encoder.
     JpegDecoder,
-    /// Full decode by imagia, then fast_image_resize bilinear to the scaled size.
+    /// Full decode by imagia, then `fast_image_resize` bilinear to the scaled size.
     FullThenResize,
     /// image-rs 0.25 (zune-jpeg 0.5.15 from crates.io) and its JPEG encoder: data-hub without `fastjpeg`.
     ImageRs,
@@ -92,11 +92,11 @@ impl Imp {
     }
 
     fn is_c(self) -> bool {
-        #[cfg(feature = "c-reference")]
-        if self == Self::Turbo {
-            return true;
+        match self {
+            #[cfg(feature = "c-reference")]
+            Self::Turbo => true,
+            _ => false,
         }
-        false
     }
 
     fn for_op(op: Op) -> Vec<Self> {
@@ -156,17 +156,6 @@ impl Pixels {
             });
         }
         bail!("not 8-bit")
-    }
-
-    #[allow(dead_code)]
-    fn from_imagia_copy(img: &FImage) -> Result<Self> {
-        let img = img.clone();
-        Ok(Self {
-            width: img.width(),
-            height: img.height(),
-            channels: img.channels(),
-            data: img.as_u8().ok_or(BenchError::Missing("8-bit"))?.to_vec(),
-        })
     }
 
     fn rgb(&self) -> Vec<u8> {

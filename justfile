@@ -347,7 +347,10 @@ fix-noformat:
 [group('fix')]
 lint:
     cargo fmt --all --check
-    cargo clippy --workspace --all-features --all-targets -- -D warnings
+    cargo clippy --workspace --exclude imagia-bench --all-features --all-targets -- -D warnings
+    cargo clippy -p imagia-bench --all-targets -- -D warnings
+    # the C references of the benchmarks need an OpenJPH checkout
+    [ ! -d ext/OpenJPH ] || cargo clippy -p imagia-bench --all-features --all-targets -- -D warnings
     just lint-python
 
 # read-only health check

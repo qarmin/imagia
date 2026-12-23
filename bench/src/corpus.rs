@@ -40,7 +40,12 @@ pub fn load(category: &str, path: &Path, frames_per_file: usize) -> Result<Vec<S
         .unwrap_or("")
         .to_ascii_lowercase();
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
-    let short = &stem[stem.len().saturating_sub(24)..];
+    let short = stem
+        .char_indices()
+        .rev()
+        .nth(23)
+        .and_then(|(at, _)| stem.get(at..))
+        .unwrap_or(stem);
     let images = match ext.as_str() {
         "dcm" => load_dicom(path, frames_per_file)?,
         "pgm" => vec![(0, load_pgm(path)?)],
@@ -311,7 +316,7 @@ pub fn load_jpeg(path: &Path) -> Result<Vec<u8>> {
     }
 }
 
-/// A JPEG without APPn and COM segments (EXIF, ICC, comments): same pixels, no metadata.
+/// A JPEG without `APPn` and COM segments (EXIF, ICC, comments): same pixels, no metadata.
 pub fn strip_jpeg_metadata(jpeg: &[u8]) -> Vec<u8> {
     let mut out = jpeg[..2.min(jpeg.len())].to_vec();
     let mut at = 2;
