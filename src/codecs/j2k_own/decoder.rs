@@ -10,6 +10,9 @@ use crate::{ColorType, Image, Result, codecs::DecodeOptions, prelude::*};
 /// Channels of the pictures [`decode`] gives: colour and alpha.
 const MAX_CHANNELS: usize = 4;
 
+/// Fewer samples are decoded faster than a thread starts.
+const MIN_WORKER_SAMPLES: usize = 1 << 14;
+
 /// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
 fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
     if bytes.starts_with(&[0xFF, 0x4F]) {
@@ -312,9 +315,16 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         .iter()
         .map(|tile| tile.as_ref().is_none_or(|t| t.truncated))
         .collect();
-    // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
-    for batch in work.chunks(workers.max(1)) {
-        let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
+    let tile_samples = siz
+        .tile_w
+        .min(siz.x1 - siz.x0)
+        .saturating_mul(siz.tile_h.min(siz.y1 - siz.y0))
+        .saturating_mul(siz.comps.len());
+    let tiles_per_worker = MIN_WORKER_SAMPLES.div_ceil(tile_samples.max(1));
+    // Batches of a few tiles per worker bound the memory of decoded tiles that wait to be placed.
+    for batch in work.chunks(workers.max(1) * tiles_per_worker) {
+        let batch_workers = workers.min(batch.len().div_ceil(tiles_per_worker));
+        let decoded_tiles = crate::threading::map_parallel(batch, batch_workers, |&(index, tile)| {
             let mut decoded = tile::decode_tile(
                 siz,
                 index,
