@@ -1641,3 +1641,66 @@ fn a_nikon_file_of_one_row_decodes() {
     let mosaic = raw::decode_mosaic(&build_tiff(b"II*\0\0\0\0\0", tags, &payload)).unwrap();
     assert_eq!((mosaic.width, mosaic.height), (16, 1));
 }
+
+/// A one-plane linear raw picture of 16-bit samples, no colour filter pattern.
+fn monochrome_dng(w: u32, h: u32, samples: &[u16], mut extra: Vec<Tag>) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    extra.push(shorts(262, &[34892]));
+    build_dng(&wide_layout(w, h, 16, 1, 1), &[data], extra)
+}
+
+#[test]
+fn monochrome_raw_runs_its_opcode_lists() {
+    let (w, h) = (4, 2);
+    // MapPolynomial y = x / 2 over the whole picture, plane 0
+    let mut list = 1_u32.to_be_bytes().to_vec();
+    for v in [8_u32, 0x0103_0000, 0, 36 + 16, 0, 0, h, w, 0, 1, 1, 1, 1] {
+        list.extend(v.to_be_bytes());
+    }
+    for c in [0.0_f64, 0.5] {
+        list.extend(c.to_be_bytes());
+    }
+    for tag in [51009, 51022] {
+        let file = monochrome_dng(w, h, &[40000; 8], vec![undefined(tag, list.clone())]);
+        let image = raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap();
+        assert_eq!(image.samples_u16(), [20000; 24], "tag {tag}");
+    }
+}
+
+#[test]
+fn the_white_level_stays_white_with_black_level_deltas() {
+    let (w, h) = (4, 2);
+    let deltas = vec![
+        srationals(50715, &[1000.0, 900.0, 1000.0, 900.0]),
+        srationals(50716, &[500.0, 0.0]),
+    ];
+    let samples = [65535, 65535, 1500, 1400, 65535, 65535, 1000, 900];
+    let image = raw::decode_mosaic(&monochrome_dng(w, h, &samples, deltas))
+        .unwrap()
+        .develop(Tone::Linear)
+        .unwrap();
+    let first = image.samples_u16().iter().step_by(3).copied().collect::<Vec<_>>();
+    assert_eq!(first, [65535, 65535, 0, 0, 65535, 65535, 0, 0]);
+}
+
+#[test]
+fn a_white_point_given_as_chromaticity_balances_like_a_neutral() {
+    let (w, h) = (16, 16);
+    // ColorMatrix1 of `build_dng` times the XYZ of xy (0.3127, 0.3290), over its largest value
+    let neutral = [0.3499, 1.0, 0.7344];
+    for (level, clipped, expected) in [(0.5, false, 32768.0), (1.0, true, 65535.0)] {
+        let samples = (0..w * h).map(|i| match (i % w % 2, i / w % 2) {
+            _ if clipped => 65535,
+            (0, 0) => (65535.0 * level * neutral[0]) as u16,
+            (1, 1) => (65535.0 * level * neutral[2]) as u16,
+            _ => (65535.0 * level) as u16,
+        });
+        let data: Vec<u8> = samples.flat_map(|s: u16| s.to_le_bytes()).collect();
+        let extra = vec![srationals(50728, &[]), srationals(50729, &[0.3127, 0.3290])];
+        let file = build_dng(&wide_layout(w, h, 16, 1, 1), &[data], extra);
+        let image = raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap();
+        for v in image.samples_u16().iter().copied() {
+            assert!((f64::from(v) - expected).abs() < 200.0, "{v} at level {level}");
+        }
+    }
+}
