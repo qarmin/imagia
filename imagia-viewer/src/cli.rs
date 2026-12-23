@@ -18,7 +18,7 @@ use crate::{
     APP_NAME,
     app::{Msg, Start, Viewer},
     config::{self, Config, FileError, Saved, SavedWindow},
-    icons, panic_log, pictures,
+    icons, memory, panic_log,
     services::{Services, report},
     view,
 };
@@ -163,7 +163,7 @@ fn headless(arguments: &Arguments) -> Harness<Viewer> {
         saved: Some(Saved::default()),
         services: Services::inert(),
         path: arguments.path.clone(),
-        capacity: pictures::default_capacity(),
+        capacity: memory::default_capacity(),
     };
     harness(start, Box::new(InlineExecutor::new())).size(size.0, size.1)
 }
@@ -215,7 +215,7 @@ fn open_window(arguments: &Arguments, finish: impl FnOnce(WindowOptions) -> Wind
         saved,
         services: Services::real(config::saved_path()),
         path: arguments.path.clone(),
-        capacity: pictures::default_capacity(),
+        capacity: memory::default_capacity(),
     };
     let executor = ThreadPool::new(workers, Some(&shell.waker()));
     let mut harness = harness(start, Box::new(executor)).size(size.0, size.1);

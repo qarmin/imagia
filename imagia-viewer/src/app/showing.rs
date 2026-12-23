@@ -6,6 +6,7 @@ use zelazo::app::Task;
 
 use super::{Msg, Viewer, milliseconds};
 use crate::{
+    loader::Purpose,
     pictures::LoadEvent,
     playback::{Beat, Playing},
     services::report,
@@ -54,6 +55,10 @@ impl Viewer {
         }
         if self.target.as_deref() != Some(&*path) {
             return Task::batch([Task::keep_view(), self.prefetch()]);
+        }
+        // Its turn came while it was looked at as a neighbour, which was too large for that.
+        if self.pictures.get(&path).is_none() {
+            return self.pictures.load(&path, Purpose::Wanted, Msg::Loaded);
         }
         if self.shown_is_target() {
             let more = if self.animation.late {

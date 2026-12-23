@@ -13,12 +13,14 @@ use std::{
 use imagia::{Decode, Format, Image, Limits};
 use zelazo::assets::SharedAssets;
 
-use crate::tiles::Tiles;
+use crate::{memory::Memory, tiles::Tiles};
 
 /// What browsers show a frame for that asks for no time at all.
 const DELAY_OF_HURRIED_FRAMES_MS: u64 = 100;
 /// How much of a file is read to tell what it is.
 const HEADER_BYTES: u64 = 4096;
+/// What a file is taken for whose size only decoding tells.
+const PIXELS_WHEN_UNKNOWN: u64 = 25_000_000;
 
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -32,6 +34,17 @@ pub enum LoadError {
     Decode(#[from] imagia::Error),
     #[error("the picture has no pixels")]
     Empty,
+    #[error("the picture is too large to be decoded ahead")]
+    Postponed,
+}
+
+/// What a picture is decoded for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// To be shown.
+    Wanted,
+    /// It may be the next one; `LoadError::Postponed` when it is too large for that.
+    Ahead,
 }
 
 /// Tells a running decoder that nobody waits for it any more.
@@ -83,17 +96,41 @@ fn is_animated(format: Format) -> bool {
     )
 }
 
-fn limits(max_bytes: u64) -> Limits {
-    Limits {
-        max_side: u32::MAX,
-        max_pixels: max_bytes / 4,
-        max_bytes,
-    }
+/// Whether `imagia::info` answers from the header alone.
+fn tells_its_size(format: Format) -> bool {
+    !matches!(
+        format,
+        Format::Raw
+            | Format::Ico
+            | Format::Icns
+            | Format::Avif
+            | Format::Heif
+            | Format::Dds
+            | Format::Tiff
+            | Format::Svg
+    )
 }
 
-fn decode<'a>(bytes: &'a [u8], path: &Path, max_bytes: u64) -> (Option<Format>, Decode<'a>) {
+/// About how many pixels are in the file, for sharing the memory.
+fn expected_pixels(bytes: &[u8], format: Option<Format>, memory: &Memory) -> u64 {
+    let info = format
+        .filter(|format| tells_its_size(*format))
+        .and_then(|_| imagia::info(bytes).ok());
+    let pixels = info.map_or_else(
+        || PIXELS_WHEN_UNKNOWN.max(bytes.len() as u64),
+        |info| u64::from(info.width) * u64::from(info.height),
+    );
+    pixels.min(memory.most_pixels(bytes.len() as u64))
+}
+
+fn decode<'a>(bytes: &'a [u8], path: &Path, memory: &Memory) -> (Option<Format>, Decode<'a>) {
     let format = format_of(bytes, path);
-    let mut decode = Decode::new(bytes).orient(true).partial(true).limits(limits(max_bytes));
+    let limits = Limits {
+        max_side: u32::MAX,
+        max_pixels: memory.most_pixels(bytes.len() as u64),
+        max_bytes: memory.capacity(),
+    };
+    let mut decode = Decode::new(bytes).orient(true).partial(true).limits(limits);
     if let Some(format) = format {
         decode = decode.format(format);
     }
@@ -106,22 +143,29 @@ fn decode<'a>(bytes: &'a [u8], path: &Path, max_bytes: u64) -> (Option<Format>, 
 }
 
 /// Hands the frames of the file to `each` as they are decoded, the only one of a still picture as well. Stops without an
-/// error when cancelled, or when the frames together would take more than `max_bytes`.
+/// error when cancelled, or when the frames together would take more than the kept pictures may.
 pub fn load(
     path: &Path,
     assets: &SharedAssets,
-    max_bytes: u64,
+    memory: &Memory,
+    purpose: Purpose,
     cancel: &Cancel,
     mut each: impl FnMut(Frame),
 ) -> Result<(), LoadError> {
     if cancel.is_cancelled() {
         return Ok(());
     }
-    let bytes = imagia::read_file(path, max_bytes)?;
-    let (format, decode) = decode(&bytes, path, max_bytes);
+    let bytes = imagia::read_file(path, memory.capacity())?;
+    let (format, decode) = decode(&bytes, path, memory);
+    let expected = expected_pixels(&bytes, format, memory);
+    if purpose == Purpose::Ahead && !memory.holds_ahead(expected) {
+        return Err(LoadError::Postponed);
+    }
+    let Some(_reservation) = memory.reserve(expected, cancel) else {
+        return Ok(());
+    };
     let mut hand_over = |image: Image, delay_ms: u32| -> Result<u64, LoadError> {
-        let (width, height) = (image.width(), image.height());
-        let tiles = Tiles::new(assets, width, height, image.into_rgba8()).ok_or(LoadError::Empty)?;
+        let tiles = Tiles::new(assets, image).ok_or(LoadError::Empty)?;
         let size = tiles.bytes();
         each(Frame {
             tiles: Arc::new(tiles),
@@ -147,7 +191,7 @@ pub fn load(
             Err(_) if taken > 0 => return Ok(()),
             Err(error) => return Err(error.into()),
         };
-        if taken + largest > max_bytes {
+        if taken + largest > memory.capacity() {
             crate::services::report(&format!("{} is played only in part, it is too long", path.display()));
             return Ok(());
         }
@@ -159,7 +203,9 @@ pub fn load(
 }
 
 /// The picture as a PNG file, for the clipboard.
-pub fn png(path: &Path, max_bytes: u64) -> Result<Vec<u8>, LoadError> {
-    let bytes = imagia::read_file(path, max_bytes)?;
-    Ok(decode(&bytes, path, max_bytes).1.run()?.to_png()?)
+pub fn png(path: &Path, memory: &Memory) -> Result<Vec<u8>, LoadError> {
+    let bytes = imagia::read_file(path, memory.capacity())?;
+    let (format, decode) = decode(&bytes, path, memory);
+    let _reservation = memory.reserve(expected_pixels(&bytes, format, memory), &Cancel::default());
+    Ok(decode.run()?.to_png()?)
 }

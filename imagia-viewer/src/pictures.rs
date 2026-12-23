@@ -7,17 +7,15 @@ use std::{
     time::SystemTime,
 };
 
-use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use zelazo::{
     app::{Sender, Task},
     assets::SharedAssets,
 };
 
-use crate::loader::{self, Cancel, Frame};
-
-/// The share of the machine's memory decoded pictures may take.
-const SHARE_OF_MEMORY: u64 = 8;
-const LEAST_CAPACITY: u64 = 1 << 30;
+use crate::{
+    loader::{self, Cancel, Frame, LoadError, Purpose},
+    memory::Memory,
+};
 
 /// What a decoder sends about a file; `ticket` tells it from an older reading of the same file.
 #[derive(Clone, Debug)]
@@ -30,6 +28,7 @@ pub struct LoadEvent {
 #[derive(Clone, Debug)]
 enum News {
     Frame(Frame),
+    Postponed,
     End(Result<(), Arc<str>>),
 }
 
@@ -69,33 +68,26 @@ impl Drop for Entry {
 #[derive(Debug)]
 pub struct Pictures {
     assets: SharedAssets,
-    capacity: u64,
+    memory: Memory,
     entries: HashMap<PathBuf, Entry>,
     /// Did not fit next to the wanted picture: decoded ahead again, they would only be forgotten again, without end.
     crowded_out: HashSet<PathBuf>,
     last_ticket: u64,
 }
 
-/// An eighth of the machine's memory, a gibibyte at least.
-pub fn default_capacity() -> u64 {
-    let memory = RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram());
-    let total = System::new_with_specifics(memory).map_or(0, |system| system.total_memory());
-    (total / SHARE_OF_MEMORY).max(LEAST_CAPACITY)
-}
-
 impl Pictures {
     pub fn new(assets: SharedAssets, capacity: u64) -> Self {
         Self {
             assets,
-            capacity,
+            memory: Memory::new(capacity),
             entries: HashMap::new(),
             crowded_out: HashSet::new(),
             last_ticket: 0,
         }
     }
 
-    pub fn capacity(&self) -> u64 {
-        self.capacity
+    pub fn memory(&self) -> &Memory {
+        &self.memory
     }
 
     pub fn get(&self, path: &Path) -> Option<&Picture> {
@@ -132,13 +124,14 @@ impl Pictures {
     /// Another picture like those here would still fit.
     pub fn has_room(&self) -> bool {
         let largest = self.entries.values().map(|entry| entry.picture.bytes()).max();
-        self.bytes() + largest.unwrap_or(0) < self.capacity
+        self.bytes() + largest.unwrap_or(0) < self.memory.capacity()
     }
 
     /// Starts reading the file unless it is here or on its way.
     pub fn load<Msg: Send + 'static>(
         &mut self,
         path: &Path,
+        purpose: Purpose,
         message: impl Fn(LoadEvent) -> Msg + Send + 'static,
     ) -> Task<Msg> {
         if self.entries.contains_key(path) {
@@ -156,7 +149,7 @@ impl Pictures {
                 picture: Picture::default(),
             },
         );
-        let (path, assets, capacity): (Arc<Path>, _, _) = (path.into(), self.assets.clone(), self.capacity);
+        let (path, assets, memory): (Arc<Path>, _, _) = (path.into(), self.assets.clone(), self.memory.clone());
         Task::stream(move |sender: Sender<Msg>| {
             let event = |news| {
                 message(LoadEvent {
@@ -165,10 +158,13 @@ impl Pictures {
                     news,
                 })
             };
-            let ended = loader::load(&path, &assets, capacity, &cancel, |frame| {
+            let ended = loader::load(&path, &assets, &memory, purpose, &cancel, |frame| {
                 sender.send(event(News::Frame(frame)));
             });
-            event(News::End(ended.map_err(|error| error.to_string().into())))
+            event(match ended {
+                Err(LoadError::Postponed) => News::Postponed,
+                ended => News::End(ended.map_err(|error| error.to_string().into())),
+            })
         })
     }
 
@@ -187,6 +183,10 @@ impl Pictures {
                 entry.picture.complete = true;
                 entry.picture.error = ended.err();
             }
+            News::Postponed => {
+                self.entries.remove(&*event.path);
+                self.crowded_out.insert(event.path.to_path_buf());
+            }
         }
         true
     }
@@ -197,13 +197,13 @@ impl Pictures {
         self.entries
             .retain(|path, entry| !entry.picture.is_waiting() || distance(path) <= near);
         let mut bytes = self.bytes();
-        if bytes <= self.capacity {
+        if bytes <= self.memory.capacity() {
             return;
         }
         let mut by_distance: Vec<_> = self.entries.keys().map(|path| (distance(path), path.clone())).collect();
         by_distance.sort_unstable();
         for (distance, path) in by_distance.into_iter().rev() {
-            if bytes <= self.capacity || distance == 0 {
+            if bytes <= self.memory.capacity() || distance == 0 {
                 return;
             }
             if let Some(entry) = self.entries.remove(&path) {
@@ -222,8 +222,12 @@ mod tests {
         let assets = SharedAssets::new();
         let mut pictures = Pictures::new(assets.clone(), capacity);
         for name in names {
-            drop(pictures.load(Path::new(name), |_| ()));
-            let tiles = crate::tiles::Tiles::new(&assets, 10, 10, vec![0; 400]).unwrap();
+            drop(pictures.load(Path::new(name), Purpose::Wanted, |_| ()));
+            let tiles = crate::tiles::Tiles::new(
+                &assets,
+                imagia::Image::from_u8(10, 10, imagia::ColorType::Rgba, vec![0; 400]).unwrap(),
+            )
+            .unwrap();
             let news = [
                 News::Frame(Frame {
                     tiles: Arc::new(tiles),
@@ -250,7 +254,7 @@ mod tests {
         let mut left: Vec<_> = pictures.entries.keys().cloned().collect();
         left.sort_unstable();
         assert_eq!(left, [Path::new("a"), Path::new("bb")]);
-        pictures.capacity = 0;
+        pictures.memory = Memory::new(0);
         pictures.trim(1, |path| path.as_os_str().len() - 1);
         assert!(pictures.get(Path::new("a")).is_some());
         assert_eq!(pictures.assets.names().len(), 1, "the renderer's store follows");
@@ -259,7 +263,7 @@ mod tests {
     #[test]
     fn a_reading_nobody_waits_for_is_cancelled_and_its_late_news_ignored() {
         let mut pictures = with_pictures(800, &[]);
-        drop(pictures.load(Path::new("far"), |_| ()));
+        drop(pictures.load(Path::new("far"), Purpose::Ahead, |_| ()));
         let cancel = pictures.entries[Path::new("far")].cancel.clone();
         let late = LoadEvent {
             path: Path::new("far").into(),
@@ -269,7 +273,21 @@ mod tests {
         pictures.trim(2, |_| 3);
         assert!(cancel.is_cancelled());
         assert!(!pictures.take(late.clone()));
-        drop(pictures.load(Path::new("far"), |_| ()));
+        drop(pictures.load(Path::new("far"), Purpose::Ahead, |_| ()));
         assert!(!pictures.take(late), "an old ticket is not the new reading");
+    }
+
+    #[test]
+    fn a_postponed_picture_is_read_when_it_is_wanted_after_all() {
+        let mut pictures = with_pictures(800, &[]);
+        let path = Path::new("large");
+        drop(pictures.load(path, Purpose::Ahead, |_| ()));
+        assert!(pictures.take(LoadEvent {
+            path: path.into(),
+            ticket: pictures.last_ticket,
+            news: News::Postponed,
+        }));
+        assert!(pictures.was_crowded_out(path));
+        assert!(!pictures.load(path, Purpose::Wanted, |_| ()).is_none());
     }
 }

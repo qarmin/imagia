@@ -10,6 +10,7 @@ use zelazo::app::{FileDrop, Task};
 use super::{Msg, Shown, Viewer, milliseconds};
 use crate::{
     folder::{self, Scan, ScanRequest},
+    loader::Purpose,
     pictures::Picture,
     playback::Playing,
     services::report,
@@ -95,7 +96,7 @@ impl Viewer {
             self.pictures.forgive();
         }
         self.trim();
-        let load = self.pictures.load(path, Msg::Loaded);
+        let load = self.pictures.load(path, Purpose::Wanted, Msg::Loaded);
         let is_shown = !is_new && load.is_none() && self.shown.path().is_some_and(|shown| shown == path);
         let show = if is_shown { self.prefetch() } else { self.show_target() };
         Task::batch([load, show])
@@ -174,7 +175,7 @@ impl Viewer {
                 break;
             }
             if !self.pictures.was_crowded_out(&path) {
-                tasks.push(self.pictures.load(&path, Msg::Loaded));
+                tasks.push(self.pictures.load(&path, Purpose::Ahead, Msg::Loaded));
             }
         }
         Task::batch(tasks)

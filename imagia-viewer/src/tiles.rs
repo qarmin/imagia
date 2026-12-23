@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use imagia::{ColorType, Image};
 use zelazo::assets::{Rgba8Image, SharedAssets};
 
 /// Every GPU a desktop has takes textures of this side.
@@ -31,22 +32,18 @@ pub struct Tiles {
 }
 
 impl Tiles {
-    /// `None` when `pixels` are not `width * height` RGBA pixels or there are none.
-    pub fn new(assets: &SharedAssets, width: u32, height: u32, pixels: Vec<u8>) -> Option<Self> {
-        let whole = Rgba8Image {
-            width,
-            height,
-            data: pixels,
-        };
-        if !whole.is_consistent() {
+    /// `None` when the picture has no pixels.
+    pub fn new(assets: &SharedAssets, image: Image) -> Option<Self> {
+        let (width, height) = (image.width(), image.height());
+        if width == 0 || height == 0 {
             return None;
         }
-        let translucent = whole.data.as_chunks::<RGBA>().0.iter().any(|pixel| pixel[3] != u8::MAX);
-        let store = |x, y, image: Rgba8Image| {
+        let mut translucent = false;
+        let mut store = |x, y, width, height, data: Vec<u8>| {
+            translucent = translucent || data.as_chunks::<RGBA>().0.iter().any(|pixel| pixel[3] != u8::MAX);
             let name = format!("picture-{}", NEXT_NAME.fetch_add(1, Ordering::Relaxed));
-            let (width, height) = (image.width, image.height);
             Tile {
-                source: assets.replace(&name, image),
+                source: assets.replace(&name, Rgba8Image { width, height, data }),
                 x,
                 y,
                 width,
@@ -54,12 +51,20 @@ impl Tiles {
             }
         };
         let parts = if width <= TILE_SIDE && height <= TILE_SIDE {
-            vec![store(0, 0, whole)]
+            vec![store(0, 0, width, height, image.into_rgba8())]
         } else {
+            // Cut from the samples as they are: a large picture turned to RGBA first would be in memory once more.
+            let is_cut_as_it_is = image.color() != ColorType::Cmyk && image.as_u8().is_some();
+            let image = if is_cut_as_it_is {
+                image
+            } else {
+                Image::from_u8(width, height, ColorType::Rgba, image.into_rgba8()).ok()?
+            };
             let mut parts = Vec::new();
             for y in (0..height).step_by(TILE_SIDE as usize) {
                 for x in (0..width).step_by(TILE_SIDE as usize) {
-                    parts.push(store(x, y, cut(&whole, x, y)));
+                    let (width, height) = ((width - x).min(TILE_SIDE), (height - y).min(TILE_SIDE));
+                    parts.push(store(x, y, width, height, cut(&image, x, y, width, height)?));
                 }
             }
             parts
@@ -86,16 +91,30 @@ impl Drop for Tiles {
     }
 }
 
-fn cut(whole: &Rgba8Image, x: u32, y: u32) -> Rgba8Image {
-    let (width, height) = ((whole.width - x).min(TILE_SIDE), (whole.height - y).min(TILE_SIDE));
-    let (skip, take) = (x as usize * RGBA, width as usize * RGBA);
-    let rows = whole.data.chunks_exact(whole.width as usize * RGBA);
-    let rows = rows.skip(y as usize).take(height as usize);
-    Rgba8Image {
-        width,
-        height,
-        data: rows.flat_map(|row| row.iter().skip(skip).take(take)).copied().collect(),
+/// A part of an 8-bit picture as RGBA.
+fn cut(image: &Image, x: u32, y: u32, width: u32, height: u32) -> Option<Vec<u8>> {
+    let channels = image.color().channels();
+    let rows = image.as_u8()?.chunks_exact(image.width() as usize * channels);
+    let from = x as usize * channels;
+    let to = from + width as usize * channels;
+    let mut data = Vec::with_capacity(width as usize * height as usize * RGBA);
+    for row in rows.skip(y as usize).take(height as usize) {
+        let row = row.get(from..to)?;
+        match image.color() {
+            ColorType::Gray => data.extend(row.iter().flat_map(|&gray| [gray, gray, gray, u8::MAX])),
+            ColorType::GrayAlpha => {
+                data.extend(
+                    row.as_chunks()
+                        .0
+                        .iter()
+                        .flat_map(|&[gray, alpha]| [gray, gray, gray, alpha]),
+                );
+            }
+            ColorType::Rgb => data.extend(row.as_chunks().0.iter().flat_map(|&[r, g, b]| [r, g, b, u8::MAX])),
+            ColorType::Rgba | ColorType::Cmyk => data.extend_from_slice(row),
+        }
     }
+    Some(data)
 }
 
 #[cfg(test)]
@@ -109,7 +128,8 @@ mod tests {
         let pixels: Vec<u8> = (0..width * height)
             .flat_map(|i| [i as u8, (i >> 8) as u8, 7, 255])
             .collect();
-        let tiles = Tiles::new(&assets, width, height, pixels).unwrap();
+        let image = Image::from_u8(width, height, ColorType::Rgba, pixels).unwrap();
+        let tiles = Tiles::new(&assets, image).unwrap();
         let places: Vec<_> = tiles.parts.iter().map(|t| (t.x, t.y, t.width, t.height)).collect();
         assert_eq!(
             places,
@@ -127,10 +147,15 @@ mod tests {
     }
 
     #[test]
-    fn pixels_of_another_size_are_refused() {
-        let assets = SharedAssets::new();
-        assert!(Tiles::new(&assets, 0, 4, Vec::new()).is_none());
-        assert!(Tiles::new(&assets, 2, 2, vec![0; 15]).is_none());
-        assert!(Tiles::new(&assets, 1, 1, vec![0; 4]).unwrap().translucent);
+    fn a_part_has_the_colours_of_the_whole_in_every_layout() {
+        const SIDE: u32 = 5;
+        for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+            let samples = (0..SIDE * SIDE * color.channels() as u32).map(|i| i as u8).collect();
+            let image = Image::from_u8(SIDE, SIDE, color, samples).unwrap();
+            let part = cut(&image, 1, 2, 3, 2).unwrap();
+            let whole = image.into_rgba8();
+            let row = |y: usize| &whole[(y * SIDE as usize + 1) * RGBA..][..3 * RGBA];
+            assert_eq!(part, [row(2), row(3)].concat(), "{color:?}");
+        }
     }
 }

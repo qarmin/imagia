@@ -181,9 +181,9 @@ impl Viewer {
             return Task::none();
         };
         self.notice = Some(Notice::CopyStarted);
-        let limit = self.pictures.capacity();
+        let memory = self.pictures.memory().clone();
         let encode = Task::run(move || {
-            let png = loader::png(&file, limit);
+            let png = loader::png(&file, &memory);
             Msg::PngReady(png.map(Arc::new).map_err(|error| error.to_string()))
         });
         Task::batch([Task::cancel_timer(NOTICE_TIMER), encode])

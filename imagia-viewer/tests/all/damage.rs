@@ -133,3 +133,15 @@ fn a_neighbour_that_does_not_fit_in_memory_is_not_read_over_and_over() {
     press(&mut h, Key::Right);
     assert_eq!(shown_name(&h), "1.png");
 }
+
+#[test]
+fn a_small_file_that_claims_to_be_enormous_is_refused() {
+    const HEIGHT_AT: usize = 22;
+    let mut bytes = corpus("bmp/src00-61x37-rgb24.bmp");
+    bytes[HEIGHT_AT..HEIGHT_AT + 4].copy_from_slice(&2_000_000_u32.to_le_bytes());
+    let desk = Desk::new(&[("1.bmp", bytes)]);
+    let mut start = desk.start("", Some(desk.path("1.bmp")));
+    start.capacity = 3 << 30;
+    let h = view(start);
+    assert_eq!(shown_name(&h), "failed 1.bmp");
+}

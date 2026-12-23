@@ -11,7 +11,9 @@
 
 - Keys, mouse, fitting, colours, the bar, the title and both configuration files follow emulsion 12.3. Differences on purpose are in `COMPARISONS.md`.
 - The wanted file and the shown one are separate: the old picture stays until the new one is decoded, and holding a key walks as fast as the keys repeat without waiting for every picture.
-- Decoded pictures take at most an eighth of the memory (a gibibyte at least), the furthest from the current one go first. Two neighbours on each side are decoded ahead, three files at a time.
+- Decoded pictures take at most a sixteenth of the memory (a gibibyte at least), the furthest from the current one go first. Two neighbours on each side are decoded ahead, three files at a time.
+- The pictures being decoded at the same time share as much memory once more (`src/memory.rs`): each waits until it fits, one that never would is decoded alone, and only when it is wanted, not ahead. Without it a folder of large or damaged files took all of the machine's memory.
+- A file may hold 100 megapixels, or 1000 pixels for each of its bytes when that is more: a damaged header of a few bytes otherwise asks for gigabytes. A solid picture above that is refused.
 - Damaged files show what can be decoded of them; a file that gives nothing is named in the title and the folder goes on.
 - Pictures wider or higher than 4096 pixels are cut into tiles, since textures have a largest size; tiles outside of the window are not drawn.
 - The help lists the keys in effect as text instead of a picture with the default ones.

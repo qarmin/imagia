@@ -8,6 +8,7 @@ pub mod folder;
 pub mod icons;
 pub mod keys;
 pub mod loader;
+pub mod memory;
 pub mod panic_log;
 pub mod pictures;
 pub mod playback;
