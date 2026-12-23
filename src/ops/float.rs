@@ -102,7 +102,7 @@ impl FloatImage {
 
     /// Convolution with an odd square `kernel` of `size` x `size` weights (row by row), divided by `divisor`, edges replicated and samples not clamped; the alpha channel is left as it is.
     pub fn convolve(&self, kernel: &[f32], size: usize, divisor: f32) -> Result<Self> {
-        if size == 0 || size.is_multiple_of(2) || kernel.len() != size * size {
+        if size == 0 || size.is_multiple_of(2) || size.checked_mul(size) != Some(kernel.len()) {
             return Err(invalid(format!("{} kernel values for size {size}", kernel.len())));
         }
         if divisor == 0.0 || divisor.is_nan() {
@@ -175,7 +175,7 @@ impl FloatImage {
         let mut data = self.data().to_vec();
         for ty in 0..i64::from(top.height()) {
             for tx in 0..i64::from(top.width()) {
-                let (dx, dy) = (tx + x, ty + y);
+                let (dx, dy) = (x.saturating_add(tx), y.saturating_add(ty));
                 if dx < 0 || dy < 0 || dx >= w || dy >= h {
                     continue;
                 }
@@ -247,6 +247,7 @@ mod resize {
                 return Err(invalid("resize to an empty image"));
             }
             let c = self.channels();
+            super::super::sample_count(width, height, c * size_of::<f32>())?;
             let alpha = self.color().has_alpha();
             let mut samples = self.data().to_vec();
             if alpha {

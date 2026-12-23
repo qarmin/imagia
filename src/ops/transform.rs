@@ -209,12 +209,12 @@ impl Image {
         remap(self, self.height(), self.width(), |x, y| (w - 1 - y, x))
     }
 
-    /// Turns an image stored with an EXIF orientation into how it should be displayed.
     /// Applies an EXIF orientation value (1 to 8, as in the `Orientation` tag); other values leave the image as it is.
     pub fn apply_exif_orientation(&self, value: u16) -> Self {
         Orientation::from_exif(value).map_or_else(|| self.clone(), |o| self.apply_orientation(o))
     }
 
+    /// Turns an image stored with an EXIF orientation into how it should be displayed.
     pub fn apply_orientation(&self, orientation: Orientation) -> Self {
         let (width, height) = orientation.displayed(self.width(), self.height());
         remap(

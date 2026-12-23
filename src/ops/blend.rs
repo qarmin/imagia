@@ -41,7 +41,12 @@ impl Image {
     fn blend_rgba(&mut self, top: &Self, x: i64, y: i64) {
         let (w, h) = (i64::from(self.width()), i64::from(self.height()));
         let (ow, oh) = (i64::from(top.width()), i64::from(top.height()));
-        let (x0, y0, x1, y1) = (x.max(0), y.max(0), (x + ow).min(w), (y + oh).min(h));
+        let (x0, y0, x1, y1) = (
+            x.max(0),
+            y.max(0),
+            x.saturating_add(ow).min(w),
+            y.saturating_add(oh).min(h),
+        );
         if x0 >= x1 || y0 >= y1 {
             return;
         }
