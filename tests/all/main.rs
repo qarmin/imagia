@@ -74,6 +74,7 @@ mod htj2k_openjph;
 mod icc;
 mod icc_convert;
 mod icc_transform;
+mod icon_selection;
 #[cfg(feature = "jpeg2000")]
 mod j2k_components;
 #[cfg(feature = "jpeg2000")]
