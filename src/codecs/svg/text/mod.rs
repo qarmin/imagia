@@ -210,7 +210,7 @@ fn svg_glyph_group(
     variations: &[spec::VariationSetting],
 ) -> Option<Group> {
     let document = fonts.svg_document(glyph.font.id, variations, glyph.id)?;
-    let mut group = super::glyph_group(&document, glyph.id)?;
+    let mut group = super::glyph_group(&document, glyph.id, &mut fonts.pictures)?;
     group.transform = glyph.transform.pre_concat(Transform::from_scale(1.0, -1.0));
     Some(group)
 }

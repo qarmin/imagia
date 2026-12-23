@@ -36,13 +36,8 @@ impl Source {
 }
 
 impl<'a> Builder<'a> {
-    pub(super) fn image_element(&self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) {
-        let Some(source) = raw_href(node)
-            .and_then(|href| self.href_bytes(href))
-            .and_then(|bytes| self.load(&bytes))
-        else {
-            return;
-        };
+    pub(super) fn image_element(&mut self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) {
+        let Some(source) = self.source(node) else { return };
         let (iw, ih) = source.size();
         let units = scope.units();
         let (x, y) = (
@@ -78,9 +73,7 @@ impl<'a> Builder<'a> {
         if let Some(target) = link {
             return self.fe_image_target(fe, target, scope);
         }
-        let source = raw_href(fe)
-            .and_then(|href| self.href_bytes(href))
-            .and_then(|bytes| self.load(&bytes))?;
+        let source = self.source(fe)?;
         let aspect = fe
             .attribute("preserveAspectRatio")
             .and_then(parse_aspect_ratio)
@@ -149,36 +142,22 @@ impl<'a> Builder<'a> {
             .or_else(|| self.base_dir.and_then(|base| super::resources::load(base, href)))
     }
 
-    fn load(&self, bytes: &[u8]) -> Option<Source> {
-        if super::looks_like_svg_bytes(bytes) {
-            if !self.allow_svg_images {
-                return None;
-            }
-            return super::parse_tree_without_images(bytes, self.font_set.clone())
-                .ok()
-                .map(|t| Source::Vector(Box::new(t)));
+    /// The picture that `node` refers to.
+    fn source(&mut self, node: Node<'a, 'a>) -> Option<Source> {
+        if let Some(known) = self.pictures.known(node.id()) {
+            return known.map(Source::Raster);
         }
-        decode_raster(bytes).map(|pixmap| Source::Raster(Arc::new(pixmap)))
+        let bytes = self.href_bytes(raw_href(node)?)?;
+        if !super::looks_like_svg_bytes(&bytes) {
+            return self.pictures.decode(node.id(), &bytes).map(Source::Raster);
+        }
+        if !self.allow_svg_images || !self.pictures.budget.charge(bytes.len() as u64) {
+            return None;
+        }
+        super::parse_embedded_tree(&bytes, self)
+            .ok()
+            .map(|t| Source::Vector(Box::new(t)))
     }
-}
-
-/// A picture in any raster format of the crate as a premultiplied pixmap.
-pub(super) fn decode_raster(bytes: &[u8]) -> Option<Pixmap> {
-    let image = crate::Decode::new(bytes).run().ok()?;
-    let mut pixmap = Pixmap::new(image.width(), image.height())?;
-    let rgba = image.into_rgba8();
-    for (dst, src) in pixmap
-        .data_mut()
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(rgba.as_chunks::<4>().0)
-    {
-        let a = u16::from(src[3]);
-        let scale = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
-        dst.copy_from_slice(&[scale(src[0]), scale(src[1]), scale(src[2]), src[3]]);
-    }
-    Some(pixmap)
 }
 
 /// The picture laid into the viewport `(x, y, width, height)` by `preserveAspectRatio`.

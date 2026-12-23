@@ -380,3 +380,45 @@ fn convolutions_with_large_kernels() {
     let svg = format!("{SVG_OPEN}{}</svg>", convolution("15", 15 * 15, 4));
     Decode::new(svg.as_bytes()).limits(LIMITS).run().unwrap();
 }
+
+/// A gray picture of `side` x `side` pixels as an `image` element, 4 `side`^2 bytes when decoded for drawing.
+fn picture(id: &str, side: u32) -> String {
+    let gray = imagia::Image::from_u8(side, side, imagia::ColorType::Gray, vec![7; (side * side) as usize]).unwrap();
+    let png = gray.encode(imagia::Encode::Png).unwrap();
+    let url = png.iter().fold(String::new(), |mut url, byte| {
+        let _ = write!(url, "%{byte:02X}");
+        url
+    });
+    format!(r#"<image id="{id}" width="9" height="9" href="data:image/png,{url}"/>"#)
+}
+
+fn run_within(max_bytes: u64, body: &str) -> Result<imagia::Image, Error> {
+    let limits = Limits { max_bytes, ..LIMITS };
+    Decode::new(format!("{SVG_OPEN}{body}</svg>").as_bytes())
+        .format(Format::Svg)
+        .limits(limits)
+        .run()
+}
+
+#[test]
+fn embedded_pictures_share_the_byte_limit() {
+    const SIDE: u32 = 600;
+    let one_and_a_half = u64::from(SIDE * SIDE) * 4 * 3 / 2;
+    let first = picture("a", SIDE);
+    let uses = r##"<use href="#a" x="1"/>"##.repeat(50);
+    run_within(one_and_a_half, &format!("{first}{uses}")).unwrap();
+    let refused = |body: &str| {
+        let result = run_within(one_and_a_half, body);
+        assert!(matches!(result, Err(Error::LimitExceeded { .. })), "{result:?}");
+    };
+    let second = picture("b", SIDE);
+    refused(&format!("{first}{second}"));
+    refused(&picture("large", SIDE * 2));
+    let nested = format!("{SVG_OPEN}{second}</svg>")
+        .replace('%', "%25")
+        .replace('"', "'")
+        .replace('<', "&lt;");
+    let embedded = format!(r#"<image width="9" height="9" href="data:image/svg+xml,{nested}"/>"#);
+    run_within(one_and_a_half, &embedded).unwrap();
+    refused(&format!("{first}{embedded}"));
+}
