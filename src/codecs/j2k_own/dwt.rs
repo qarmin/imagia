@@ -2,7 +2,7 @@
 //! irreversible 9/7 on floats, in place on an interleaved signal (low-pass at even absolute positions).
 //! `parity` is the absolute position of the first sample modulo two (the tile-component origin `u0 & 1`).
 
-use crate::prelude::*;
+use crate::{avx2::with_avx2, prelude::*};
 
 /// Whole-sample symmetric extension: index of the sample that stands for position `i` (may lie outside `0..n`).
 fn mirror(i: isize, n: usize) -> usize {
@@ -18,21 +18,90 @@ fn mirror(i: isize, n: usize) -> usize {
     k as usize
 }
 
-/// Inverse reversible 5/3 on `x` (interleaved L/H), in place.
-pub(crate) fn inverse_53(x: &mut [i32], parity: usize) {
-    let n = x.len();
-    if n == 0 {
-        return;
-    }
-    if n == 1 {
+/// Inverse reversible 5/3 on `x` (interleaved L/H), in place; `halves` is room for as many samples.
+#[inline(always)]
+pub(crate) fn inverse_53(x: &mut [i32], parity: usize, halves: &mut [i32]) {
+    if x.len() <= 1 {
         if parity == 1 {
-            x[0] /= 2;
+            for v in x {
+                *v /= 2;
+            }
         }
         return;
     }
-    let first_even = parity & 1;
-    lift_with(x, first_even, step_even);
-    lift_with(x, 1 - first_even, step_odd);
+    in_halves(
+        x,
+        parity,
+        halves,
+        |v| v,
+        |v| v,
+        #[inline(always)]
+        |low, high| {
+            lift_half(low, high, parity == 0, step_even);
+            lift_half(high, low, parity == 1, step_odd);
+        },
+    );
+}
+
+/// Runs `lift(low, high)` on the two halves of the interleaved `x`, each contiguous in `halves`, so that the lifting
+/// steps vectorise; the samples of each half are scaled on the way.
+#[inline(always)]
+fn in_halves<T: Copy>(
+    x: &mut [T],
+    parity: usize,
+    halves: &mut [T],
+    scale_low: impl Fn(T) -> T,
+    scale_high: impl Fn(T) -> T,
+    lift: impl FnOnce(&mut [T], &mut [T]),
+) {
+    let (low, rest) = halves.split_at_mut(low_count(x.len(), parity));
+    let high = &mut rest[..x.len() - low.len()];
+    let pairs = x.len() / 2;
+    let (first, second): (&mut [T], &mut [T]) = if parity == 0 { (low, high) } else { (high, low) };
+    for ((&[x0, x1], a), b) in x.as_chunks::<2>().0.iter().zip(&mut *first).zip(&mut *second) {
+        *a = x0;
+        *b = x1;
+    }
+    if let (Some(a), &[last]) = (first.get_mut(pairs), x.as_chunks::<2>().1) {
+        *a = last;
+    }
+    let (low, high) = if parity == 0 { (first, second) } else { (second, first) };
+    for v in &mut *low {
+        *v = scale_low(*v);
+    }
+    for v in &mut *high {
+        *v = scale_high(*v);
+    }
+    lift(low, high);
+    let (first, second) = if parity == 0 { (low, high) } else { (high, low) };
+    let (both, last) = x.as_chunks_mut::<2>();
+    for ((pair, &a), &b) in both.iter_mut().zip(&*first).zip(&*second) {
+        *pair = [a, b];
+    }
+    if let (Some(&a), [last]) = (first.get(pairs), last) {
+        *last = a;
+    }
+}
+
+/// Applies `update(sample, left, right)` to one half of a signal with its neighbours in the `other` half, with the
+/// whole-sample symmetric extension at both ends; `leads` tells that the signal starts with a sample of `half`.
+#[inline(always)]
+fn lift_half<T: Copy>(half: &mut [T], other: &[T], leads: bool, update: impl Fn(T, T, T) -> T) {
+    let (Some(&first), Some(&last)) = (other.first(), other.last()) else {
+        return;
+    };
+    let half = match half.split_first_mut() {
+        Some((sample, rest)) if leads => {
+            *sample = update(*sample, first, first);
+            rest
+        }
+        _ => half,
+    };
+    let between = other.len() - 1;
+    lift_run(half, other, &other[1..], &update);
+    if let Some(sample) = half.get_mut(between) {
+        *sample = update(*sample, last, last);
+    }
 }
 
 /// Applies `update(sample, left, right)` to every second sample from `first` on, with the whole-sample symmetric extension
@@ -125,34 +194,36 @@ const DELTA: f32 = 0.443_506_85;
 const K: f32 = 1.230_174_1;
 
 fn lift(x: &mut [f32], first: usize, factor: f32) {
-    lift_with(x, first, |v, l, r| v + factor * (l + r));
+    lift_with(x, first, step_97(factor));
 }
 
-/// Inverse irreversible 9/7 on `x` (interleaved L/H), in place. Nominal gains of T.800 F.3.8: low-pass times K,
-/// high-pass times 1/K (openjp2 folds a factor of two into the high-pass instead and uses no band gain).
-pub(crate) fn inverse_97(x: &mut [f32], parity: usize) {
-    let n = x.len();
-    if n == 0 {
-        return;
-    }
-    let first_even = parity & 1;
-    let first_odd = 1 - first_even;
-    if n == 1 {
+/// Inverse irreversible 9/7 on `x` (interleaved L/H), in place; `halves` is room for as many samples. Nominal gains of
+/// T.800 F.3.8: low-pass times K, high-pass times 1/K (openjp2 folds a factor of two into the high-pass instead and uses
+/// no band gain).
+#[inline(always)]
+pub(crate) fn inverse_97(x: &mut [f32], parity: usize, halves: &mut [f32]) {
+    if x.len() <= 1 {
         if parity == 1 {
-            x[0] *= 0.5;
+            for v in x {
+                *v *= 0.5;
+            }
         }
         return;
     }
-    for i in (first_even..n).step_by(2) {
-        x[i] *= K;
-    }
-    for i in (first_odd..n).step_by(2) {
-        x[i] *= 1.0 / K;
-    }
-    lift(x, first_even, -DELTA);
-    lift(x, first_odd, -GAMMA);
-    lift(x, first_even, -BETA);
-    lift(x, first_odd, -ALPHA);
+    in_halves(
+        x,
+        parity,
+        halves,
+        |v| v * K,
+        |v| v * (1.0 / K),
+        #[inline(always)]
+        |low, high| {
+            lift_half(low, high, parity == 0, step_97(-DELTA));
+            lift_half(high, low, parity == 1, step_97(-GAMMA));
+            lift_half(low, high, parity == 0, step_97(-BETA));
+            lift_half(high, low, parity == 1, step_97(-ALPHA));
+        },
+    );
 }
 
 /// Forward irreversible 9/7, the exact inverse of `inverse_97`.
@@ -294,6 +365,7 @@ macro_rules! plane_forward {
 plane_forward!(forward_97_2d, forward_97, f32);
 
 const COLUMN_BLOCK: usize = 32;
+const LANES: usize = 8;
 
 /// Runs `lift` on blocks of `COLUMN_BLOCK` neighbouring columns (gathered into a row-major buffer so the vertical steps work on whole rows) and writes them back; blocks go to `threads` threads.
 fn vertical_blocks<T: Copy + Default + Send + Sync>(
@@ -333,6 +405,7 @@ fn step_odd(centre: i32, before: i32, after: i32) -> i32 {
     centre.wrapping_add(before.wrapping_add(after) >> 1)
 }
 
+#[inline(always)]
 fn vertical_53(buf: &mut [i32], bw: usize, parity: usize) {
     let h = buf.len() / bw;
     if h == 1 {
@@ -368,11 +441,35 @@ fn lift_row<T: Copy>(buf: &mut [T], bw: usize, i: usize, update: impl Fn(T, T, T
         }
     };
     let (ra, rb) = (row(a), row(b));
-    for ((c, &x), &y) in cur.iter_mut().zip(ra).zip(rb) {
-        *c = update(*c, x, y);
+    lift_run(cur, ra, rb, update);
+}
+
+/// `update(sample, before, after)` for whole runs. Eight results are finished before any of them is stored, because the
+/// compiler does not vectorise the plain loop (it cannot rule out that the three runs overlap).
+#[inline(always)]
+fn lift_run<T: Copy>(samples: &mut [T], before: &[T], after: &[T], update: impl Fn(T, T, T) -> T) {
+    let len = samples.len().min(before.len()).min(after.len());
+    let (chunks, rest) = samples[..len].as_chunks_mut::<LANES>();
+    let (chunks_before, rest_before) = before[..len].as_chunks::<LANES>();
+    let (chunks_after, rest_after) = after[..len].as_chunks::<LANES>();
+    for ((c, b), a) in chunks.iter_mut().zip(chunks_before).zip(chunks_after) {
+        *c = core::array::from_fn(
+            #[inline(always)]
+            |k| update(c[k], b[k], a[k]),
+        );
+    }
+    for ((c, &b), &a) in rest.iter_mut().zip(rest_before).zip(rest_after) {
+        *c = update(*c, b, a);
     }
 }
 
+#[inline(always)]
+fn step_97(factor: f32) -> impl Fn(f32, f32, f32) -> f32 {
+    #[inline(always)]
+    move |centre, before, after| centre + factor * (before + after)
+}
+
+#[inline(always)]
 fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
     let h = buf.len() / bw;
     let first_even = parity & 1;
@@ -398,26 +495,57 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
         (first_odd, -ALPHA),
     ] {
         for i in (first..h).step_by(2) {
-            lift_row(buf, bw, i, |c, a, b| c + factor * (a + b));
+            lift_row(buf, bw, i, step_97(factor));
         }
     }
 }
 
 /// Inverse of an interleaved plane: rows first, then columns (T.800 `2D_SR`); `threads` bounds the workers of both passes.
-pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
-    let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
+fn inverse_2d<T: Copy + Default + Send + Sync>(
+    plane: &mut [T],
+    w: usize,
+    h: usize,
+    threads: usize,
+    row_pass: impl Fn(&mut [T], &mut [T]) + Sync,
+    column_pass: impl Fn(&mut [T], usize) + Sync,
+) {
+    let width = w.max(1);
+    let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * width;
     crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {
-        rows.chunks_mut(w.max(1)).for_each(|row| inverse_53(row, parity.0));
+        with_avx2(|| {
+            let mut halves = vec![T::default(); w];
+            for row in rows.chunks_mut(width) {
+                row_pass(row, &mut halves);
+            }
+        });
     });
-    vertical_blocks(plane, w, h, threads, |buf, bw| vertical_53(buf, bw, parity.1));
+    vertical_blocks(plane, w, h, threads, |buf, bw| with_avx2(|| column_pass(buf, bw)));
+}
+
+pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
+    inverse_2d(
+        plane,
+        w,
+        h,
+        threads,
+        #[inline(always)]
+        |row, halves| inverse_53(row, parity.0, halves),
+        #[inline(always)]
+        |buf, bw| vertical_53(buf, bw, parity.1),
+    );
 }
 
 pub(crate) fn inverse_97_2d(plane: &mut [f32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
-    let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
-    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {
-        rows.chunks_mut(w.max(1)).for_each(|row| inverse_97(row, parity.0));
-    });
-    vertical_blocks(plane, w, h, threads, |buf, bw| vertical_97(buf, bw, parity.1));
+    inverse_2d(
+        plane,
+        w,
+        h,
+        threads,
+        #[inline(always)]
+        |row, halves| inverse_97(row, parity.0, halves),
+        #[inline(always)]
+        |buf, bw| vertical_97(buf, bw, parity.1),
+    );
 }
 
 #[cfg(test)]
@@ -443,7 +571,7 @@ mod tests {
             })
             .collect();
         let mut row = plane[..SIDE].to_vec();
-        inverse_53(&mut row, 0);
+        inverse_53(&mut row, 0, &mut [0; SIDE]);
         let mut column = plane[..SIDE].to_vec();
         vertical_53(&mut column, 1, 0);
         assert_eq!(row, column);
@@ -457,8 +585,27 @@ mod tests {
                 let original = signal(n, n as i32);
                 let mut x = original.clone();
                 forward_53(&mut x, parity);
-                inverse_53(&mut x, parity);
+                inverse_53(&mut x, parity, &mut vec![0; n]);
                 assert_eq!(x, original, "n {n} parity {parity}");
+            }
+        }
+    }
+
+    #[test]
+    fn rows_lifted_in_halves_equal_columns_bit_for_bit() {
+        for n in 1..70 {
+            for parity in 0..2 {
+                let row = signal(n, 5);
+                let (mut whole, mut column) = (row.clone(), row.clone());
+                inverse_53(&mut whole, parity, &mut vec![0; n]);
+                vertical_53(&mut column, 1, parity);
+                assert_eq!(whole, column, "5/3 n {n} parity {parity}");
+                let row: Vec<f32> = row.iter().map(|&v| v as f32 * 0.37).collect();
+                let (mut whole, mut column) = (row.clone(), row);
+                inverse_97(&mut whole, parity, &mut vec![0.0; n]);
+                vertical_97(&mut column, 1, parity);
+                let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&whole), bits(&column), "9/7 n {n} parity {parity}");
             }
         }
     }
@@ -479,7 +626,7 @@ mod tests {
                 let original: Vec<f32> = signal(n, 3).iter().map(|&v| v as f32).collect();
                 let mut x = original.clone();
                 forward_97(&mut x, parity);
-                inverse_97(&mut x, parity);
+                inverse_97(&mut x, parity, &mut vec![0.0; n]);
                 for (a, b) in x.iter().zip(&original) {
                     assert!((a - b).abs() < 1e-3, "n {n} parity {parity}: {a} vs {b}");
                 }

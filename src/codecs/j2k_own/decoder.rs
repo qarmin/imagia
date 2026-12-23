@@ -88,15 +88,20 @@ fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, u
     grid_rect(siz, siz.comps[c].dx << reduce, siz.comps[c].dy << reduce)
 }
 
-/// `round_ties_even` without the `rintf` call it compiles to on baseline x86-64: adding 1.5 * 2^23 leaves no fraction
-/// bits, so the FPU's round-to-nearest-even does the rounding (exact for magnitudes below 2^22).
-fn round_to_i32(v: f32) -> i32 {
+/// Every value of `row` rounded to the nearest integer (ties to even) plus `shift`. Adding 1.5 * 2^23 leaves no
+/// fraction bits, so the FPU does the rounding (exact for magnitudes below 2^22); `round_ties_even` would be a call of
+/// `rintf` on baseline x86-64. The check for the whole row keeps the loop free of branches, so it vectorises.
+fn round_row(row: &[f32], shift: i32, out: &mut [i32]) {
     const SHIFT: f32 = 12_582_912.0;
     const EXACT_BELOW: f32 = 4_194_304.0;
-    if v.abs() < EXACT_BELOW {
-        ((v + SHIFT) - SHIFT) as i32
+    if row.iter().fold(true, |exact, v| exact & (v.abs() < EXACT_BELOW)) {
+        for (o, &v) in out.iter_mut().zip(row) {
+            *o = ((v + SHIFT) - SHIFT) as i32 + shift;
+        }
     } else {
-        v.round_ties_even() as i32
+        for (o, &v) in out.iter_mut().zip(row) {
+            *o = (v.round_ties_even() as i32).saturating_add(shift);
+        }
     }
 }
 
@@ -374,13 +379,11 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
                     match &decoded.planes {
                         Planes::Int(p) => {
                             for (t, &v) in target.iter_mut().zip(&p[c][y * tw..(y + 1) * tw]) {
-                                *t = v + shift;
+                                *t = v.saturating_add(shift);
                             }
                         }
                         Planes::Float(p) => {
-                            for (t, &v) in target.iter_mut().zip(&p[c][y * tw..(y + 1) * tw]) {
-                                *t = round_to_i32(v) + shift;
-                            }
+                            round_row(&p[c][y * tw..(y + 1) * tw], shift, target);
                         }
                     }
                 }
@@ -425,7 +428,7 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
                     .samples
                     .iter()
                     .map(|&v| {
-                        palette.values[(v + source.shift).clamp(0, palette.entries as i32 - 1) as usize
+                        palette.values[v.saturating_add(source.shift).clamp(0, palette.entries as i32 - 1) as usize
                             * palette.columns.len()
                             + column]
                     })
@@ -464,14 +467,14 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
             return Ok(component
                 .samples
                 .iter()
-                .map(|&v| (v + shift).clamp(0, max) as u16)
+                .map(|&v| v.saturating_add(shift).clamp(0, max) as u16)
                 .collect());
         }
         let mut plane = Vec::with_capacity(width * height);
         for y in 0..height {
             let row = (y / channel.dy).min(component.h - 1) * component.w;
             for x in 0..width {
-                let v = component.samples[row + (x / channel.dx).min(component.w - 1)] + channel.shift;
+                let v = component.samples[row + (x / channel.dx).min(component.w - 1)].saturating_add(channel.shift);
                 plane.push(if channel.depth < precision {
                     let own_max = (1i64 << channel.depth) - 1;
                     ((i64::from(v).clamp(0, own_max) * i64::from(max) + own_max / 2) / own_max) as u16
@@ -542,4 +545,28 @@ pub(super) fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_rounded_to_even_and_huge_values_stay_huge() {
+        let small = [-2.5, -1.5, -0.5, 0.49, 0.5, 1.5, 2.5, 4_194_303.5, 127.501];
+        let mut out = [0; 9];
+        round_row(&small, 128, &mut out);
+        assert_eq!(out, [126, 126, 128, 128, 128, 130, 130, 4_194_432, 256]);
+        // one large value sends the whole row down the other path, with the same results
+        let mut out = [0; 10];
+        round_row(
+            &[-2.5, -1.5, -0.5, 0.49, 0.5, 1.5, 2.5, 4_194_303.5, 127.501, 5e6],
+            128,
+            &mut out,
+        );
+        assert_eq!(out, [126, 126, 128, 128, 128, 130, 130, 4_194_432, 256, 5_000_128]);
+        let mut out = [0; 3];
+        round_row(&[1e30, -1e30, 0.0], 128, &mut out);
+        assert_eq!(out, [i32::MAX, i32::MIN + 128, 128]);
+    }
 }
