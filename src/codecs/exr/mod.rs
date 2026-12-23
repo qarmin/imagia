@@ -549,6 +549,15 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             Err(error) => return Err(error),
         }
     }
+    if options.strict {
+        // the chunks of the smaller levels follow the ones of the full picture
+        let smaller = bytes.get(r.at..table_end).unwrap_or(&[]);
+        for entry in smaller.as_chunks::<8>().0 {
+            let at = usize::try_from(u64::from_le_bytes(*entry)).map_err(|_| corrupt("offset table"))?;
+            let (job, _) = parse_chunk(at)?;
+            data_end = data_end.max(job.packed.as_ptr() as usize - bytes.as_ptr() as usize + job.packed.len());
+        }
+    }
     if options.strict && !multipart && data_end < bytes.len() {
         return Err(corrupt("data after the last chunk"));
     }

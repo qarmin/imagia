@@ -32,7 +32,7 @@ impl Order {
     }
 }
 
-/// The file size field (unset when 0 or all ones) does not exceed the file; writers pad or round it down, so a longer file is accepted.
+/// The file size field (unset when 0 or all ones) does not exceed the file, unless the picture is complete: writers pad or round it down, and `ImageMagick` counts three samples per pixel whatever the file holds.
 pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
     let order = match bytes.get(..4) {
         Some(b"SDPX") => true,
@@ -48,7 +48,7 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
     } else {
         u32::from_le_bytes(field)
     };
-    if size != 0 && size != u32::MAX && size as usize > bytes.len() {
+    if size != 0 && size != u32::MAX && size as usize > bytes.len() && !parse(bytes)?.is_complete(bytes) {
         return Err(Error::corrupt(CODEC, "file is shorter than the size field").with_kind(crate::ErrorKind::Truncated));
     }
     Ok(())
@@ -67,6 +67,27 @@ struct Header {
     row_bytes: usize,
     offset: usize,
     data_offset: usize,
+}
+
+impl Header {
+    fn data_start(&self, file_len: usize) -> usize {
+        if self.data_offset > 0 && self.data_offset < file_len {
+            self.data_offset
+        } else {
+            self.offset
+        }
+    }
+
+    fn padded_row(&self) -> usize {
+        self.row_bytes.div_ceil(4) * 4
+    }
+
+    /// Whether every row is there, with or without padding to 32-bit words.
+    fn is_complete(&self, bytes: &[u8]) -> bool {
+        let available = bytes.len().saturating_sub(self.data_start(bytes.len()));
+        available == self.row_bytes.saturating_mul(self.height)
+            || available >= self.padded_row().saturating_mul(self.height)
+    }
 }
 
 /// Size and layout from the header alone, the same as [`decode`] gives.
@@ -143,6 +164,8 @@ fn parse(bytes: &[u8]) -> Result<Header> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let header = parse(bytes)?;
+    let (start, padded) = (header.data_start(bytes.len()), header.padded_row());
     let Header {
         order: o,
         width: w,
@@ -152,31 +175,21 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         packing,
         bits,
         row_bytes,
-        offset,
-        data_offset,
-    } = parse(bytes)?;
+        ..
+    } = header;
     let channels = color.channels();
     options.limits.check(w as u32, h as u32, channels, 2)?;
     let samples_per_row = w * channels;
-    let start = if data_offset > 0 && data_offset < bytes.len() {
-        data_offset
-    } else {
-        offset
-    };
     // writers differ on padding rows to 32-bit words (ImageMagick does for 8-bit, not for 16-bit): take the padded layout when the file is long enough
-    let padded = row_bytes.div_ceil(4) * 4;
     let declared_len = if options.partial { o.u32(bytes, 16) } else { 0 };
-    let row_stride = if bytes
-        .len()
-        .saturating_sub(start)
-        .max(declared_len.saturating_sub(start))
-        >= padded * h
+    let available = bytes.get(start..).unwrap_or_default();
+    let row_stride = if available.len() != row_bytes.saturating_mul(h)
+        && available.len().max(declared_len.saturating_sub(start)) >= padded.saturating_mul(h)
     {
         padded
     } else {
         row_bytes
     };
-    let available = bytes.get(start..).unwrap_or_default();
     let rows_read = if options.partial {
         if available.is_empty() {
             return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated));
