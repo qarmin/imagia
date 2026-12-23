@@ -107,7 +107,7 @@ pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(
     let frame = recon.finish(options.skip_loop_filters, options.threads);
     let check = match &hash {
         Some(expected) if !options.skip_loop_filters => {
-            if expected.compute_like(&frame) != *expected {
+            if !expected.matches(&frame) {
                 return Err(Error::HashMismatch(expected.kind()));
             }
             HashCheck::Verified(expected.kind())

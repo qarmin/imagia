@@ -14,8 +14,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let decoder = crate::codecs::heif::Decoder::new(
         bytes,
         crate::codecs::heif::hevc::HevcBackend {
+            verify_hash: options.strict,
             threads: options.threads,
-            ..Default::default()
         },
         limits,
     )

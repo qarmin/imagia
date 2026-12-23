@@ -16,6 +16,9 @@ from PIL import Image
 
 BLOCKS = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (200, 200, 50)]
 ALPHA = [255, 192, 128, 64]
+X265 = "log-level=error:crf=8:keyint=1"
+# The numbers of x265 for the kinds of decoded picture hash, and the pixel format to use each with.
+HASHES = (("md5", 1, "yuv420p"), ("crc", 2, "yuv420p10le"), ("checksum", 3, "yuv422p10le"))
 
 
 def blocks_png(path: Path, size: int, colours: list[tuple[int, int, int]]) -> None:
@@ -25,7 +28,7 @@ def blocks_png(path: Path, size: int, colours: list[tuple[int, int, int]]) -> No
     img.save(path)
 
 
-def encode(src: Path, out: Path, video_filter: str) -> None:
+def encode(src: str, out: Path, video_filter: str, x265: str = X265, *, generated: bool = False) -> None:
     subprocess.run(
         [
             "ffmpeg",
@@ -33,8 +36,9 @@ def encode(src: Path, out: Path, video_filter: str) -> None:
             "-loglevel",
             "error",
             "-y",
+            *(["-f", "lavfi"] if generated else []),
             "-i",
-            str(src),
+            src,
             "-vf",
             video_filter,
             "-c:v",
@@ -44,7 +48,7 @@ def encode(src: Path, out: Path, video_filter: str) -> None:
             "-frames:v",
             "1",
             "-x265-params",
-            "log-level=error:crf=8:keyint=1",
+            x265,
             str(out),
         ],
         check=True,
@@ -65,14 +69,17 @@ def main(out: Path) -> None:
             ("444_8bit", "yuv444p"),
             ("422_8bit", "yuv422p"),
         ):
-            encode(blocks, out / f"blocks_{name}.mp4", f"{rgb},format={pix_fmt}")
-        encode(blocks, out / "blocks_420_limited.mp4", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")
-        encode(blocks, out / "blocks_mono_8bit.mp4", "format=gray")
-        encode(alpha, out / "alpha_gray.mp4", "format=gray")
-        encode(blocks, out / "blocks_40x24.mp4", f"scale=40:24:flags=neighbor,{rgb},format=yuv420p")
+            encode(str(blocks), out / f"blocks_{name}.mp4", f"{rgb},format={pix_fmt}")
+        encode(str(blocks), out / "blocks_420_limited.mp4", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")
+        encode(str(blocks), out / "blocks_mono_8bit.mp4", "format=gray")
+        encode(str(alpha), out / "alpha_gray.mp4", "format=gray")
+        encode(str(blocks), out / "blocks_40x24.mp4", f"scale=40:24:flags=neighbor,{rgb},format=yuv420p")
         for i, colour in enumerate(BLOCKS):
             Image.new("RGB", (32, 32), colour).save(tmp / f"tile{i}.png")
-            encode(tmp / f"tile{i}.png", out / f"tile{i}.mp4", f"{rgb},format=yuv444p")
+            encode(str(tmp / f"tile{i}.png"), out / f"tile{i}.mp4", f"{rgb},format=yuv444p")
+        for name, number, pix_fmt in HASHES:
+            x265 = f"{X265}:crf=24:info=0:hash={number}"
+            encode("testsrc2=s=64x48", out / f"hash_{name}.mp4", f"format={pix_fmt}", x265, generated=True)
 
 
 if __name__ == "__main__":

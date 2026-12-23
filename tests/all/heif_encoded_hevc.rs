@@ -353,6 +353,61 @@ fn partial_grid_of_the_public_api() {
     assert_eq!((img.width(), img.height()), (64, 64));
 }
 
+/// The bytes of the slice data in the length-prefixed NAL units of an item, without the slice headers.
+fn slice_data(payload: &[u8]) -> Vec<usize> {
+    const SLICE_TYPES: core::ops::Range<u8> = 0..32;
+    const HEADER: usize = 12;
+    let mut at = 0;
+    let mut positions = Vec::new();
+    while let Some(length) = payload.get(at..at + 4) {
+        let length = u32::from_be_bytes(length.try_into().unwrap()) as usize;
+        let unit = at + 4..at + 4 + length;
+        if SLICE_TYPES.contains(&(payload[unit.start] >> 1 & 0x3F)) {
+            positions.extend(unit.clone().skip(HEADER));
+        }
+        at = unit.end;
+    }
+    positions
+}
+
+/// x265 computed the hashes, of 8 and 10-bit pictures and of planes of different sizes.
+#[test]
+fn strict_compares_pictures_with_the_hash_in_the_stream() {
+    for (name, mp4, chroma_counts) in [
+        ("MD5", fixture!("hash_md5"), true),
+        ("CRC", fixture!("hash_crc"), false),
+        ("checksum", fixture!("hash_checksum"), true),
+    ] {
+        let file = heic(mp4, (64, 48), Vec::new());
+        let decode = |file: &[u8], strict: bool| imagia::Decode::new(file).threads(1).strict(strict).run();
+        let original = decode(&file, true).unwrap();
+        assert_eq!(decode(&file, false).unwrap(), original, "{name}");
+
+        let payload = coded_item(mp4, *b"hvcC").payload;
+        let start = file.len() - payload.len();
+        let mut noticed = 0;
+        for position in slice_data(&payload) {
+            let mut damaged = file.clone();
+            damaged[start + position] ^= 0x10;
+            let Ok(picture) = decode(&damaged, false) else {
+                continue;
+            };
+            if picture == original {
+                continue;
+            }
+            match decode(&damaged, true) {
+                Ok(_) => assert!(!chroma_counts, "{name}: byte {position} changed the picture unnoticed"),
+                Err(error) => {
+                    assert!(error.to_string().contains("hash"), "{name}: {error}");
+                    noticed += 1;
+                }
+            }
+        }
+        // most damage ends in a decoding error, with or without strict
+        assert!(noticed > 5, "{name}: {noticed}");
+    }
+}
+
 /// An `iden` item (id 2) with the properties `own` over a coded item with the properties `source`.
 fn identity_derivation(source: &[Vec<u8>], own: &[Vec<u8>]) -> Vec<u8> {
     let item = coded_item(SIZE_40X24, *b"hvcC");

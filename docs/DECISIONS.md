@@ -97,7 +97,9 @@
 
 `Decode::strict` is a container check in `codecs/strict.rs` that runs before the decoder (PNG, JPEG, GIF, WebP), not a flag threaded through every decoder; other formats are as strict as the default decode, which already fails on truncated pixel data.
 
-The one exception is the own Huffman JPEG decoder: it pads a scan that runs out of data with zero bits like libjpeg-turbo, so a scan cut short and closed with an EOI passes every container check; strict reaches it as `dec::Damage::Reject` (the same switch as `partial`, `Damage::Keep`) and fails with "truncated scan" when padding was consumed. Camera-stream tools (frey-mediakit) count such frames as damaged.
+One exception is the own Huffman JPEG decoder: it pads a scan that runs out of data with zero bits like libjpeg-turbo, so a scan cut short and closed with an EOI passes every container check; strict reaches it as `dec::Damage::Reject` (the same switch as `partial`, `Damage::Keep`) and fails with "truncated scan" when padding was consumed. Camera-stream tools (frey-mediakit) count such frames as damaged.
+
+HEVC pictures of HEIC files are compared with the decoded picture hash (SEI message) of their stream in strict mode only, because hashing costs time and most files have none. Of a CRC hash only the luma value is compared: x265 writes wrong ones for chroma (`docs/EXTERNAL_DEPS.md`), and a sound file must not be reported as damaged.
 
 ## Threading
 - Threads are a runtime choice, never a cargo feature (the `threads` feature is gone): the same build decodes one picture with or without threads. Every call carries its own bound: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Limits::max_threads` for the HEIF/AVIF pipeline. 0 means all CPUs, 1 means no thread is ever spawned.
