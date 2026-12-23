@@ -68,6 +68,7 @@ impl Viewer {
         for path in &scan.changed {
             self.pictures.forget(path);
         }
+        self.pictures.forget_failed();
         let steps = std::mem::take(&mut self.steps_waiting);
         let next = match &self.target {
             // Its place now holds the one that followed.
@@ -84,6 +85,8 @@ impl Viewer {
         };
         match next {
             Some(path) => self.go_to(&path),
+            // A folder without pictures was opened.
+            None if self.target.is_none() => self.show_nothing(),
             None => Task::none(),
         }
     }

@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    panic::{self, AssertUnwindSafe},
     path::Path,
     sync::{
         Arc,
@@ -36,6 +37,17 @@ pub enum LoadError {
     Empty,
     #[error("the picture is too large to be decoded ahead")]
     Postponed,
+    #[error("the decoder panicked: {0}")]
+    Panicked(String),
+}
+
+/// A panic of a decoder counts as a failure: without any answer the picture would be waited for without end.
+pub fn caught<T>(work: impl FnOnce() -> Result<T, LoadError>) -> Result<T, LoadError> {
+    panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|payload| {
+        let message = payload.downcast_ref::<String>().map(String::as_str);
+        let message = message.or_else(|| payload.downcast_ref::<&str>().copied());
+        Err(LoadError::Panicked(message.unwrap_or("no message").to_owned()))
+    })
 }
 
 /// What a picture is decoded for.
@@ -208,4 +220,17 @@ pub fn png(path: &Path, memory: &Memory) -> Result<Vec<u8>, LoadError> {
     let (format, decode) = decode(&bytes, path, memory);
     let _reservation = memory.reserve(expected_pixels(&bytes, format, memory), &Cancel::default());
     Ok(decode.run()?.to_png()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_of_a_decoder_is_a_failure() {
+        let failed = caught::<()>(|| panic!("at {}", 7)).unwrap_err();
+        assert_eq!(failed.to_string(), "the decoder panicked: at 7");
+        let failed = caught::<()>(|| panic!("plain")).unwrap_err();
+        assert_eq!(failed.to_string(), "the decoder panicked: plain");
+    }
 }

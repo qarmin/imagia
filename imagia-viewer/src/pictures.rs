@@ -104,6 +104,11 @@ impl Pictures {
         self.entries.remove(path);
     }
 
+    /// What failed may work now: a file that was still being written, or not allowed to be read.
+    pub fn forget_failed(&mut self) {
+        self.entries.retain(|_, entry| entry.picture.error.is_none());
+    }
+
     pub fn was_crowded_out(&self, path: &Path) -> bool {
         self.crowded_out.contains(path)
     }
@@ -158,8 +163,10 @@ impl Pictures {
                     news,
                 })
             };
-            let ended = loader::load(&path, &assets, &memory, purpose, &cancel, |frame| {
-                sender.send(event(News::Frame(frame)));
+            let ended = loader::caught(|| {
+                loader::load(&path, &assets, &memory, purpose, &cancel, |frame| {
+                    sender.send(event(News::Frame(frame)));
+                })
             });
             event(match ended {
                 Err(LoadError::Postponed) => News::Postponed,

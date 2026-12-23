@@ -3,7 +3,10 @@
 use std::fs;
 
 use imagia_viewer::app::Msg;
-use zelazo::{app::Key, test::Selector};
+use zelazo::{
+    app::{FileDrop, Key},
+    test::Selector,
+};
 
 use crate::support::{BLUE, CTRL, Desk, RED, chord, corpus, pixel, png, press, shown_name, view};
 
@@ -144,4 +147,31 @@ fn a_small_file_that_claims_to_be_enormous_is_refused() {
     start.capacity = 3 << 30;
     let h = view(start);
     assert_eq!(shown_name(&h), "failed 1.bmp");
+}
+
+#[test]
+fn a_file_that_failed_is_tried_again_when_the_window_is_come_back_to() {
+    let desk = Desk::new(&[("1.png", b"\x89PNG\r\n\x1a\nnothing more".to_vec())]);
+    let path = desk.path("1.png");
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut h = desk.open("1.png");
+    assert_eq!(shown_name(&h), "failed 1.png");
+    desk.write("1.png", &png(100, 50, RED));
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(modified).unwrap();
+    h.send(Msg::Focused(true));
+    h.settle();
+    assert_eq!(shown_name(&h), "1.png");
+}
+
+#[test]
+fn an_empty_folder_dropped_on_the_window_leaves_no_picture_of_the_last_one() {
+    let desk = Desk::with_pictures(&["1.png"]);
+    let empty = Desk::new(&[]);
+    let mut h = desk.open("1.png");
+    h.send(Msg::Files(FileDrop::Dropped(vec![empty.dir.path().to_owned()])));
+    h.settle();
+    assert_eq!(shown_name(&h), "nothing");
+    press(&mut h, Key::Delete);
+    assert!(desk.path("1.png").exists());
 }
