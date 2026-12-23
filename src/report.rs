@@ -56,12 +56,9 @@ fn record_extent(extent: Extent) {
 
 /// Runs one of several attempts at a picture and gives the extent it recorded, so that it can be compared before [`keep_extent`].
 pub(crate) fn separately<T>(attempt: impl FnOnce() -> T) -> (T, Option<Extent>) {
-    let Some(outer) = EXTENT.with(Cell::get) else {
-        return (attempt(), None);
-    };
-    EXTENT.with(|cell| cell.set(Some(None)));
+    let outer = EXTENT.with(|cell| cell.replace(Some(None)));
     let result = attempt();
-    let extent = EXTENT.with(|cell| cell.replace(Some(outer))).flatten();
+    let extent = EXTENT.with(|cell| cell.replace(outer)).flatten();
     (result, extent)
 }
 

@@ -94,6 +94,14 @@ pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
     }
 }
 
+/// What a damaged or cut stream gives before it fails, at most `limit` bytes.
+pub(crate) fn decompress_partial(data: &[u8], limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = stream(&mut Reader { data, at: 0 }, &mut out, limit);
+    out.truncate(limit);
+    out
+}
+
 fn check_size(kind: u8) -> usize {
     match kind {
         0 => 0,
@@ -127,13 +135,14 @@ fn stream(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fai
         let delta = block_header(&body[1..])?;
         let data_start = r.at;
         let block_start = out.len();
-        lzma2(r, out, limit)?;
+        let read = lzma2(r, out, limit);
         if let Some(distance) = delta {
             let block = &mut out[block_start..];
             for i in distance..block.len() {
                 block[i] = block[i].wrapping_add(block[i - distance]);
             }
         }
+        read?;
         if out.len() >= limit {
             return Ok(());
         }

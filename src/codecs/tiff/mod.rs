@@ -12,6 +12,7 @@ mod encode;
 mod ifd;
 mod info;
 mod lzw;
+mod salvage;
 mod sgilog;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
@@ -75,6 +76,42 @@ struct Codec {
         allow(dead_code)
     )]
     options: DecodeOptions,
+}
+
+impl Codec {
+    fn ccitt_mode(&self) -> ccitt::Mode {
+        match self.compression {
+            2 => ccitt::Mode::ModifiedHuffman,
+            4 => ccitt::Mode::Group4,
+            _ if self.t4_options & 1 != 0 => ccitt::Mode::Group3TwoD,
+            _ => ccitt::Mode::Group3OneD,
+        }
+    }
+
+    /// Bytes of a decompressed strip or tile and of the rows that are stored together in it, with their number.
+    fn layout(&self, g: &Geometry, width: usize, rows: usize) -> ChunkLayout {
+        let (sub_h, sub_v) = self.subsampling;
+        let subsampled =
+            (sub_h, sub_v) != (1, 1) && !matches!(self.compression, 2..=4 | JPEG) && !embedded(self.compression);
+        let (unit_bytes, unit_rows) = if subsampled {
+            (width.div_ceil(sub_h) * (sub_h * sub_v + 2) * (g.bits / 8), sub_v)
+        } else {
+            (g.row_bytes(width), 1)
+        };
+        ChunkLayout {
+            subsampled,
+            unit_bytes,
+            unit_rows,
+            bytes: unit_bytes * rows.div_ceil(unit_rows),
+        }
+    }
+}
+
+struct ChunkLayout {
+    subsampled: bool,
+    unit_bytes: usize,
+    unit_rows: usize,
+    bytes: usize,
 }
 
 fn undo_predictor_8<const N: usize>(data: &mut [u8], row_bytes: usize, width: usize) {
@@ -175,32 +212,41 @@ fn undo_predictor(data: &mut [u8], g: &Geometry, row_bytes: usize, width: usize,
 }
 
 fn packbits(data: &[u8], expected: usize) -> Result<Vec<u8>> {
+    match packbits_partial(data, expected) {
+        (out, true) => Ok(out),
+        (_, false) => Err(corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated)),
+    }
+}
+
+/// The unpacked bytes and whether the last run was complete.
+fn packbits_partial(data: &[u8], expected: usize) -> (Vec<u8>, bool) {
     let mut out = Vec::with_capacity(expected);
     let mut at = 0;
+    let mut complete = true;
     while at < data.len() && out.len() < expected {
         let n = data[at] as i8;
         at += 1;
         match n {
             0..=127 => {
                 let n = n as usize + 1;
-                out.extend_from_slice(
-                    data.get(at..at + n)
-                        .ok_or_else(|| corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated))?,
-                );
+                let literals = &data[at..(at + n).min(data.len())];
+                complete = literals.len() == n;
+                out.extend_from_slice(literals);
                 at += n;
             }
             -127..=-1 => {
-                let b = *data
-                    .get(at)
-                    .ok_or_else(|| corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated))?;
+                if let Some(&b) = data.get(at) {
+                    out.resize(out.len() + (1 - i16::from(n)) as usize, b);
+                } else {
+                    complete = false;
+                }
                 at += 1;
-                out.resize(out.len() + (1 - i16::from(n)) as usize, b);
             }
             -128 => {}
         }
     }
     out.truncate(expected);
-    Ok(out)
+    (out, complete)
 }
 
 #[cfg(feature = "jpeg")]
@@ -306,15 +352,7 @@ const fn has_predictor(compression: u64) -> bool {
 }
 
 fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize, rows: usize) -> Result<Vec<u8>> {
-    let row_bytes = g.row_bytes(width);
-    let (sub_h, sub_v) = codec.subsampling;
-    let subsampled =
-        (sub_h, sub_v) != (1, 1) && !matches!(codec.compression, 2..=4 | 7) && !embedded(codec.compression);
-    let expected = if subsampled {
-        width.div_ceil(sub_h) * rows.div_ceil(sub_v) * (sub_h * sub_v + 2) * (g.bits / 8)
-    } else {
-        row_bytes * rows
-    };
+    let expected = codec.layout(g, width, rows).bytes;
     let reversed;
     let data = if codec.reverse_bits && codec.compression != JPEG {
         reversed = data.iter().map(|b| b.reverse_bits()).collect::<Vec<_>>();
@@ -322,7 +360,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     } else {
         data
     };
-    let mut raw = match codec.compression {
+    let raw = match codec.compression {
         1 => data.to_vec(),
         LZW => lzw::decode(data, expected)?,
         DEFLATE | DEFLATE_OLD => match crate::codecs::inflate_zlib_with_limit(data, expected) {
@@ -338,14 +376,8 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
             if g.bits != 1 || g.per_chunk != 1 {
                 return Err(corrupt("CCITT needs 1-bit samples"));
             }
-            let mode = match codec.compression {
-                2 => ccitt::Mode::ModifiedHuffman,
-                4 => ccitt::Mode::Group4,
-                _ if codec.t4_options & 1 != 0 => ccitt::Mode::Group3TwoD,
-                _ => ccitt::Mode::Group3OneD,
-            };
             // libtiff stores black as 1 whatever the photometric says
-            ccitt::decode(data, width, rows, mode)?
+            ccitt::decode(data, width, rows, codec.ccitt_mode(), codec.options.strict)?
         }
         #[cfg(feature = "jpeg")]
         JPEG => return jpeg_chunk(codec, ifd, data, g, width, rows),
@@ -361,12 +393,18 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     if raw.len() < expected {
         return Err(corrupt("short chunk").with_kind(crate::ErrorKind::Truncated));
     }
-    raw.truncate(expected);
-    if subsampled {
+    finish_chunk(codec, g, raw, width, rows)
+}
+
+/// Decompressed data of at least the expected size to plain samples.
+fn finish_chunk(codec: &Codec, g: &Geometry, mut raw: Vec<u8>, width: usize, rows: usize) -> Result<Vec<u8>> {
+    let layout = codec.layout(g, width, rows);
+    raw.truncate(layout.bytes);
+    if layout.subsampled {
         return Ok(upsample_ycbcr(&raw, width, rows, codec.subsampling, g.bits / 8));
     }
     if has_predictor(codec.compression) {
-        undo_predictor(&mut raw, g, row_bytes, width, codec.predictor)?;
+        undo_predictor(&mut raw, g, layout.unit_bytes, width, codec.predictor)?;
     }
     Ok(raw)
 }
@@ -448,6 +486,8 @@ struct ChunkJob<'a> {
     chunk_w: usize,
     chunk_rows: usize,
     data: &'a [u8],
+    /// The file ends inside the data.
+    cut: bool,
 }
 
 fn chunk_job<'a>(
@@ -487,9 +527,10 @@ fn chunk_job<'a>(
     } else {
         count
     };
-    let data = offset
-        .checked_add(count)
-        .and_then(|end| bytes.get(offset..end))
+    let whole = offset.checked_add(count).and_then(|end| bytes.get(offset..end));
+    let rest = || bytes.get(offset..).filter(|d| codec.options.partial && !d.is_empty());
+    let data = whole
+        .or_else(rest)
         .ok_or_else(|| corrupt("strip or tile outside the file").with_kind(crate::ErrorKind::Truncated))?;
     Ok(ChunkJob {
         plane,
@@ -501,6 +542,7 @@ fn chunk_job<'a>(
         chunk_w,
         chunk_rows,
         data,
+        cut: whole.is_none(),
     })
 }
 
@@ -569,6 +611,7 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
     let batch = crate::threading::resolve(codec.options.threads).clamp(1, 16);
     let partial = codec.options.partial;
     let mut failed = 0;
+    let mut damaged = false;
     let mut first_failed = usize::MAX;
     let mut first = 0;
     while first < total {
@@ -584,16 +627,22 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
                 Err(e) => return Err(e),
             }
         }
-        let decode = |job: &ChunkJob| decompress(codec, c.ifd, g, job.data, job.chunk_w, job.chunk_rows);
+        let decode = |job: &ChunkJob| salvage::chunk(codec, c.ifd, g, job);
         let big_enough = jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16;
-        let raws: Vec<Result<Vec<u8>>> =
+        let raws: Vec<Result<salvage::Chunk>> =
             crate::threading::map_parallel(&jobs, if big_enough { batch } else { 1 }, decode);
         for (job, raw) in jobs.iter().zip(raws) {
             match raw {
-                Ok(raw) => match sink {
-                    Sink::Planes(planes) => place_chunk(g, job, &raw, &mut planes[job.plane]),
-                    Sink::Words(words) => place_chunk_words(g, job, &raw, words),
-                },
+                Ok(chunk) => {
+                    if let Some(valid) = chunk.damaged_after {
+                        damaged = true;
+                        first_failed = first_failed.min(job.y0 + valid);
+                    }
+                    match sink {
+                        Sink::Planes(planes) => place_chunk(g, job, &chunk.raw, &mut planes[job.plane]),
+                        Sink::Words(words) => place_chunk_words(g, job, &chunk.raw, words),
+                    }
+                }
                 Err(_) if partial => {
                     failed += 1;
                     first_failed = first_failed.min(job.y0);
@@ -606,7 +655,7 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
     if failed > 0 && failed == total {
         return Err(corrupt("no strip or tile could be decoded"));
     }
-    if failed > 0 {
+    if failed > 0 || damaged {
         let valid_rows = first_failed.min(g.height);
         crate::report::record_rows(valid_rows, g.height);
     }

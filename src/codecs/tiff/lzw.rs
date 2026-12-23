@@ -10,6 +10,14 @@ fn bad() -> Error {
 /// Every table entry is the string of its prefix code plus the first byte of the next string, so it sits contiguously
 /// in the output at `offsets[code]` and is expanded with one copy.
 pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
+    match decode_partial(data, expected) {
+        (out, None) => Ok(out),
+        (_, Some(damage)) => Err(damage),
+    }
+}
+
+/// What the stream gives before its first bad code, and the error of that code.
+pub(super) fn decode_partial(data: &[u8], expected: usize) -> (Vec<u8>, Option<Error>) {
     const MAX_STRING: usize = 4096;
     let mut out = vec![0u8; expected + MAX_STRING];
     let mut pos = 0usize;
@@ -25,7 +33,7 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         while count < width {
             let Some(&b) = data.get(at) else {
                 out.truncate(pos);
-                return Ok(out);
+                return (out, None);
             };
             bits = if old {
                 bits | u32::from(b) << count
@@ -54,7 +62,8 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         }
         let Some((prev, prev_start)) = previous else {
             if code > 255 {
-                return Err(bad());
+                out.truncate(pos.min(expected));
+                return (out, Some(bad()));
             }
             out[pos] = code as u8;
             previous = Some((code, pos));
@@ -76,7 +85,8 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
             out[pos + l] = out[pos];
             pos += l + 1;
         } else {
-            return Err(bad());
+            out.truncate(pos.min(expected));
+            return (out, Some(bad()));
         }
         if next < 4096 {
             offsets[next] = prev_start;
@@ -93,7 +103,7 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         previous = Some((code, start));
     }
     out.truncate(expected);
-    Ok(out)
+    (out, None)
 }
 
 #[cfg(test)]
