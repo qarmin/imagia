@@ -143,7 +143,11 @@ mod tests {
 
     /// Checks `selector` against `expected` for every child, asking in several orders with one cache.
     fn check(names: &[&str], selector: &str, expected: impl Fn(usize) -> bool) {
-        let children: String = names.iter().map(|name| format!("<{name}/><!-- -->text")).collect();
+        let children = names
+            .iter()
+            .map(|name| format!("<{name}/><!-- -->text"))
+            .collect::<Vec<_>>()
+            .concat();
         let text = format!("<svg><g><a/><x/></g><g>{children}</g><g><b/></g></svg>");
         let doc = Document::parse(&text).unwrap();
         let css = format!("{selector} {{ fill: red }}");
