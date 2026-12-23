@@ -4,7 +4,10 @@
 use alloc::borrow::Cow;
 use core::fmt;
 
-use super::stream::{ESCAPE, MAX_HEX_DIGITS};
+use super::{
+    siblings::{Direction, Outcome, SiblingCache, SiblingPosition},
+    stream::{ESCAPE, MAX_HEX_DIGITS},
+};
 
 const ID: &str = "id";
 
@@ -183,6 +186,9 @@ pub trait Element: Sized {
     fn has_local_name(&self, name: &str) -> bool;
     fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool;
     fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool;
+    fn parent_id(&self) -> u32;
+    fn position(&self) -> SiblingPosition;
+    fn siblings(&self) -> &SiblingCache;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -230,7 +236,11 @@ impl HasRelation {
             Self::Child => children(element).any(|c| any(&c)),
             Self::AdjacentSibling => element.next_sibling_element().is_some_and(|e| any(&e)),
             Self::GeneralSibling => {
-                core::iter::successors(element.next_sibling_element(), Element::next_sibling_element).any(|e| any(&e))
+                let exhausted = Outcome::TryNextCandidate;
+                let outcome = SiblingCache::walk(list.as_ptr(), element, Direction::Forward, exhausted, |e| {
+                    any(e).then_some(Outcome::Matched)
+                });
+                outcome == Outcome::Matched
             }
             Self::Descendant => {
                 let mut open: Vec<E> = element.first_child_element().into_iter().collect();
@@ -359,45 +369,27 @@ impl Selector<'_> {
         if !match_selector(&component.selector, element) {
             return Outcome::TryNextCandidate;
         }
-        let step: fn(&E) -> Option<E> = match component.combinator {
-            Combinator::None => return Outcome::Matched,
-            Combinator::Descendant | Combinator::Child => E::parent_element,
-            Combinator::AdjacentSibling | Combinator::GeneralSibling => E::prev_sibling_element,
-        };
-        let mut candidate = step(element);
-        while let Some(e) = candidate {
-            let outcome = self.outcome(idx - 1, &e);
-            match (outcome, component.combinator) {
-                (Outcome::Matched | Outcome::Hopeless, _) | (_, Combinator::AdjacentSibling) => return outcome,
-                (_, Combinator::Child) | (Outcome::TryNextAncestor, Combinator::GeneralSibling) => {
-                    return Outcome::TryNextAncestor;
-                }
-                _ => {}
-            }
-            candidate = step(&e);
-        }
+        let previous = |e: &E| self.outcome(idx - 1, e);
         match component.combinator {
-            Combinator::AdjacentSibling | Combinator::GeneralSibling => Outcome::TryNextAncestor,
-            _ => Outcome::Hopeless,
+            Combinator::None => Outcome::Matched,
+            Combinator::Child => match element.parent_element().map(|e| previous(&e)) {
+                Some(Outcome::TryNextCandidate) => Outcome::TryNextAncestor,
+                outcome => outcome.unwrap_or(Outcome::Hopeless),
+            },
+            Combinator::AdjacentSibling => element
+                .prev_sibling_element()
+                .map_or(Outcome::TryNextAncestor, |e| previous(&e)),
+            Combinator::Descendant => core::iter::successors(element.parent_element(), Element::parent_element)
+                .map(|e| previous(&e))
+                .find(|outcome| matches!(outcome, Outcome::Matched | Outcome::Hopeless))
+                .unwrap_or(Outcome::Hopeless),
+            Combinator::GeneralSibling => {
+                let exhausted = Outcome::TryNextAncestor;
+                SiblingCache::walk(component, element, Direction::Backward, exhausted, |e| {
+                    Some(previous(e)).filter(|outcome| *outcome != Outcome::TryNextCandidate)
+                })
+            }
         }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Outcome {
-    Matched,
-    /// Another sibling or ancestor in place of this element may still match.
-    TryNextCandidate,
-    /// No sibling can match, only another ancestor.
-    TryNextAncestor,
-    /// The elements to choose from ran out: no other choice further right leaves more of them.
-    Hopeless,
-}
-
-fn nth_step<E: Element>(kind: NthKind, element: &E) -> Option<E> {
-    match kind {
-        NthKind::LastChild => element.next_sibling_element(),
-        _ => element.prev_sibling_element(),
     }
 }
 
@@ -441,12 +433,11 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
                 if !in_list(element) {
                     return false;
                 }
-                let mut position = 1i64;
-                let mut sibling = nth_step(*kind, element);
-                while let Some(e) = sibling {
-                    position += i64::from(in_list(&e));
-                    sibling = nth_step(*kind, &e);
-                }
+                let direction = match kind {
+                    NthKind::LastChild => Direction::Forward,
+                    _ => Direction::Backward,
+                };
+                let position = SiblingCache::position_among(list.as_ptr(), element, direction, in_list);
                 if !nth.matches(position) {
                     return false;
                 }

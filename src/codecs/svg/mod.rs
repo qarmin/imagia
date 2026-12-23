@@ -40,6 +40,7 @@ mod tree;
 mod units;
 pub(crate) use units::Metrics;
 mod viewbox;
+mod xml_element;
 
 pub use api::{SvgBox, SvgElement, SvgFit, SvgGlyphBox, SvgTree};
 pub use options::{SvgOptions, SvgResolver};

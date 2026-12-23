@@ -222,3 +222,22 @@ fn deep_documents_do_not_overflow_the_stack() {
         let _ = Decode::new(svg.as_bytes()).run();
     }
 }
+
+#[test]
+fn rules_about_siblings_take_linear_time() {
+    let rects = "<rect/>".repeat(60_000);
+    for selector in [
+        "rect:nth-child(odd)",
+        "rect:nth-last-of-type(odd)",
+        "rect:nth-child(odd of rect)",
+        "circle ~ rect",
+        "rect:has(~ circle)",
+    ] {
+        quick(
+            &format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><style>{selector} {{ fill: lime }}</style>{rects}</svg>"#
+            ),
+            selector,
+        );
+    }
+}

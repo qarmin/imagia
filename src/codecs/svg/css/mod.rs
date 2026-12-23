@@ -4,11 +4,13 @@ use core::fmt;
 
 mod selector;
 mod selector_parse;
+mod siblings;
 mod stream;
 mod tokenizer;
 
 pub(super) use selector::*;
 use selector_parse::parse;
+pub(super) use siblings::{SiblingCache, SiblingPosition};
 pub(super) use stream::Stream;
 
 const IMPORTANT: &str = "important";
@@ -39,12 +41,13 @@ pub struct Rule<'a> {
     pub selector: Selector<'a>,
     pub declarations: Vec<Declaration<'a>>,
 }
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct StyleSheet<'a> {
     pub rules: Vec<Rule<'a>>,
     pub keyframes: Vec<Keyframes<'a>>,
     /// The declarations of every `@font-face` rule.
     pub font_faces: Vec<Vec<Declaration<'a>>>,
+    pub siblings: SiblingCache,
 }
 
 /// An `@keyframes` rule: frames at offsets 0 to 1, in source order.
@@ -60,9 +63,11 @@ impl<'a> StyleSheet<'a> {
             rules: Vec::new(),
             keyframes: Vec::new(),
             font_faces: Vec::new(),
+            siblings: SiblingCache::default(),
         }
     }
     pub fn parse_more(&mut self, text: &'a str) {
+        self.siblings = SiblingCache::default();
         let mut s = Stream::from(text);
 
         if s.skip_spaces_and_comments().is_err() {
