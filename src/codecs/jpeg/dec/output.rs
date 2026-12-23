@@ -19,6 +19,8 @@ pub(crate) enum Target {
     Cmyk,
     /// The four components of a stream interleaved as stored: no YCCK conversion, the Adobe inversion kept.
     CmykStored,
+    /// The three components of a stream at the output size, interleaved as stored.
+    YccStored,
 }
 
 impl Target {
@@ -76,6 +78,13 @@ fn unreachable_image() -> Image {
     Image::from_u8(1, 1, ColorType::Gray, vec![0]).unwrap_or_else(|_| unreachable!())
 }
 
+#[inline(always)]
+fn interleave_three(first: &[u8], second: &[u8], third: &[u8], out: &mut [u8]) {
+    for (((px, &a), &b), &c) in out.as_chunks_mut::<3>().0.iter_mut().zip(first).zip(second).zip(third) {
+        *px = [a, b, c];
+    }
+}
+
 /// Turns finished MCU rows into output rows, one MCU row behind the decoder (fancy upsampling looks one chroma
 /// row ahead).
 pub(super) struct Output {
@@ -88,6 +97,8 @@ pub(super) struct Output {
     pub(super) gray: bool,
     /// Three components stored as RGB (Adobe transform 0): copied, not converted.
     pub(super) rgb: bool,
+    /// [`Target::YccStored`]: three components upsampled, but not converted.
+    pub(super) keep_ycc: bool,
     /// [`Target::Rgba`]: every row is made gray or RGB in `staging`, then widened into `pixels`.
     pub(super) rgba: bool,
     pub(super) staging: Vec<u8>,
@@ -144,6 +155,7 @@ impl Output {
             luma_strip: self.luma_strip,
             gray: self.gray,
             rgb: self.rgb,
+            keep_ycc: self.keep_ycc,
             rgba: self.rgba,
             staging: self.staging.clone(),
             do_fancy: self.do_fancy,
@@ -199,10 +211,7 @@ impl Output {
             if self.gray {
                 row.copy_from_slice(yrow);
             } else if self.rgb {
-                let (g, b) = (&comps[1].row(y)[..w], &comps[2].row(y)[..w]);
-                for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                    *px = [yrow[x], g[x], b[x]];
-                }
+                interleave_three(yrow, &comps[1].row(y)[..w], &comps[2].row(y)[..w], row);
             } else {
                 for k in 0..2 {
                     let (he, ve) = self.expand[k + 1];
@@ -216,7 +225,12 @@ impl Output {
                         &mut self.scratch,
                     );
                 }
-                ycc_to_rgb::<AVX2>(yrow, &self.rows[0][..w], &self.rows[1][..w], row);
+                let (cb, cr) = (&self.rows[0][..w], &self.rows[1][..w]);
+                if self.keep_ycc {
+                    interleave_three(yrow, cb, cr, row);
+                } else {
+                    ycc_to_rgb::<AVX2>(yrow, cb, cr, row);
+                }
             }
             if self.rgba {
                 widen_to_rgba(

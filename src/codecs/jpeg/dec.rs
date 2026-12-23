@@ -1005,6 +1005,7 @@ fn prepare(
         luma_strip: frame.comps[0].strip_rows,
         gray,
         rgb,
+        keep_ycc: target == Target::YccStored,
         rgba,
         staging: if rgba || cmyk.is_some() {
             vec![0; out_w * color_channels]

@@ -218,7 +218,7 @@ fn is_arithmetic(bytes: &[u8]) -> bool {
 
 /// Ink amounts of a four-component 8-bit JPEG (CMYK or YCCK) without the conversion to RGB.
 pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
-    match own_inks(bytes, limits, false, dec::Target::Cmyk) {
+    match own_samples(bytes, limits, false, dec::Target::Cmyk) {
         Err(Error::Unsupported { .. }) => wide::decode_cmyk(bytes, limits),
         other => other,
     }
@@ -231,17 +231,17 @@ pub(crate) fn decode_stored_inks(
     limits: &crate::Limits,
     partial: bool,
 ) -> Result<(usize, usize, Vec<u8>)> {
-    own_inks(bytes, limits, partial, dec::Target::CmykStored)
+    own_samples(bytes, limits, partial, dec::Target::CmykStored)
 }
 
-/// The four components of a stream as the own decoder reads them, as `target` (`Cmyk` or `CmykStored`) asks.
-pub(super) fn own_inks(
+/// The samples of a stream as the own decoder reads them, in the form `target` asks for.
+pub(super) fn own_samples(
     bytes: &[u8],
     limits: &crate::Limits,
     partial: bool,
     target: dec::Target,
 ) -> Result<(usize, usize, Vec<u8>)> {
-    own_inks_scaled(bytes, crate::Scale::Full, limits, partial, target)
+    own_samples_scaled(bytes, crate::Scale::Full, limits, partial, target)
 }
 
 /// 8-bit ink amounts of a CMYK or YCCK JPEG at `scale` (the reduced IDCT, as for RGB): width, height and samples.
@@ -251,10 +251,10 @@ pub(crate) fn decode_cmyk_scaled(
     limits: &crate::Limits,
     partial: bool,
 ) -> Result<(usize, usize, Vec<u8>)> {
-    own_inks_scaled(bytes, scale, limits, partial, dec::Target::Cmyk)
+    own_samples_scaled(bytes, scale, limits, partial, dec::Target::Cmyk)
 }
 
-fn own_inks_scaled(
+fn own_samples_scaled(
     bytes: &[u8],
     scale: crate::Scale,
     limits: &crate::Limits,
@@ -278,7 +278,7 @@ pub(crate) fn decode_cmyk16(
     limits: &crate::Limits,
     partial: bool,
 ) -> Result<(usize, usize, u32, Vec<u16>)> {
-    match own_inks(bytes, limits, partial, dec::Target::Cmyk) {
+    match own_samples(bytes, limits, partial, dec::Target::Cmyk) {
         Ok((w, h, inks)) => Ok((w, h, 8, inks.into_iter().map(u16::from).collect())),
         Err(Error::Unsupported { .. }) => wide::decode_cmyk16(bytes, limits, partial),
         Err(e) => Err(e),

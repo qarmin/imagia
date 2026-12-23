@@ -61,27 +61,38 @@ fn gray_and_converted_rgb_are_what_decode_gives() {
 
 #[test]
 fn stored_ycbcr_converts_to_about_the_rgb_of_decode() {
-    let bytes = jpeg(&picture(ColorType::Rgb), Subsampling::S444);
-    let rgb = imagia::decode(&bytes).unwrap();
-    let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Stored).unwrap();
-    assert_eq!(stored.components, 3);
-    assert_ne!(stored.data, rgb.as_u8().unwrap(), "the samples stay YCbCr");
-    for (ycc, rgb) in stored
-        .data
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .zip(rgb.as_u8().unwrap().as_chunks::<3>().0)
-    {
-        let (y, cb, cr) = (f32::from(ycc[0]), f32::from(ycc[1]) - 128.0, f32::from(ycc[2]) - 128.0);
-        let converted = [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb];
-        for (value, expected) in converted.into_iter().zip(rgb) {
-            assert!(
-                (value.clamp(0.0, 255.0) - f32::from(*expected)).abs() <= 3.0,
-                "{ycc:?} -> {rgb:?}"
-            );
+    for subsampling in [Subsampling::S444, Subsampling::S422, Subsampling::S420] {
+        let bytes = jpeg(&picture(ColorType::Rgb), subsampling);
+        let rgb = imagia::decode(&bytes).unwrap();
+        let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Stored).unwrap();
+        assert_eq!(stored.components, 3);
+        assert_ne!(stored.data, rgb.as_u8().unwrap(), "the samples stay YCbCr");
+        for (ycc, rgb) in stored
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(rgb.as_u8().unwrap().as_chunks::<3>().0)
+        {
+            let (y, cb, cr) = (f32::from(ycc[0]), f32::from(ycc[1]) - 128.0, f32::from(ycc[2]) - 128.0);
+            let converted = [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb];
+            for (value, expected) in converted.into_iter().zip(rgb) {
+                assert!(
+                    (value.clamp(0.0, 255.0) - f32::from(*expected)).abs() <= 3.0,
+                    "{ycc:?} -> {rgb:?}"
+                );
+            }
         }
     }
+}
+
+/// The fixture holds the YCbCr samples Pillow 12.1.1 gets from libjpeg-turbo (`Image.draft("YCbCr", size)`).
+#[test]
+fn stored_ycbcr_equals_the_samples_of_libjpeg() {
+    let bytes = include_bytes!("../data/progressive-420-q95.jpg");
+    let stored = imagia::decode_jpeg_components(bytes, YccOutput::Stored).unwrap();
+    assert_eq!((stored.width, stored.height, stored.components), (61, 37, 3));
+    assert!(stored.data == include_bytes!("../data/progressive-420-q95.ycc"));
 }
 
 #[test]
