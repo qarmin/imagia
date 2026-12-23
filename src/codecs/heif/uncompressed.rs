@@ -67,7 +67,7 @@ fn layout(unc: &UncC, cmpd: &[u16]) -> Result<Layout> {
             PADDING => Role::Skip,
             _ => return Err(Error::Unsupported("unci component type")),
         };
-        if c.format != 0 || c.bit_depth > 16 {
+        if c.format != 0 || !(1..=16).contains(&c.bit_depth) {
             return Err(Error::Unsupported("unci sample format"));
         }
         comps.push(Comp {
@@ -453,11 +453,10 @@ pub fn decompress(
                     usize::try_from(size).map_err(|_| Error::Invalid("icbr"))?,
                 );
                 let base = usize::try_from(item_file_offset).map_err(|_| Error::Invalid("icbr"))?;
-                let start = if offset >= base && offset - base + size <= item.len() {
-                    offset - base
-                } else {
-                    offset
-                };
+                let start = offset
+                    .checked_sub(base)
+                    .filter(|start| start.checked_add(size).is_some_and(|end| end <= item.len()))
+                    .unwrap_or(offset);
                 unit(
                     item.get(start..start.checked_add(size).ok_or(Error::Invalid("icbr"))?)
                         .ok_or(Error::Invalid("icbr range outside of item"))?,
@@ -623,6 +622,16 @@ mod tests {
         );
     }
 
+    /// `component_bit_depth_minus_one` 255, 256 bits, is 0 in a byte.
+    #[test]
+    fn component_depths_outside_the_supported_range_are_refused() {
+        for depth in [0, 17, 32] {
+            let components = [(depth, 0), (8, 0), (8, 0)];
+            decode(&unc(1, &components), &[RED, GREEN, BLUE], 1, 1, &[0; 16]).unwrap_err();
+            decode(&unc(1, &components), &[ALPHA, MONO, PADDING], 1, 1, &[0; 16]).unwrap_err();
+        }
+    }
+
     #[test]
     fn truncated_data_is_an_error() {
         decode(&unc(1, &[(8, 1); 3]), &[RED, GREEN, BLUE], 2, 2, &[0; 5]).unwrap_err();
@@ -635,6 +644,24 @@ mod tests {
         let b = miniz_oxide::deflate::compress_to_vec_zlib(&[4, 5], 6);
         let data = [a, b].concat();
         assert_eq!(decompress(*b"zlib", &data, None, 0, 1024).unwrap(), vec![1, 2, 3, 4, 5]);
+    }
+
+    #[cfg(feature = "unci-compression")]
+    #[test]
+    fn compressed_units_are_found_by_file_and_by_item_position() {
+        let a = miniz_oxide::deflate::compress_to_vec_zlib(&[1, 2, 3], 6);
+        let b = miniz_oxide::deflate::compress_to_vec_zlib(&[4, 5], 6);
+        let (first, second) = (a.len() as u64, b.len() as u64);
+        let data = [a, b].concat();
+        let units = |ranges: &[(u64, u64)], item_at| decompress(*b"zlib", &data, Some(ranges), item_at, 1024);
+        assert_eq!(units(&[(first, second), (0, first)], 100).unwrap(), [4, 5, 1, 2, 3]);
+        assert_eq!(
+            units(&[(100, first), (100 + first, second)], 100).unwrap(),
+            [1, 2, 3, 4, 5]
+        );
+        for outside in [(first, second + 1), (100, u64::MAX), (101, u64::MAX), (u64::MAX, 2)] {
+            units(&[outside], 100).unwrap_err();
+        }
     }
 
     #[cfg(feature = "unci-compression")]

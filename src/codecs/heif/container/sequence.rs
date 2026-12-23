@@ -238,13 +238,13 @@ fn sample_offsets(stbl: &[u8], sizes: &[u32]) -> Result<Vec<u64>> {
     };
     let mut offsets = Vec::with_capacity(sizes.len());
     let mut sample = 0usize;
+    let mut runs = table.iter().peekable();
+    let mut per_chunk = 0;
     for (index, &chunk_offset) in chunks.iter().enumerate() {
         let number = u32::try_from(index + 1).map_err(|_| Error::Invalid("chunk count"))?;
-        let per_chunk = table
-            .iter()
-            .rev()
-            .find(|(first, _)| *first <= number)
-            .map_or(0, |(_, n)| *n);
+        while let Some(&(_, samples)) = runs.next_if(|(first, _)| *first <= number) {
+            per_chunk = samples;
+        }
         let mut offset = chunk_offset;
         for _ in 0..per_chunk {
             let Some(&size) = sizes.get(sample) else {
@@ -273,4 +273,35 @@ fn sample_durations(stbl: &[u8], count: usize) -> Result<Vec<u32>> {
     }
     out.resize(count, 0);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table_box(kind: [u8; 4], entries: impl ExactSizeIterator<Item = Vec<u32>>) -> Vec<u8> {
+        let mut body = vec![0; 4];
+        body.extend((entries.len() as u32).to_be_bytes());
+        body.extend(entries.flatten().flat_map(u32::to_be_bytes));
+        let mut out = (body.len() as u32 + 8).to_be_bytes().to_vec();
+        out.extend(kind);
+        out.extend(body);
+        out
+    }
+
+    #[test]
+    fn samples_follow_the_runs_of_the_chunk_table() {
+        let chunks = table_box(*b"stco", [100, 200, 300, 400, 500].map(|at| vec![at]).into_iter());
+        let runs = table_box(*b"stsc", [vec![1, 2, 1], vec![3, 1, 1], vec![5, 3, 1]].into_iter());
+        let offsets = sample_offsets(&[chunks, runs].concat(), &[10, 20, 30, 40, 50, 60, 70, 80]).unwrap();
+        assert_eq!(offsets, [100, 110, 200, 230, 300, 400, 500, 570]);
+    }
+
+    #[test]
+    fn long_chunk_tables_are_read_once() {
+        const ENTRIES: u32 = 300_000;
+        let chunks = table_box(*b"stco", (0..ENTRIES as usize).map(|_| vec![0]));
+        let runs = table_box(*b"stsc", (0..ENTRIES as usize).map(|_| vec![ENTRIES + 1, 1, 1]));
+        assert!(sample_offsets(&[chunks, runs].concat(), &[1]).unwrap().is_empty());
+    }
 }
