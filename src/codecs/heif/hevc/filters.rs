@@ -120,6 +120,13 @@ impl FilterInfo {
         }
     }
 
+    /// Whether the loop filters skip some samples of the luma area from `from` to `to` (exclusive).
+    fn keeps_samples(&self, from: (u32, u32), to: (u32, u32)) -> bool {
+        (from.1..to.1)
+            .step_by(4)
+            .any(|y| self.no_filter[self.at(from.0, y)..=self.at(to.0 - 1, y)].contains(&true))
+    }
+
     fn at(&self, x: u32, y: u32) -> usize {
         (y as usize >> 2) * self.w4 + (x as usize >> 2)
     }
@@ -543,12 +550,13 @@ fn sao_plane(
         let y0 = (rs / layout.width) * ctb / sh;
         let (x1, y1) = ((x0 + ctb / sw).min(pw), (y0 + ctb / sh).min(ph));
         let offsets = params.offsets[c];
+        let all_filtered = !info.keeps_samples((x0 * sw, y0 * sh), (x1 * sw, y1 * sh));
         if type_idx == 1 {
             let shift = bit_depth - 5;
             let band = params.band_position[c];
             for y in y0..y1 {
                 for x in x0..x1 {
-                    if info.no_filter[info.at(x * sw, y * sh)] {
+                    if !all_filtered && info.no_filter[info.at(x * sw, y * sh)] {
                         continue;
                     }
                     let i = y as usize * stride + x as usize;
@@ -567,8 +575,30 @@ fn sao_plane(
                 2 => (1, 1),
                 _ => (-1, 1),
             };
+            // Samples whose neighbours lie in the same CTB need none of the checks below.
+            let (left, right) = (x0 + dx.unsigned_abs(), x1.saturating_sub(dx.unsigned_abs()));
+            let (top, bottom) = (y0 + dy.unsigned_abs(), y1.saturating_sub(dy.unsigned_abs()));
+            let inner = all_filtered && left < right && top < bottom;
+            if inner {
+                let start = top as usize * stride + left as usize;
+                let step = (dy as isize * stride as isize + dx as isize).unsigned_abs();
+                let size = ((right - left) as usize, (bottom - top) as usize);
+                sao_edges(
+                    src,
+                    &mut dst[start - origin..],
+                    (start, stride, step),
+                    size,
+                    offsets,
+                    max,
+                );
+            }
             for y in y0..y1 {
-                for x in x0..x1 {
+                let done = if inner && (top..bottom).contains(&y) {
+                    left..right
+                } else {
+                    0..0
+                };
+                for x in (x0..x1).filter(|x| !done.contains(x)) {
                     let (xl, yl) = (x * sw, y * sh);
                     if info.no_filter[info.at(xl, yl)] {
                         continue;
@@ -605,6 +635,71 @@ fn sao_plane(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Edge offset of a block of `size` samples that starts at `start` in `src` and at the start of `dst`; the neighbours are `step` samples before and after each one.
+fn sao_edges(
+    src: &[u16],
+    dst: &mut [u16],
+    place: (usize, usize, usize),
+    size: (usize, usize),
+    offsets: [i16; 4],
+    max: i32,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::cpu::cpu_has!("avx2") {
+        // SAFETY: AVX2 support was checked just above.
+        unsafe { sao_edges_avx2(src, dst, place, size, offsets, max) };
+        return;
+    }
+    sao_edges_body(src, dst, place, size, offsets, max);
+}
+
+/// The same code compiled with AVX2 enabled so the sample loop uses 256-bit registers.
+///
+/// # Safety
+///
+/// The CPU must support AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn sao_edges_avx2(
+    src: &[u16],
+    dst: &mut [u16],
+    place: (usize, usize, usize),
+    size: (usize, usize),
+    offsets: [i16; 4],
+    max: i32,
+) {
+    sao_edges_body(src, dst, place, size, offsets, max);
+}
+
+#[inline(always)]
+fn sao_edges_body(
+    src: &[u16],
+    dst: &mut [u16],
+    (start, stride, step): (usize, usize, usize),
+    (width, height): (usize, usize),
+    offsets: [i16; 4],
+    max: i32,
+) {
+    let [valley, concave, convex, peak] = offsets.map(i32::from);
+    for (row, out) in dst.chunks_mut(stride).take(height).enumerate() {
+        let at = start + row * stride;
+        let samples = &src[at..at + width];
+        let before = &src[at - step..][..width];
+        let after = &src[at + step..][..width];
+        for (((out, &v), &a), &b) in out[..width].iter_mut().zip(samples).zip(before).zip(after) {
+            let edge = i32::from(v > a) - i32::from(v < a) + i32::from(v > b) - i32::from(v < b);
+            let offset = match edge {
+                -2 => valley,
+                -1 => concave,
+                1 => convex,
+                2 => peak,
+                _ => 0,
+            };
+            *out = (i32::from(v) + offset).clamp(0, max) as u16;
         }
     }
 }
