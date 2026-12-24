@@ -226,7 +226,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - Trellis JPEG (`Encode::JpegTrellis`, `JpegProgressiveTrellis`) against mozjpeg (not installed here): trellis for DC and for the arithmetic modes, a mozjpeg-like scan script, the quality curve.
 - PNG size against oxipng: on a 3072x4080 photo `PngWith { level: 10 }` gives 9.06 MB, level 11 7.64 MB (90 s of CPU), oxipng 1 `-o4` 7.53 MB; on a 200x200 RGBA drawing level 10 gives 44264 against 40907 bytes. The gap of level 10 is the deflate stage (miniz_oxide against libdeflate), an entropy based filter choice per row changed nothing. Missing in level 11 (`png/optimal.rs`): block split search, brute force filter strategies.
 - PNG palettes: `Quantizer::NeuQuant` has no variant with an error bound, was not compared with the reference implementation and trains slowly (4.4 s at sample factor 1 on a 3072x4080 photo; a fused bias update and a separate distance array were both slower); a perceptual error metric (vixel).
-- `Decode::to_srgb` ignores the CMYK profile of a TIFF with alpha.
 - `proc` against imageproc: `_parallel` variants of the functions that have none yet (`grep "pub fn .*_parallel" -r src/proc` lists the existing ones).
 
 ## API

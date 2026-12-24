@@ -1013,9 +1013,7 @@ fn finish(
             let with_alpha = spp == 5 && ifd.ints(338).and_then(|e| e.first().copied()) == Some(2);
             let color = if with_alpha { ColorType::Rgba } else { ColorType::Rgb };
             if let Some(intent) = to_srgb
-                && !with_alpha
-                && spp == 4
-                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size, intent)
+                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size, (spp, with_alpha), intent)
             {
                 return Ok(image);
             }
@@ -1108,20 +1106,28 @@ fn append_alpha<T: Copy>(rgb: &[T], source: &[T], spp: usize) -> Vec<T> {
     out
 }
 
-/// The CMYK samples converted through the CMYK ICC profile of the directory (tag 34675), `None` without a usable one.
+/// The CMYK samples (`spp` per pixel, the fifth one alpha if `with_alpha`) converted through the CMYK ICC profile of the directory (tag 34675), `None` without a usable one.
 fn cmyk_with_profile(
     buf: &Buf,
     bits: u8,
     ifd: &Ifd,
     (w, h): (usize, usize),
+    (spp, with_alpha): (usize, bool),
     intent: crate::RenderingIntent,
 ) -> Option<Image> {
     let icc = ifd.bytes(TAG_ICC_PROFILE)?;
-    let inks: Vec<u16> = match buf {
+    let samples: Vec<u16> = match buf {
         Buf::U8(v) => v.iter().map(|&s| u16::from(s)).collect(),
         Buf::U16(v) => v.clone(),
     };
-    crate::cmyk_to_srgb_with(w as u32, h as u32, bits, &inks, icc, intent).ok()
+    let (w, h) = (w as u32, h as u32);
+    let inks = strip_extra(&samples, spp, 4);
+    let image = crate::cmyk_to_srgb_with(w, h, bits, &inks, icc, intent).ok()?;
+    if !with_alpha {
+        return Some(image);
+    }
+    let rgba = append_alpha(&image.samples_u16(), &samples, spp);
+    Image::from_samples(w, h, bits, ColorType::Rgba, rgba).ok()
 }
 
 fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {

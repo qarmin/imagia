@@ -15,6 +15,7 @@ fn tiff(entries: &[(u16, u16, u32)], strip: &[u8], extra: &[u8]) -> Vec<u8> {
         let (count, value) = match tag {
             273 => (1, strip_at as u32),
             320 => (extra.len() as u32 / 2, extra_at as u32),
+            34675 => (extra.len() as u32, extra_at as u32),
             _ => (1, value),
         };
         out.extend_from_slice(&tag.to_le_bytes());
@@ -246,4 +247,31 @@ fn cmyk_inks_of_any_depth_are_converted() {
     assert_eq!(img.samples_u16(), [1, 1, 1, 0, 1, 1, 0, 0, 0]);
     let info = imagia::info(&file).unwrap();
     assert_eq!((info.bits, info.channels), (1, 3));
+}
+
+#[test]
+fn cmyk_profile_applies_with_a_fifth_sample() {
+    let icc = crate::icc::profile(*b"CMYK", &[(b"A2B0", crate::icc::lut16_cmyk())]);
+    let strip = [0, 0, 0, 0, 255, 128, 0, 0, 0, 40, 50, 150, 200, 30, 0];
+    let file = |extra_sample: u32| {
+        let mut e = entries(3, 8, 5, strip.len(), false);
+        e[6].2 = 5;
+        e.extend([(338, 3, extra_sample), (34675, 7, 0)]);
+        tiff(&e, &strip, &icc)
+    };
+    let inks: Vec<u16> = strip.chunks(5).flat_map(|p| p[..4].iter().map(|&v| v.into())).collect();
+    let wanted = imagia::cmyk_to_srgb(3, 1, 8, &inks, &icc).unwrap().samples_u16();
+    // half of the cyan ink is half of the linear red, 188 in sRGB; without the profile it is 127
+    assert!(wanted[3].abs_diff(188) <= 2, "{wanted:?}");
+
+    let unspecified = Decode::new(&file(0)).to_srgb(true).run().unwrap();
+    assert_eq!(unspecified.color(), ColorType::Rgb);
+    assert_eq!(unspecified.samples_u16(), wanted);
+    let alpha = Decode::new(&file(2)).to_srgb(true).run().unwrap();
+    assert_eq!(alpha.color(), ColorType::Rgba);
+    let samples = alpha.samples_u16();
+    let (pixels, _) = samples.as_chunks::<4>();
+    let rgb: Vec<u16> = pixels.iter().flat_map(|p| p[..3].to_vec()).collect();
+    assert_eq!(rgb, wanted);
+    assert_eq!([pixels[0][3], pixels[1][3], pixels[2][3]], [255, 40, 0]);
 }
