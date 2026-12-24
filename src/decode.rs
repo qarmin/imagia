@@ -520,7 +520,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
+    /// All frames of an animated GIF, APNG, WebP, AVIF, HEIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`. [`Decode::orient`] and [`Decode::to_srgb`] apply to every frame, for TIFF with the tags of each page.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
         if let Some(frames) = self.custom_frames() {
@@ -547,7 +547,7 @@ impl<'a> Decode<'a> {
         Ok(vec![crate::Frame { image, delay_ms: 0 }])
     }
 
-    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF sequences one frame ahead on a helper thread, other formats
+    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF and HEIF sequences one frame ahead on a helper thread, other formats
     /// decode everything up front.
     pub fn frame_iter(self) -> Result<crate::FrameIter> {
         if let Some(frames) = self.custom_frames() {

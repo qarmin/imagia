@@ -29,7 +29,7 @@ pub use hvcc::HevcConfig;
 
 use crate::codecs::heif::{
     container::FourCc,
-    decode::CodecBackend,
+    decode::{CodecBackend, SequenceDecoder},
     image::{ChromaFormat, ColorInfo, YuvImage},
 };
 
@@ -102,8 +102,35 @@ impl CodecBackend for HevcBackend {
         Ok((frame_to_yuv(&picture.frame)?, picture.valid_rows))
     }
 
+    fn sequence_decoder<'b>(
+        &'b self,
+        config: &[u8],
+    ) -> crate::codecs::heif::error::Result<Box<dyn SequenceDecoder + 'b>> {
+        HevcConfig::parse(config)?;
+        Ok(Box::new(IntraSequence {
+            backend: self,
+            config: config.to_vec(),
+        }))
+    }
+
+    fn decodes_inter(&self) -> bool {
+        false
+    }
+
     fn alpha_honors_range(&self) -> bool {
         false
+    }
+}
+
+/// Samples of an HEVC image sequence, each decoded on its own: pictures with P or B slices are refused.
+struct IntraSequence<'b> {
+    backend: &'b HevcBackend,
+    config: Vec<u8>,
+}
+
+impl SequenceDecoder for IntraSequence<'_> {
+    fn decode(&mut self, payload: &[u8]) -> crate::codecs::heif::error::Result<YuvImage> {
+        self.backend.decode(&self.config, payload)
     }
 }
 

@@ -33,6 +33,12 @@ pub(crate) fn raw_cicp(bytes: &[u8]) -> Option<crate::metadata::Cicp> {
     })
 }
 
+/// How often the sequence of a HEIF or AVIF file is played: 0 for ever, `None` without a sequence or its edit list.
+pub(crate) fn sequence_plays(bytes: &[u8]) -> Option<u32> {
+    let c = container::Container::parse(bytes, error::Limits::default()).ok()?;
+    c.sequence?.plays
+}
+
 /// EXIF, ICC and XMP of the primary item of a HEIF or AVIF file, for `crate::metadata`.
 pub(crate) fn raw_metadata(bytes: &[u8]) -> Option<(Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>)> {
     use container::{Colr, Container, Property};
@@ -67,6 +73,7 @@ pub(crate) fn raw_metadata(bytes: &[u8]) -> Option<(Option<Vec<u8>>, Option<Vec<
 mod convert;
 mod decode;
 mod error;
+pub(crate) mod frames;
 mod image;
 #[cfg(feature = "jpeg2000")]
 mod j2k;
@@ -88,7 +95,7 @@ pub use container::{
 #[doc(hidden)]
 pub use convert::{check_fast_path, yuv_to_rgba_reference};
 pub use convert::{yuv_to_rgba, yuv_to_rgba_threaded, yuv_to_rgba16};
-pub use decode::{CodecBackend, Decoder, ImageInfo, SequenceDecoder, SequenceFrames};
+pub use decode::{CodecBackend, Decoder, ImageInfo, SequenceDecoder, SequenceFrames, SequencePicture, SequenceSamples};
 pub use error::{Error, Limits, Result};
 pub use image::{ChromaFormat, ColorInfo, RgbaImage, RgbaImage16, YuvImage};
 pub use transform::apply_transformative_properties;

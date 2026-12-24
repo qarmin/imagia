@@ -6,7 +6,8 @@ use std::{
 use clap::{Args, ValueEnum};
 use imagia::{
     ColorType, ColourSpace, Decode, Encode, EncodeFloat, FloatImage, Format, Frame, Image, Metadata, Scale,
-    Subsampling, encode_frames, ops::Filter,
+    Subsampling, encode_frames,
+    ops::{Filter, to_8bit},
 };
 
 #[cfg(feature = "svg")]
@@ -425,6 +426,16 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
     Ok(())
 }
 
+fn in_8_bits(frames: &[Frame]) -> Vec<Frame> {
+    frames
+        .iter()
+        .map(|f| Frame {
+            image: to_8bit(&f.image),
+            delay_ms: f.delay_ms,
+        })
+        .collect()
+}
+
 fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encode) -> Result<()> {
     let frames = args
         .decode_frames(bytes)?
@@ -446,7 +457,11 @@ fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encod
         eprintln!("1 frame -> {} {} bytes", encoder.name(), out.len());
     } else if has_frames(how.format()) {
         let loops = imagia::animation_loops(bytes).unwrap_or(LOOP_FOREVER);
-        let out = encode_frames(&frames, how, loops).map_err(CliError::EncodeFrames)?;
+        let out = match encode_frames(&frames, how, loops) {
+            Err(_) if frames.iter().any(|f| f.image.bits() > 8) => encode_frames(&in_8_bits(&frames), how, loops),
+            encoded => encoded,
+        };
+        let out = out.map_err(CliError::EncodeFrames)?;
         let out = with_metadata(out, metadata.as_ref(), false)?;
         write(&args.output, &out)?;
         eprintln!("{} frames -> {} {} bytes", frames.len(), encoder.name(), out.len());

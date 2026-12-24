@@ -30,6 +30,7 @@ Made from the maintainer's photograph
 | `tests/animation/` | five 16x12 frames with a square | `scripts/make_animation_fixtures.py` |
 | `tests/metadata/` | a tiny picture with EXIF, XMP, IPTC and ICC data invented for the test | `scripts/make_metadata_fixtures.py` |
 | `tests/heif_fixtures/*.jpg`, `hevc/*.mp4` | colour blocks, gradients and flat fills | `scripts/make_test_jpegs.py` (Pillow), `scripts/make_test_hevc.py` (ffmpeg, libx265) |
+| `tests/sequence_fixtures/` | a moving square | `scripts/make_test_sequences.py` (ffmpeg, libx265, avifenc) |
 | `tests/avif_fixtures/encoded/`, `sequence/` | colour blocks, gradients and a moving square | `scripts/make_test_avifs.py` (ffmpeg, libaom) |
 | `tests/regressions/*.bin` | small inputs that once crashed a decoder; no foreign text in them, the seed of each was not recorded | written here or reduced from the fuzz targets |
 | `tests/corpus_known_failures.tsv` | list of file names | written here |

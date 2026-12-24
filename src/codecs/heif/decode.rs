@@ -6,11 +6,13 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 mod alpha;
+mod sequence;
 
 use alpha::transform16;
+pub use sequence::{SequenceFrames, SequencePicture, SequenceSamples};
 
 use crate::codecs::heif::{
-    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample, UncC},
+    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, UncC},
     convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
     error::{Error, Limits, Result},
     image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
@@ -40,6 +42,11 @@ pub trait CodecBackend: Sync {
     /// without inter prediction support in this crate return `Unsupported`.
     fn sequence_decoder<'b>(&'b self, _config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
         Err(Error::Unsupported("image sequences"))
+    }
+
+    /// Whether [`Self::sequence_decoder`] reads pictures predicted from other ones.
+    fn decodes_inter(&self) -> bool {
+        true
     }
 
     /// Whether the codec's own colour range signalling applies to alpha planes.
@@ -91,10 +98,10 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// Decodes the primary image. A panic inside a codec (a bug triggered by hostile input) becomes an error.
     pub fn decode_primary(&self) -> Result<RgbaImage> {
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            match (self.container.primary_item, &self.container.sequence) {
-                (None, Some(frame)) => self.decode_sequence_frame(frame),
-                _ => self.decode_rgba(self.container.primary()?, 0),
+            if self.starts_with_sequence() {
+                return self.decode_first_frame();
             }
+            self.decode_rgba(self.container.primary()?, 0)
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
@@ -175,13 +182,14 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
 
-    /// The primary image at 16 bits for coded, grid and overlay items; `Unsupported` for sequences, where the caller
-    /// falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are applied exactly as for the
+    /// The primary image at 16 bits. Cropping, rotation and mirroring are applied exactly as for the
     /// 8-bit picture (to its high and low bytes, which are pure permutations).
     pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            let item = self.container.primary()?;
-            self.decode_rgba16(item, 0)
+            if self.starts_with_sequence() {
+                return self.decode_first_frame16();
+            }
+            self.decode_rgba16(self.container.primary()?, 0)
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
@@ -240,45 +248,6 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             }
         }
         failure.filter(|_| !painted).map_or(Ok(canvas), Err)
-    }
-
-    /// The frames of an image sequence one at a time, as RGBA with their duration in units of `timescale`; `None` for
-    /// files without a sequence track the backend can decode.
-    pub fn sequence_frames(&self) -> Result<Option<SequenceFrames<'_, 'a, B>>> {
-        let Some(sequence) = self
-            .container
-            .sequence
-            .as_ref()
-            .filter(|s| self.backend.handles(s.codec))
-        else {
-            return Ok(None);
-        };
-        self.check_size(sequence.width, sequence.height)?;
-        let colour = self.backend.sequence_decoder(&sequence.config)?;
-        let alpha = sequence
-            .alpha
-            .as_ref()
-            .map(|a| self.backend.sequence_decoder(&a.config))
-            .transpose()?;
-        Ok(Some(SequenceFrames {
-            decoder: self,
-            sequence,
-            colour,
-            alpha,
-            index: 0,
-        }))
-    }
-
-    /// First frame of an image sequence (files without a primary item), converted without alpha.
-    fn decode_sequence_frame(&self, frame: &Sequence) -> Result<RgbaImage> {
-        if !self.backend.handles(frame.codec) {
-            return Err(Error::Unsupported("sequence codec"));
-        }
-        self.check_size(frame.width, frame.height)?;
-        let yuv = self
-            .backend
-            .decode(&frame.config, self.container.sequence_sample(frame)?)?;
-        Ok(yuv_to_rgba_threaded(&yuv, None, self.worker_threads()))
     }
 
     /// Full RGBA picture of an item: derived overlays are composed in RGBA, coded and grid items go through YUV.
@@ -385,10 +354,10 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             return Ok(ImageInfo {
                 width: frame.width,
                 height: frame.height,
-                has_alpha: false,
-                bit_depth: None,
+                has_alpha: frame.alpha.is_some(),
+                bit_depth: sequence::track_depth(frame),
                 is_sequence: true,
-                monochrome: false,
+                monochrome: config_is_monochrome(config_box(frame.codec), &frame.config).unwrap_or(false),
             });
         };
         let (mut width, mut height) = self.ispe(item).ok_or(Error::Invalid("missing ispe"))?;
@@ -426,18 +395,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// Bits per sample stated by `av1C`, `hvcC` or `uncC`.
     fn configured_depth(&self, item: &Item) -> Option<u8> {
         self.container.find_property(item, |p| match p {
-            Property::CodecConfig {
-                kind: [b'a', b'v', b'1', b'C'],
-                data,
-            } => data.get(2).map(|b| match (b >> 6 & 1, b >> 5 & 1) {
-                (0, _) => 8,
-                (_, 0) => 10,
-                _ => 12,
-            }),
-            Property::CodecConfig {
-                kind: [b'h', b'v', b'c', b'C'],
-                data,
-            } => data.get(17).map(|b| (b & 7) + 8),
+            Property::CodecConfig { kind, data } => config_depth(*kind, data),
             Property::UncC(_) => self
                 .unci_types(item)
                 .iter()
@@ -463,14 +421,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         }
         self.container
             .find_property(item, |p| match p {
-                Property::CodecConfig {
-                    kind: [b'a', b'v', b'1', b'C'],
-                    data,
-                } => Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1)),
-                Property::CodecConfig {
-                    kind: [b'h', b'v', b'c', b'C'],
-                    data,
-                } => Some(data.get(16).is_some_and(|b| b.trailing_zeros() >= 2)),
+                Property::CodecConfig { kind, data } => config_is_monochrome(*kind, data),
                 _ => None,
             })
             .unwrap_or(false)
@@ -914,68 +865,29 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     }
 }
 
-/// Frames of an image sequence, see [`Decoder::sequence_frames`].
-pub struct SequenceFrames<'d, 'a, B> {
-    decoder: &'d Decoder<'a, B>,
-    sequence: &'d Sequence,
-    colour: Box<dyn SequenceDecoder + 'd>,
-    alpha: Option<Box<dyn SequenceDecoder + 'd>>,
-    index: usize,
+/// The box that holds the codec configuration of a sample entry.
+fn config_box(codec: FourCc) -> FourCc {
+    if &codec == b"av01" { *b"av1C" } else { *b"hvcC" }
 }
 
-impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
-    pub fn timescale(&self) -> u32 {
-        self.sequence.timescale
-    }
-
-    pub fn len(&self) -> usize {
-        self.sequence.samples.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sequence.samples.is_empty()
-    }
-
-    /// Whether the sequence has an alpha track.
-    pub fn has_alpha(&self) -> bool {
-        self.alpha.is_some()
-    }
-
-    fn decode_next(&mut self, sample: &SequenceSample) -> Result<RgbaImage> {
-        let container = &self.decoder.container;
-        let yuv = self.colour.decode(container.sample_bytes(sample.extent)?)?;
-        let alpha = match (self.alpha.as_mut(), self.sequence.alpha.as_ref()) {
-            (Some(decoder), Some(track)) => {
-                let extent = *track.samples.get(self.index).ok_or(Error::Invalid("alpha sample"))?;
-                let mut alpha = decoder.decode(container.sample_bytes(extent)?)?;
-                if !self.decoder.backend.alpha_honors_range() {
-                    alpha.color.full_range = true;
-                }
-                if (alpha.width, alpha.height) != (yuv.width, yuv.height) {
-                    return Err(Error::Unsupported("alpha plane with a different size than the image"));
-                }
-                Some(alpha)
-            }
-            _ => None,
-        };
-        Ok(yuv_to_rgba_threaded(
-            &yuv,
-            alpha.as_ref(),
-            self.decoder.worker_threads(),
-        ))
+/// Bits per sample stated by the body of an `av1C` or `hvcC` box.
+fn config_depth(kind: FourCc, data: &[u8]) -> Option<u8> {
+    match &kind {
+        b"av1C" => data.get(2).map(|b| match (b >> 6 & 1, b >> 5 & 1) {
+            (0, _) => 8,
+            (_, 0) => 10,
+            _ => 12,
+        }),
+        b"hvcC" => data.get(17).map(|b| (b & 7) + 8),
+        _ => None,
     }
 }
 
-impl<B: CodecBackend> Iterator for SequenceFrames<'_, '_, B> {
-    type Item = Result<(RgbaImage, u32)>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let sample = self.sequence.samples.get(self.index)?;
-        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| self.decode_next(sample)))
-            .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
-            .map(|rgba| (rgba, sample.duration));
-        self.index = if result.is_err() { usize::MAX } else { self.index + 1 };
-        Some(result)
+fn config_is_monochrome(kind: FourCc, data: &[u8]) -> Option<bool> {
+    match &kind {
+        b"av1C" => Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1)),
+        b"hvcC" => Some(data.get(16).is_some_and(|b| b.trailing_zeros() >= 2)),
+        _ => None,
     }
 }
 

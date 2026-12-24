@@ -291,17 +291,33 @@ pub(crate) fn jxl_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
     guard("jxl", || jxl::decode_frames(bytes, options))
 }
 
+#[cfg(any(feature = "heif", feature = "avif"))]
+pub(crate) use heif::frames::Frames as SequenceFrames;
+#[cfg(any(feature = "heif", feature = "avif"))]
+pub(crate) use heif::sequence_plays;
+
 #[cfg(feature = "avif")]
 pub(crate) fn avif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    guard("avif", || avif::adapter::decode_frames(bytes, options))
+    guard("avif", || {
+        heif::frames::decode_all(avif::adapter::for_each_frame, bytes, options)
+    })
 }
 
 #[cfg(feature = "avif")]
-pub(crate) use avif::adapter::Frames as AvifFrames;
+pub(crate) fn avif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<SequenceFrames> {
+    SequenceFrames::open("avif", avif::adapter::for_each_frame, bytes, options)
+}
 
-#[cfg(feature = "avif")]
-pub(crate) fn avif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<AvifFrames> {
-    AvifFrames::open(bytes, options)
+#[cfg(feature = "heif")]
+pub(crate) fn heif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("heif", || {
+        heif::frames::decode_all(heif::adapter::for_each_frame, bytes, options)
+    })
+}
+
+#[cfg(feature = "heif")]
+pub(crate) fn heif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<SequenceFrames> {
+    SequenceFrames::open("heif", heif::adapter::for_each_frame, bytes, options)
 }
 
 #[cfg(feature = "jxl")]

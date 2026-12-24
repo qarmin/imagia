@@ -4,9 +4,11 @@
 use super::{
     Extent, FourCc,
     boxes::{full_box, next_box},
+    properties::{Colr, Property, parse_property},
 };
 use crate::codecs::heif::{
     error::{Error, Result},
+    image::ColorInfo,
     reader::Reader,
 };
 
@@ -22,9 +24,11 @@ pub struct SequenceSample {
 /// The auxiliary track (`auxv` handler) that holds the alpha plane of a colour track.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlphaTrack {
-    /// Body of the `av1C` box of the sample entry.
+    /// Body of the `av1C`/`hvcC` box of the sample entry.
     pub config: Vec<u8>,
     pub samples: Vec<Extent>,
+    /// The colour samples are multiplied by this alpha (`prem` reference of the colour track).
+    pub premultiplied: bool,
 }
 
 /// The first video track whose codec the caller can decode.
@@ -41,9 +45,20 @@ pub struct Sequence {
     pub timescale: u32,
     pub samples: Vec<SequenceSample>,
     pub alpha: Option<AlphaTrack>,
+    /// The `nclx` colour description of the sample entry, which overrides the one of the bitstream.
+    pub color: Option<ColorInfo>,
+    /// How often the edit list plays the track: 0 for ever, `None` without an edit list.
+    pub plays: Option<u32>,
+    /// Whether every sample decodes without the others (no `stss` box, or one that lists them all).
+    pub all_sync: bool,
 }
 
 struct Track {
+    id: u32,
+    premultiplied_by: Option<u32>,
+    color: Option<ColorInfo>,
+    plays: Option<u32>,
+    all_sync: bool,
     handler: FourCc,
     codec: FourCc,
     config: Vec<u8>,
@@ -64,7 +79,7 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         let Ok(Some(track)) = parse_trak(b.body) else { continue };
         match &track.handler {
             b"vide" | b"pict" if colour.is_none() => colour = Some(track),
-            b"auxv" if alpha.is_none() && &track.codec == b"av01" => alpha = Some(track),
+            b"auxv" if alpha.is_none() => alpha = Some(track),
             _ => {}
         }
     }
@@ -75,8 +90,9 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         .ok_or(Error::Invalid("empty sample table"))?
         .extent;
     let alpha = alpha
-        .filter(|a| a.samples.len() >= track.samples.len())
+        .filter(|a| a.samples.len() >= track.samples.len() && (&a.codec == b"av01") == (&track.codec == b"av01"))
         .map(|a| AlphaTrack {
+            premultiplied: track.premultiplied_by == Some(a.id),
             config: a.config,
             samples: a.samples.iter().map(|s| s.extent).collect(),
         });
@@ -89,6 +105,9 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         timescale: track.timescale,
         samples: track.samples,
         alpha,
+        color: track.color,
+        plays: track.plays,
+        all_sync: track.all_sync,
     }))
 }
 
@@ -101,6 +120,89 @@ fn find_child(body: &[u8], kind: [u8; 4]) -> Result<Option<&[u8]>> {
         }
     }
     Ok(None)
+}
+
+/// The `tkhd` fields that matter here: track id and duration (`None` when it is not known, as for endless repetition).
+fn track_header(trak: &[u8]) -> Result<(u32, Option<u64>)> {
+    let tkhd = find_child(trak, *b"tkhd")?.ok_or(Error::Invalid("missing tkhd"))?;
+    let (version, _, mut r) = full_box(tkhd)?;
+    r.skip(if version == 1 { 16 } else { 8 })?;
+    let id = r.u32()?;
+    r.skip(4)?;
+    let duration = if version == 1 {
+        Some(r.u64()?).filter(|&d| d != u64::MAX)
+    } else {
+        Some(r.u32()?).filter(|&d| d != u32::MAX).map(u64::from)
+    };
+    Ok((id, duration))
+}
+
+/// Plays of a track by its edit list (ISO/IEC 23008-12, 7.6): with the repeat flag the one edit fills the duration of the track.
+fn track_plays(trak: &[u8], track_duration: Option<u64>) -> Result<Option<u32>> {
+    const REPEAT_EDITS: u32 = 1;
+    let Some(elst) = find_child(trak, *b"edts")?
+        .map(|edts| find_child(edts, *b"elst"))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let (version, flags, mut r) = full_box(elst)?;
+    if flags & REPEAT_EDITS == 0 {
+        return Ok(Some(1));
+    }
+    if r.u32()? != 1 {
+        return Err(Error::Unsupported("repeated edit list with several edits"));
+    }
+    let segment = if version == 1 { r.u64()? } else { u64::from(r.u32()?) };
+    let Some(duration) = track_duration else {
+        return Ok(Some(0));
+    };
+    if segment == 0 {
+        return Err(Error::Invalid("empty edit"));
+    }
+    Ok(Some(
+        u32::try_from(duration.div_ceil(segment)).unwrap_or(u32::MAX).max(1),
+    ))
+}
+
+fn premultiplied_by(trak: &[u8]) -> Result<Option<u32>> {
+    let reference = find_child(trak, *b"tref")?
+        .map(|tref| find_child(tref, *b"prem"))
+        .transpose()?
+        .flatten();
+    reference.map(|ids| Reader::new(ids).u32()).transpose()
+}
+
+fn entry_color(boxes: &[u8]) -> Option<ColorInfo> {
+    let mut r = Reader::new(boxes);
+    while !r.is_empty() {
+        let b = next_box(&mut r).ok()?;
+        if &b.kind == b"colr"
+            && let Property::Colr(Colr::Nclx {
+                primaries,
+                transfer,
+                matrix,
+                full_range,
+            }) = parse_property(b.kind, b.body)
+        {
+            return Some(ColorInfo {
+                primaries,
+                transfer,
+                matrix,
+                full_range,
+            });
+        }
+    }
+    None
+}
+
+fn all_samples_sync(stbl: &[u8], count: usize) -> Result<bool> {
+    let Some(stss) = find_child(stbl, *b"stss")? else {
+        return Ok(true);
+    };
+    let (_, _, mut r) = full_box(stss)?;
+    Ok(r.u32()? as usize >= count)
 }
 
 fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
@@ -147,9 +249,11 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
     let (width, height) = (u32::from(e.u16()?), u32::from(e.u16()?));
     e.skip(4 + 4 + 4 + 2 + 32 + 2 + 2)?;
     let config_kind = if &entry.kind == b"av01" { *b"av1C" } else { *b"hvcC" };
-    let Some(config) = find_child(e.rest(), config_kind)? else {
+    let entry_boxes = e.rest();
+    let Some(config) = find_child(entry_boxes, config_kind)? else {
         return Ok(None);
     };
+    let (id, duration) = track_header(body).unwrap_or((0, None));
 
     let sizes = sample_sizes(stbl)?;
     let offsets = sample_offsets(stbl, &sizes)?;
@@ -170,6 +274,11 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
         return Err(Error::Invalid("sample table covers no sample"));
     }
     Ok(Some(Track {
+        id,
+        premultiplied_by: premultiplied_by(body).ok().flatten(),
+        color: entry_color(entry_boxes),
+        plays: track_plays(body, duration).ok().flatten(),
+        all_sync: all_samples_sync(stbl, samples.len())?,
         handler,
         codec: entry.kind,
         config: config.to_vec(),

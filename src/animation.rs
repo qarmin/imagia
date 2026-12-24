@@ -75,7 +75,13 @@ pub fn encode_placed_frames(
     }
 }
 
-#[cfg(any(feature = "png", feature = "webp", feature = "jxl", feature = "avif"))]
+#[cfg(any(
+    feature = "png",
+    feature = "webp",
+    feature = "jxl",
+    feature = "avif",
+    feature = "heif"
+))]
 pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptions) -> Result<()> {
     let total = frames as u64 * frame_bytes;
     if total > options.limits.max_bytes {
@@ -88,7 +94,7 @@ pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptio
     Ok(())
 }
 
-/// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, AVIF sequences are decoded one frame ahead on a helper thread, every other format decodes all frames first.
+/// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, AVIF and HEIF sequences are decoded one frame ahead on a helper thread, every other format decodes all frames first.
 pub struct FrameIter {
     inner: FrameSource,
     finish: Finish,
@@ -129,7 +135,14 @@ impl Finish {
 pub(crate) const fn holds_frames(format: Format) -> bool {
     matches!(
         format,
-        Format::Gif | Format::Png | Format::Webp | Format::Jxl | Format::Avif | Format::Dds | Format::Tiff
+        Format::Gif
+            | Format::Png
+            | Format::Webp
+            | Format::Jxl
+            | Format::Avif
+            | Format::Heif
+            | Format::Dds
+            | Format::Tiff
     )
 }
 
@@ -143,8 +156,8 @@ enum FrameSource {
     Webp(Box<crate::codecs::WebpFrames>),
     #[cfg(feature = "jxl")]
     Jxl(Box<crate::codecs::JxlFrames>),
-    #[cfg(feature = "avif")]
-    Avif(Box<crate::codecs::AvifFrames>),
+    #[cfg(any(feature = "heif", feature = "avif"))]
+    Sequence(Box<crate::codecs::SequenceFrames>),
 }
 
 impl FrameIter {
@@ -172,8 +185,8 @@ impl Iterator for FrameIter {
             FrameSource::Webp(frames) => frames.next(),
             #[cfg(feature = "jxl")]
             FrameSource::Jxl(frames) => frames.next(),
-            #[cfg(feature = "avif")]
-            FrameSource::Avif(frames) => frames.next(),
+            #[cfg(any(feature = "heif", feature = "avif"))]
+            FrameSource::Sequence(frames) => frames.next(),
         }?;
         Some(frame.map(|frame| self.finish.apply(frame)))
     }
@@ -190,7 +203,14 @@ pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) 
     #[cfg(feature = "avif")]
     if format == Format::Avif {
         return Ok(FrameIter {
-            inner: FrameSource::Avif(Box::new(crate::codecs::avif_frame_iter(bytes, options)?)),
+            inner: FrameSource::Sequence(Box::new(crate::codecs::avif_frame_iter(bytes, options)?)),
+            finish: Finish::of_file(format, bytes, options),
+        });
+    }
+    #[cfg(feature = "heif")]
+    if format == Format::Heif {
+        return Ok(FrameIter {
+            inner: FrameSource::Sequence(Box::new(crate::codecs::heif_frame_iter(bytes, options)?)),
             finish: Finish::of_file(format, bytes, options),
         });
     }
@@ -230,6 +250,8 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
         Format::Jxl => crate::codecs::jxl_frames(bytes, options),
         #[cfg(feature = "avif")]
         Format::Avif => crate::codecs::avif_frames(bytes, options),
+        #[cfg(feature = "heif")]
+        Format::Heif => crate::codecs::heif_frames(bytes, options),
         #[cfg(feature = "dds")]
         Format::Dds => Ok(crate::codecs::dds_pages(bytes, options)?
             .into_iter()
@@ -287,7 +309,7 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
 }
 
 /// The repeat count stored in an animated file (0 = forever): the NETSCAPE extension of a GIF (1 when absent), `acTL`
-/// of an APNG, `ANIM` of an animated WebP. `None` when the file has no such field or is not one of those formats.
+/// of an APNG, `ANIM` of an animated WebP, the edit list of an AVIF or HEIF sequence. `None` when the file has no such field or is not one of those formats.
 pub fn animation_loops(bytes: &[u8]) -> Option<u16> {
     match Format::detect(bytes)? {
         Format::Gif => gif_loops(bytes),
@@ -295,6 +317,10 @@ pub fn animation_loops(bytes: &[u8]) -> Option<u16> {
         Format::Webp => webp_loops(bytes),
         #[cfg(feature = "jxl")]
         Format::Jxl => crate::codecs::jxl_loops(bytes),
+        #[cfg(any(feature = "heif", feature = "avif"))]
+        Format::Avif | Format::Heif => {
+            crate::codecs::sequence_plays(bytes).map(|plays| u16::try_from(plays).unwrap_or(u16::MAX))
+        }
         _ => None,
     }
 }

@@ -4,22 +4,25 @@ use crate::{Error, Image, Result, codecs::DecodeOptions};
 
 const CODEC: &str = "heif";
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+fn decoder<'a>(
+    bytes: &'a [u8],
+    options: &DecodeOptions,
+) -> Result<crate::codecs::heif::Decoder<'a, crate::codecs::heif::hevc::HevcBackend>> {
     let limits = crate::codecs::heif::Limits {
         max_pixels: options.limits.max_pixels,
         max_threads: options.threads,
         partial: options.partial,
         ..Default::default()
     };
-    let decoder = crate::codecs::heif::Decoder::new(
-        bytes,
-        crate::codecs::heif::hevc::HevcBackend {
-            verify_hash: options.strict,
-            threads: options.threads,
-        },
-        limits,
-    )
-    .map_err(|e| Error::corrupt(CODEC, e))?;
+    let backend = crate::codecs::heif::hevc::HevcBackend {
+        verify_hash: options.strict,
+        threads: options.threads,
+    };
+    crate::codecs::heif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let decoder = decoder(bytes, options)?;
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(info.width, info.height, 4, 1)?;
     if info.bit_depth.is_some_and(|d| d > 8)
@@ -48,21 +51,7 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
 
 /// The `tmap` gain map of a HEIC file: base picture, gain map picture and ISO 21496-1 parameters.
 pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<crate::GainMapImage> {
-    let limits = crate::codecs::heif::Limits {
-        max_pixels: options.limits.max_pixels,
-        max_threads: options.threads,
-        partial: options.partial,
-        ..Default::default()
-    };
-    let decoder = crate::codecs::heif::Decoder::new(
-        bytes,
-        crate::codecs::heif::hevc::HevcBackend {
-            threads: options.threads,
-            ..Default::default()
-        },
-        limits,
-    )
-    .map_err(|e| Error::corrupt(CODEC, e))?;
+    let decoder = decoder(bytes, options)?;
     let (base, gain, payload) = decoder
         .decode_gain_map()
         .map_err(|e| Error::corrupt(CODEC, e))?
@@ -76,4 +65,15 @@ pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<c
         gain_map: crate::codecs::heif::rgba8_to_image(gain.width, gain.height, gain.data, false, false)?,
         metadata: crate::GainMapMetadata::from_iso21496(&payload)?,
     })
+}
+
+/// The frames of a HEIF image sequence, see [`crate::codecs::heif::frames`].
+pub(crate) fn for_each_frame(
+    bytes: &[u8],
+    options: &DecodeOptions,
+    start: &mut dyn FnMut(usize, u64) -> Result<()>,
+    emit: &mut dyn FnMut(Result<crate::Frame>) -> bool,
+) -> Result<()> {
+    let decoder = decoder(bytes, options)?;
+    crate::codecs::heif::frames::for_each(CODEC, &decoder, options, &|| decode(bytes, options), start, emit)
 }

@@ -87,6 +87,7 @@ mod icc_lut_lcms;
 mod icc_reference;
 mod icc_transform;
 mod icon_selection;
+mod image_sequences;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod info_matches_decode;
 #[cfg(feature = "jpeg2000")]
