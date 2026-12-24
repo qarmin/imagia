@@ -2,25 +2,15 @@
 //! colour temperature, forward matrices when the profile has them, Bradford adaptation otherwise.
 
 use super::{Calibration, RawMosaic, corrupt};
-use crate::Result;
+use crate::{
+    Result,
+    icc::{XYZ_D50_TO_SRGB, lab::BRADFORD},
+};
 
 pub(super) type Matrix = [[f64; 3]; 3];
 
 const D50_XY: [f64; 2] = [0.3457, 0.3585];
 const D50: [f64; 3] = [0.9642, 1.0, 0.8249];
-
-/// XYZ (D50) to linear sRGB, the Bradford adapted matrix of the sRGB primaries.
-const XYZ_D50_TO_SRGB: Matrix = [
-    [3.133_856_1, -1.616_866_7, -0.490_614_6],
-    [-0.978_768_4, 1.916_141_5, 0.033_454_0],
-    [0.071_945_3, -0.228_991_4, 1.405_242_7],
-];
-
-const BRADFORD: Matrix = [
-    [0.8951, 0.2664, -0.1614],
-    [-0.7502, 1.7135, 0.0367],
-    [0.0389, -0.0685, 1.0296],
-];
 
 fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
     let mut out = [[0.0; 3]; 3];

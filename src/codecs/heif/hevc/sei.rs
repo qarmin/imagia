@@ -24,21 +24,22 @@ impl PictureHash {
         }
     }
 
-    /// Computes the same kind of hash over `frame` (uncropped decoded picture).
-    pub fn compute_like(&self, frame: &Frame) -> Self {
-        let planes = (0..self.len()).map(|c| plane(frame, c));
+    /// Whether `frame` (uncropped decoded picture) has this hash. Of a CRC only the luma value counts: x265 writes wrong
+    /// ones for the chroma planes.
+    pub fn matches(&self, frame: &Frame) -> bool {
         match self {
-            Self::Md5(_) => Self::Md5(planes.map(|(s, w, h, bd)| md5(&plane_bytes(s, w, h, bd))).collect()),
-            Self::Crc(_) => Self::Crc(planes.map(|(s, w, h, bd)| crc16(s, w, h, bd)).collect()),
-            Self::Checksum(_) => Self::Checksum(planes.map(|(s, w, h, bd)| checksum(s, w, h, bd)).collect()),
-        }
-    }
-
-    fn len(&self) -> usize {
-        match self {
-            Self::Md5(v) => v.len(),
-            Self::Crc(v) => v.len(),
-            Self::Checksum(v) => v.len(),
+            Self::Md5(expected) => expected.iter().enumerate().all(|(c, hash)| {
+                let (s, w, h, depth) = plane(frame, c);
+                md5(&plane_bytes(s, w, h, depth)) == *hash
+            }),
+            Self::Crc(expected) => expected.first().is_none_or(|crc| {
+                let (s, w, h, depth) = plane(frame, 0);
+                crc16(s, w, h, depth) == *crc
+            }),
+            Self::Checksum(expected) => expected.iter().enumerate().all(|(c, sum)| {
+                let (s, w, h, depth) = plane(frame, c);
+                checksum(s, w, h, depth) == *sum
+            }),
         }
     }
 }

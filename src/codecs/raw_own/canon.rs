@@ -123,6 +123,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let (_, fw, fh, fc) =
         frame_header(stream).ok_or_else(|| corrupt("no JPEG frame header").with_kind(crate::ErrorKind::BadHeader))?;
     if subsampled(stream) {
+        options.limits.check(fw as u32, fh as u32, 3, 2)?;
         let version = ifds
             .iter()
             .find_map(|i| i.get(MAKER_NOTE))

@@ -8,14 +8,14 @@ use imagia::{
     raw::{self, Tone},
 };
 
-struct Tag {
+pub(crate) struct Tag {
     tag: u16,
     kind: u16,
     count: u32,
-    data: Vec<u8>,
+    pub(crate) data: Vec<u8>,
 }
 
-fn shorts(tag: u16, v: &[u16]) -> Tag {
+pub(crate) fn shorts(tag: u16, v: &[u16]) -> Tag {
     Tag {
         tag,
         kind: 3,
@@ -24,7 +24,7 @@ fn shorts(tag: u16, v: &[u16]) -> Tag {
     }
 }
 
-fn longs(tag: u16, v: &[u32]) -> Tag {
+pub(crate) fn longs(tag: u16, v: &[u32]) -> Tag {
     Tag {
         tag,
         kind: 4,
@@ -153,7 +153,7 @@ fn build_dng(layout: &Layout, chunks: &[Vec<u8>], extra: Vec<Tag>) -> Vec<u8> {
 }
 
 /// With `IMAGIA_SAVE_SEEDS` set, the built files go to `tmp/test_out/raw_own_seeds/` as fuzzer seeds (`just fuzz-seeds`).
-fn save_seed(file: &[u8]) {
+pub(crate) fn save_seed(file: &[u8]) {
     if std::env::var_os("IMAGIA_SAVE_SEEDS").is_none() {
         return;
     }
@@ -175,7 +175,7 @@ fn test_samples(width: u32, height: u32, bits: u16) -> Vec<u16> {
         .collect()
 }
 
-fn pack_bits(samples: &[u16], bits: u32, row_len: usize) -> Vec<u8> {
+pub(crate) fn pack_bits(samples: &[u16], bits: u32, row_len: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for row in samples.chunks(row_len) {
         let (mut acc, mut have) = (0_u32, 0);
@@ -577,7 +577,7 @@ fn lossless_jpeg_claiming_a_huge_frame_is_rejected_before_allocating() {
 
 /// A little-endian TIFF with one directory; `prefix` replaces the start of the 8-byte header area (CR2 adds 8 more
 /// bytes), `StripOffsets` (273) or `TileOffsets` (324) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
-fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
     tags.sort_by_key(|t| t.tag);
     let ifd_at = header.len();
     let ifd_len = 2 + 12 * tags.len() + 4;
@@ -625,7 +625,7 @@ fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-fn ascii(tag: u16, text: &str) -> Tag {
+pub(crate) fn ascii(tag: u16, text: &str) -> Tag {
     let mut data = text.as_bytes().to_vec();
     data.push(0);
     Tag {
@@ -636,7 +636,7 @@ fn ascii(tag: u16, text: &str) -> Tag {
     }
 }
 
-fn undefined(tag: u16, data: Vec<u8>) -> Tag {
+pub(crate) fn undefined(tag: u16, data: Vec<u8>) -> Tag {
     Tag {
         tag,
         kind: 7,

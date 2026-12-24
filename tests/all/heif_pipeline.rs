@@ -374,3 +374,72 @@ fn trailing_junk_after_a_complete_file_is_ignored() {
     file.extend_from_slice(&[0xAB; 5]);
     assert_eq!(decode(&file).unwrap().data[0], 90);
 }
+
+#[test]
+fn thumbnails_and_auxiliary_images_share_the_pixel_limit() {
+    const COUNT: u16 = 5;
+    let depth = full(*b"auxC", 0, b"urn:mpeg:hevc:2015:auxid:2\0");
+    let items: Vec<ItemSpec> = (1..=1 + 2 * COUNT)
+        .map(|id| ItemSpec {
+            id,
+            kind: b"fake",
+            payload: vec![4, 4, id as u8],
+            props: if id > 1 + COUNT { vec![1, 2] } else { vec![1] },
+        })
+        .collect();
+    let refs: Vec<(&[u8; 4], u16, Vec<u16>)> = (2..=1 + 2 * COUNT)
+        .map(|id| (if id > 1 + COUNT { b"auxl" } else { b"thmb" }, id, vec![1]))
+        .collect();
+    let file = build(&items, &[hvcc_prop(), depth], &refs, 1);
+    let count = |max_pixels: u64| {
+        let limits = Limits {
+            max_pixels,
+            ..Limits::default()
+        };
+        let decoder = Decoder::new(&file, FakeCodec, limits).unwrap();
+        (
+            decoder.decode_thumbnails().map(|t| t.len()),
+            decoder.decode_auxiliary_images().map(|t| t.len()),
+        )
+    };
+    assert!(matches!(count(5 * 16), (Ok(5), Ok(5))));
+    assert!(matches!(
+        count(5 * 16 - 1),
+        (Err(Error::LimitExceeded(_)), Err(Error::LimitExceeded(_)))
+    ));
+}
+
+#[test]
+fn overlay_layers_are_painted_in_order_at_their_offsets() {
+    let layer = |id, luma| ItemSpec {
+        id,
+        kind: b"fake",
+        payload: vec![2, 2, luma],
+        props: vec![1],
+    };
+    // version, flags, an opaque canvas of colour 16, 4x2 pixels, then the offsets (-1, 0), (0, 1) and (3, -1)
+    let mut overlay = vec![0, 0, 16, 16, 16, 16, 16, 16, 255, 255, 0, 4, 0, 2];
+    overlay.extend([-1i16, 0, 0, 1, 3, -1].iter().flat_map(|v| v.to_be_bytes()));
+    let items = [
+        ItemSpec {
+            id: 1,
+            kind: b"iovl",
+            payload: overlay,
+            props: vec![],
+        },
+        layer(2, 200),
+        layer(3, 100),
+        layer(4, 50),
+    ];
+    let file = build(&items, &[hvcc_prop()], &[(b"dimg", 1, vec![2, 3, 4])], 1);
+    let decoder = Decoder::new(&file, FakeCodec, Limits::default()).unwrap();
+    let expected = [200, 16, 16, 50, 100, 100, 16, 16];
+    let narrow = decoder.decode_primary().unwrap();
+    assert_eq!((narrow.width, narrow.height), (4, 2));
+    assert_eq!(narrow.data, expected.map(|v: u8| [v, v, v, 255]).concat());
+    let wide = decoder.decode_primary_16().unwrap();
+    assert_eq!(
+        wide.data,
+        expected.map(|v| [v, v, v, 255].map(|s| u16::from(s) * 257)).concat()
+    );
+}

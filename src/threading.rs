@@ -3,12 +3,11 @@
 //! std threads; with the cargo feature `rayon` they run on rayon's pool instead (any `n` above 1 only switches the
 //! parallelism on, the pool size decides how many workers there are, 0 means the size of the current pool).
 
+use alloc::collections::VecDeque;
 #[cfg(all(feature = "std", not(feature = "rayon")))]
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-#[cfg(all(feature = "std", not(feature = "rayon")))]
-use crate::sync::Mutex;
-use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result, prelude::*};
+use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result, prelude::*, sync::Mutex};
 
 /// Jobs smaller than this are not worth the cost of spawning threads.
 #[allow(dead_code, reason = "which codecs use it depends on the enabled features")]
@@ -147,6 +146,53 @@ fn chunks_scoped<T: Send>(data: &mut [T], chunk_len: usize, workers: usize, f: i
     });
 }
 
+/// Passes finished results to one callback without making a worker wait for it: whoever finishes while the callback runs
+/// leaves the result in the queue for the thread that is running it. Holding a lock around the callback instead would
+/// deadlock on rayon when the callback uses the pool and its thread takes over another item meanwhile.
+struct Handover<R, F> {
+    queue: Mutex<HandoverQueue<R>>,
+    done: Mutex<F>,
+}
+
+struct HandoverQueue<R> {
+    ready: VecDeque<(usize, R)>,
+    delivering: bool,
+}
+
+impl<R, F: FnMut(usize, R)> Handover<R, F> {
+    fn new(done: F) -> Self {
+        Self {
+            queue: Mutex::new(HandoverQueue {
+                ready: VecDeque::new(),
+                delivering: false,
+            }),
+            done: Mutex::new(done),
+        }
+    }
+
+    fn give(&self, index: usize, result: R) {
+        {
+            let mut queue = self.queue.lock();
+            queue.ready.push_back((index, result));
+            if queue.delivering {
+                return;
+            }
+            queue.delivering = true;
+        }
+        let mut done = self.done.lock();
+        while let Some((index, result)) = self.next() {
+            done(index, result);
+        }
+    }
+
+    fn next(&self) -> Option<(usize, R)> {
+        let mut queue = self.queue.lock();
+        let next = queue.ready.pop_front();
+        queue.delivering = next.is_some();
+        next
+    }
+}
+
 /// Rows per band when `rows` rows are split over `threads` threads.
 #[allow(dead_code, reason = "which codecs use it depends on the enabled features")]
 pub(crate) fn rows_per_band(rows: usize, threads: usize) -> usize {
@@ -198,6 +244,24 @@ impl Batch {
         map_parallel(items, outer, |item| work(item, inner))
     }
 
+    /// [`Batch::run`] that hands over each result as soon as it is ready instead of all of them at the end:
+    /// `done(index, result)` is called once per item, in the order the items finish, never twice at the same time, on
+    /// whichever worker is free (on the calling thread with a budget of 1). A slow `done` does not hold up the other
+    /// workers, their results wait in memory. Returns after the last call. To stop early let `work` check a flag.
+    pub fn run_each<T: Sync, R: Send>(
+        &self,
+        items: &[T],
+        work: impl Fn(&T, usize) -> R + Sync,
+        done: impl FnMut(usize, R) + Send,
+    ) {
+        let (outer, inner) = self.plan(items.len());
+        let handover = Handover::new(done);
+        let numbered: Vec<(usize, &T)> = items.iter().enumerate().collect();
+        map_parallel(&numbered, outer, |&(index, item)| {
+            handover.give(index, work(item, inner));
+        });
+    }
+
     /// One result per input, in order. `configure` adjusts the options of every image (scale, limits, ...); the
     /// thread count it sets is replaced by the share of the batch.
     pub fn decode<'a>(
@@ -208,6 +272,21 @@ impl Batch {
         self.run(inputs, |bytes, inner| {
             configure(Decode::new(bytes)).threads(inner).run()
         })
+    }
+
+    /// [`Batch::decode`] that hands over each picture as soon as it is decoded, e.g. for a list of thumbnails; see
+    /// [`Batch::run_each`] for when and where `done` is called.
+    pub fn decode_each<'a>(
+        &self,
+        inputs: &[&'a [u8]],
+        configure: impl Fn(Decode<'a>) -> Decode<'a> + Sync,
+        done: impl FnMut(usize, Result<Image>) + Send,
+    ) {
+        self.run_each(
+            inputs,
+            |bytes, inner| configure(Decode::new(bytes)).threads(inner).run(),
+            done,
+        );
     }
 
     /// Like [`Batch::decode`] for floating point pictures.
@@ -278,6 +357,70 @@ mod tests {
         assert!(shares.iter().all(|&s| s == 2));
         let single = Batch::new().threads(1).run(&items, |&n, inner| (n, inner));
         assert_eq!(single, vec![(1, 1), (2, 1), (3, 1), (4, 1)]);
+    }
+
+    /// Every worker waits in `work` for the first result to have been handed over, which never happens when results
+    /// come at the end; the callback uses the thread pool itself while the others finish.
+    #[test]
+    fn results_are_handed_over_while_other_items_still_run() {
+        const ITEMS: usize = 12;
+        let items: Vec<usize> = (0..ITEMS).collect();
+        let handed_over = AtomicUsize::new(0);
+        let mut seen = Vec::new();
+        Batch::new().threads(3).run_each(
+            &items,
+            |&n, inner| {
+                if n > 0 {
+                    let start = std::time::Instant::now();
+                    while handed_over.load(Ordering::SeqCst) == 0 {
+                        assert!(start.elapsed().as_secs() < 60, "no result before the end");
+                        std::thread::yield_now();
+                    }
+                }
+                (n * 2, inner)
+            },
+            |index, (value, inner)| {
+                assert_eq!((value, inner), (index * 2, 1));
+                handed_over.fetch_add(1, Ordering::SeqCst);
+                map_parallel(&[0u8; 8], 4, |_| {
+                    std::thread::sleep(core::time::Duration::from_millis(1));
+                });
+                seen.push(index);
+            },
+        );
+        assert_eq!(seen[0], 0);
+        seen.sort_unstable();
+        assert_eq!(seen, items);
+    }
+
+    #[test]
+    fn a_budget_of_one_hands_over_in_order_on_the_calling_thread() {
+        let caller = std::thread::current().id();
+        let mut log = Vec::new();
+        let working = AtomicUsize::new(0);
+        Batch::new().threads(1).run_each(
+            &["a", "b", "c"],
+            |&name, inner| {
+                working.fetch_add(1, Ordering::SeqCst);
+                (name, inner)
+            },
+            |index, (name, inner)| {
+                assert_eq!(std::thread::current().id(), caller);
+                assert_eq!(inner, 1);
+                log.push((index, name, working.load(Ordering::SeqCst)));
+            },
+        );
+        assert_eq!(log, [(0, "a", 1), (1, "b", 2), (2, "c", 3)]);
+    }
+
+    #[test]
+    fn a_panic_in_the_callback_reaches_the_caller() {
+        let result = std::panic::catch_unwind(|| {
+            Batch::new()
+                .threads(3)
+                .run_each(&[1, 2, 3, 4], |&n, _| n, |_, n| assert_ne!(n, 2, "boom"));
+        });
+        result.unwrap_err();
     }
 
     #[test]

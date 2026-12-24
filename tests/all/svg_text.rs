@@ -206,6 +206,22 @@ fn font_face_with_a_data_url_supplies_the_family() {
 }
 
 #[test]
+fn a_woff_font_with_more_tables_than_an_sfnt_can_list_is_ignored() {
+    const TABLES: u16 = 4096;
+    let mut font = b"wOFF\0\x01\0\0\0\0\0\0".to_vec();
+    font.extend(TABLES.to_be_bytes());
+    font.resize(44 + 20 * usize::from(TABLES), 0);
+    let url = format!("data:font/woff,{}", percent_encoded(&font));
+    let document = |family: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><style>@font-face {{ font-family: Many; src: url({url}) }}</style><text x="5" y="30" font-size="28" font-family="{family}">Ixo</text></svg>"#
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    assert!(bytes(&document("Many, sans-serif")) == bytes(&document("sans-serif")));
+}
+
+#[test]
 fn text_lines_group_cells_by_baseline() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><text id="t" x="5" y="20" font-size="16" font-family="sans-serif">Ix<tspan x="5" y="45">oa</tspan></text></svg>"#;
     let tree = Decode::new(svg.as_bytes()).svg_tree().unwrap();

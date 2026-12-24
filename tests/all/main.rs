@@ -188,6 +188,7 @@ mod raster_damaged_files;
 mod raster_headers;
 mod raster_partial;
 mod raw_encode;
+mod raw_makers;
 mod raw_own;
 mod repair;
 mod report_extent;
@@ -204,6 +205,7 @@ mod svg;
 #[cfg(feature = "svg")]
 mod svg_animation;
 mod svg_animation_values;
+mod svg_colr;
 mod svg_css;
 mod svg_filters;
 mod svg_hostile;

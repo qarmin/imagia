@@ -137,7 +137,7 @@ impl B2a {
         let matrix = if matrix_at != 0 {
             let mut m = [0.0; 12];
             for (i, v) in m.iter_mut().enumerate() {
-                *v = fixed(d, matrix_at + 4 * i)?;
+                *v = fixed(d, matrix_at.saturating_add(4 * i))?;
             }
             Some(m)
         } else {

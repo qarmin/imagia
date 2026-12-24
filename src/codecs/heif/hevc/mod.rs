@@ -59,7 +59,8 @@ impl From<Error> for crate::codecs::heif::error::Error {
     fn from(e: Error) -> Self {
         match e {
             Error::UnexpectedEof => Self::Invalid("HEVC bitstream ended unexpectedly"),
-            Error::Invalid(m) | Error::HashMismatch(m) => Self::Invalid(m),
+            Error::Invalid(m) => Self::Invalid(m),
+            Error::HashMismatch(_) => Self::Invalid("HEVC picture does not match the hash in its stream"),
             Error::Unimplemented(m) => Self::Unsupported(m),
         }
     }
@@ -67,6 +68,7 @@ impl From<Error> for crate::codecs::heif::error::Error {
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct HevcBackend {
+    /// Fail when a picture does not match the hash its encoder put into the stream (few streams have one).
     pub verify_hash: bool,
     /// Threads of the in-loop filters of one large picture; 0 uses all CPUs, 1 stays on the calling thread.
     pub threads: usize,

@@ -4,7 +4,7 @@
 use alloc::sync::Arc;
 use std::{collections::HashMap, path::Path as FsPath, sync::OnceLock};
 
-use fontdb::{Database, Family, ID, Query, Source};
+use fontdb::{Database, FaceInfo, Family, ID, Query, Source};
 use skrifa::{
     DrawMemory, Tag,
     font::{Font, Variation},
@@ -12,11 +12,13 @@ use skrifa::{
 
 use super::spec::{FontSpec, Generic, NamedFamily, VariationSetting};
 use crate::codecs::svg::{
-    image::decode_raster,
+    pictures::Budget,
     raster::{Path, PathBuilder, Pixmap},
 };
 
 const MAX_SVG_GLYPH_DOCUMENT: usize = 1 << 24;
+/// Decoded pictures of all bitmap and SVG glyphs of a document.
+const MAX_GLYPH_PICTURE_BYTES: u64 = 1 << 29;
 const MIN_UNITS_PER_EM: u16 = 16;
 const MAX_UNITS_PER_EM: u16 = 16384;
 /// Firefox: the x-height of a font that does not state one.
@@ -114,11 +116,16 @@ impl SvgFonts {
     /// Loads a font under `family`; `weight` and `style` override what the file says.
     pub(super) fn add_face(&mut self, family: &str, weight: Option<u16>, style: Option<fontdb::Style>, data: Vec<u8>) {
         let db = Arc::make_mut(&mut self.db);
-        for id in db.load_font_source(Source::Binary(Arc::new(data))) {
-            let Some(mut info) = db.face(id).cloned() else {
-                continue;
-            };
+        let source = Source::Binary(Arc::new(data));
+        let ids = db.load_font_source(source.clone());
+        let mut faces: Vec<FaceInfo> = ids.iter().filter_map(|&id| db.face(id).cloned()).collect();
+        for id in ids {
             db.remove_face(id);
+        }
+        if faces.is_empty() {
+            faces.extend(nameless_face(source));
+        }
+        for mut info in faces {
             info.families = vec![(family.to_owned(), fontdb::Language::English_UnitedStates)];
             if let Some(weight) = weight {
                 info.weight = fontdb::Weight(weight);
@@ -129,6 +136,23 @@ impl SvgFonts {
             db.push_face_info(info);
         }
     }
+}
+
+/// A usable font that `fontdb` refuses because subsetting took its family or PostScript name.
+fn nameless_face(source: Source) -> Option<FaceInfo> {
+    let Source::Binary(data) = &source else { return None };
+    metrics_of(&Font::new(data.clone(), 0)?)?;
+    Some(FaceInfo {
+        id: ID::dummy(),
+        source,
+        index: 0,
+        families: Vec::new(),
+        post_script_name: String::new(),
+        style: fontdb::Style::Normal,
+        weight: fontdb::Weight::NORMAL,
+        stretch: fontdb::Stretch::Normal,
+        monospaced: false,
+    })
 }
 
 /// Installed families that commonly stand for the CSS generic families, the best known first.
@@ -281,12 +305,13 @@ impl FontCache {
     /// The embedded picture of a glyph, if the font has one.
     pub fn bitmap(&mut self, id: ID, variations: &[VariationSetting], glyph: u32) -> Option<Arc<GlyphBitmap>> {
         let instance = self.instance(id, variations).filter(|i| i.colorful)?;
-        let upem = instance.font.metrics().raw_units_per_em;
-        instance
-            .bitmaps
-            .entry(glyph)
-            .or_insert_with(|| bitmap_glyph(&instance.font, glyph, f32::from(upem)).map(Arc::new))
-            .clone()
+        if let Some(known) = instance.bitmaps.get(&glyph) {
+            return known.clone();
+        }
+        let font = instance.font.clone();
+        let bitmap = bitmap_glyph(&font, glyph, &mut self.pictures).map(Arc::new);
+        self.instance(id, variations)?.bitmaps.insert(glyph, bitmap.clone());
+        bitmap
     }
 }
 
@@ -299,6 +324,7 @@ pub struct FontCache {
     fonts: SvgFonts,
     loaded: HashMap<ID, Option<Loaded>>,
     resolved: HashMap<FontSpec, Option<Arc<Resolved>>>,
+    pub pictures: Budget,
 }
 
 fn skrifa_variation(v: VariationSetting) -> Variation {
@@ -311,6 +337,7 @@ impl FontCache {
             fonts,
             loaded: HashMap::new(),
             resolved: HashMap::new(),
+            pictures: Budget::new(MAX_GLYPH_PICTURE_BYTES),
         }
     }
 
@@ -448,11 +475,11 @@ fn has_color_sources(font: &Font) -> bool {
     !font.color_glyphs().is_empty() || !font.bitmap_strikes().is_empty() || font.tables().svg_data().is_some()
 }
 
-fn bitmap_glyph(font: &Font, glyph: u32, units_per_em: f32) -> Option<GlyphBitmap> {
+fn bitmap_glyph(font: &Font, glyph: u32, pictures: &mut Budget) -> Option<GlyphBitmap> {
     use skrifa::raw::model::glyph::bitmap::{Origin, Pixels};
     let found = font.bitmap_strikes().select_bitmap(skrifa::GlyphId::new(glyph), None)?;
     let pixmap = match found.pixels() {
-        Pixels::Png(bytes) => decode_raster(bytes)?,
+        Pixels::Png(bytes) => pictures.decode(bytes)?,
         Pixels::Bgra(bgra) => {
             let mut pixmap = Pixmap::new(bgra.width(), bgra.height())?;
             for (dst, src) in pixmap
@@ -476,7 +503,7 @@ fn bitmap_glyph(font: &Font, glyph: u32, units_per_em: f32) -> Option<GlyphBitma
     };
     Some(GlyphBitmap {
         pixmap: Arc::new(pixmap),
-        pixel_size: units_per_em / f32::from(found.ppem_y().max(1)),
+        pixel_size: f32::from(font.metrics().raw_units_per_em) / f32::from(found.ppem_y().max(1)),
         left: found.inner_x_bearing() as f32,
         bottom,
     })

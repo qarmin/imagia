@@ -76,7 +76,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let width = row_bytes / 3 * 2;
     let height = (strips - 1) * rows_per_strip + counts[strips - 1] / row_bytes;
     options.limits.check(width as u32, height as u32, 1, 2)?;
-    let start = offsets[0] + SHIFT;
+    let start = offsets[0].saturating_add(SHIFT);
     let data = tiff
         .data
         .get(start..start.saturating_add(row_bytes * height))
