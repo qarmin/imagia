@@ -419,7 +419,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             has_alpha: self.has_alpha(item, 0),
             bit_depth,
             is_sequence: false,
-            monochrome: self.is_monochrome(item),
+            monochrome: self.is_monochrome(item, 0),
         })
     }
 
@@ -448,8 +448,15 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         })
     }
 
-    /// 4:0:0 according to the `av1C` monochrome flag, the `hvcC` chroma format or the components of an `unci` item.
-    fn is_monochrome(&self, item: &Item) -> bool {
+    /// 4:0:0 according to the `av1C` monochrome flag, the `hvcC` chroma format or the components of an `unci` item; a
+    /// grid, whose tiles all have one format, and an identity derivation follow their first source.
+    fn is_monochrome(&self, item: &Item, depth: u8) -> bool {
+        if matches!(&item.item_type, b"grid" | b"iden") {
+            return depth < MAX_DERIVATION_DEPTH
+                && self
+                    .derivation_source(item)
+                    .is_some_and(|source| self.is_monochrome(source, depth + 1));
+        }
         if &item.item_type == b"unci" {
             let types = self.unci_types(item);
             return types.iter().any(|&(t, _)| t <= LUMA) && types.iter().all(|&(t, _)| t <= LUMA || t >= ALPHA);
