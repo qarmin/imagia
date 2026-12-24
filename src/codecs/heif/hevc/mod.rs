@@ -74,6 +74,16 @@ pub struct HevcBackend {
     pub threads: usize,
 }
 
+impl HevcBackend {
+    fn options(&self) -> decoder::DecodeOptions {
+        decoder::DecodeOptions {
+            verify_hash: self.verify_hash,
+            threads: self.threads,
+            ..Default::default()
+        }
+    }
+}
+
 impl CodecBackend for HevcBackend {
     fn handles(&self, item_type: FourCc) -> bool {
         matches!(&item_type, b"hvc1" | b"hev1")
@@ -82,13 +92,14 @@ impl CodecBackend for HevcBackend {
     fn decode(&self, config: &[u8], payload: &[u8]) -> crate::codecs::heif::error::Result<YuvImage> {
         let config = HevcConfig::parse(config)?;
         let stream = config.annex_b(payload)?;
-        let options = decoder::DecodeOptions {
-            verify_hash: self.verify_hash,
-            threads: self.threads,
-            ..Default::default()
-        };
-        let frame = decoder::decode_picture(&stream, options)?;
+        let frame = decoder::decode_picture(&stream, self.options())?;
         frame_to_yuv(&frame)
+    }
+
+    fn decode_partial(&self, config: &[u8], payload: &[u8]) -> crate::codecs::heif::error::Result<(YuvImage, u32)> {
+        let stream = HevcConfig::parse(config)?.annex_b_lenient(payload)?;
+        let picture = decoder::decode_picture_concealed(&stream, self.options())?;
+        Ok((frame_to_yuv(&picture.frame)?, picture.valid_rows))
     }
 
     fn alpha_honors_range(&self) -> bool {

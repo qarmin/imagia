@@ -23,7 +23,20 @@ pub struct DecodeOptions {
     pub max_pixels: u64,
     /// Upper bound of the threads of the in-loop filters of a large picture; 0 uses all CPUs, 1 stays on the calling thread.
     pub threads: usize,
+    /// Keep what a damaged stream gives: units and slices that fail are left out, their area stays mid gray.
+    pub conceal: bool,
 }
+
+/// A picture decoded with [`DecodeOptions::conceal`].
+pub struct Concealed {
+    pub frame: Frame,
+    /// Leading luma rows that are the same as in the undamaged picture.
+    pub valid_rows: u32,
+}
+
+/// Luma rows above a missing CTB that its loop filters would have changed: deblocking changes 3 luma rows or 1 chroma
+/// row, SAO reads one more row of either.
+const FILTER_REACH: u32 = 4;
 
 /// Default limit on the picture size: 2^27 luma samples (e.g. 16384×8192), well above the
 /// largest HEVC level (8192×4320) and HEIF tiles.
@@ -46,17 +59,34 @@ pub fn decode_picture(stream: &[u8], options: DecodeOptions) -> Result<Frame, Er
 
 /// Like [`decode_picture`], also reporting whether the decoded picture hash was verified.
 pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(Frame, HashCheck), Error> {
-    let nals: Vec<NalUnit<'_>> = split_annex_b(stream).map(NalUnit::parse).collect::<Result<_, _>>()?;
+    decode_first(stream, options).map(|(picture, check)| (picture.frame, check))
+}
+
+/// The first picture of a damaged stream, as far as it can be decoded; fails when no CTB can.
+pub fn decode_picture_concealed(stream: &[u8], mut options: DecodeOptions) -> Result<Concealed, Error> {
+    options.conceal = true;
+    decode_first(stream, options).map(|(picture, _)| picture)
+}
+
+fn decode_first(stream: &[u8], options: DecodeOptions) -> Result<(Concealed, HashCheck), Error> {
+    let nals: Vec<NalUnit<'_>> = split_annex_b(stream)
+        .map(NalUnit::parse)
+        .filter(|nal| nal.is_ok() || !options.conceal)
+        .collect::<Result<_, _>>()?;
     // Parameter sets are activated in stream order: those sent before the first slice are
     // used for the first picture (later ones may redefine the same IDs for following pictures).
     let mut sets = ParameterSets::default();
     for nal in nals.iter().take_while(|n| !n.header.unit_type.is_slice()) {
-        sets.add(nal)?;
+        let added = sets.add(nal);
+        if !options.conceal {
+            added?;
+        }
     }
 
     let mut state: Option<(Picture<'_>, Reconstructor<'_>)> = None;
     let mut previous: Option<SliceHeader> = None;
     let mut hash: Option<PictureHash> = None;
+    let mut failure: Option<Error> = None;
     for nal in &nals {
         match nal.header.unit_type {
             // The hash of a picture is sent in a suffix SEI after its slices.
@@ -78,7 +108,13 @@ pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(
         if first_in_pic && state.is_some() {
             break; // Only the first picture is decoded.
         }
-        let header = SliceHeader::parse(&nal.rbsp, &nal.header, &sets, previous.as_ref())?;
+        let header = match SliceHeader::parse(&nal.rbsp, &nal.header, &sets, previous.as_ref()) {
+            Err(e) if options.conceal => {
+                failure.get_or_insert(e);
+                continue;
+            }
+            header => header?,
+        };
         let (pps, sps) = sets.get(usize::from(header.slice_pic_parameter_set_id))?;
         let max_pixels = if options.max_pixels == 0 {
             DEFAULT_MAX_PIXELS
@@ -89,24 +125,37 @@ pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(
             return Err(Error::Unimplemented("picture larger than the configured size limit"));
         }
         let (pic, recon) = state.get_or_insert_with(|| (Picture::new(sps, pps), Reconstructor::new(sps, pps)));
+        pic.conceal = options.conceal;
         recon.start_slice(&header);
         let data = &nal.rbsp[header.header_size..];
-        decode_slice_segment(pic, &header, header.slice_qp_y(&sets)?, data, recon)?;
-        if let Some(e) = recon.error.take() {
-            return Err(e);
+        let decoded = decode_slice_segment(pic, &header, header.slice_qp_y(&sets)?, data, recon);
+        if let Some(e) = decoded.err().or_else(|| recon.error.take()) {
+            if !options.conceal {
+                return Err(e);
+            }
+            failure.get_or_insert(e);
         }
         if !header.dependent_slice_segment_flag {
             previous = Some(header);
         }
     }
-    let (pic, recon) = state.ok_or(Error::Invalid("no slice in bitstream"))?;
-    if !pic.is_complete() {
-        return Err(Error::Invalid("picture is incomplete"));
+    let Some((pic, recon)) = state else {
+        return Err(failure.unwrap_or(Error::Invalid("no slice in bitstream")));
+    };
+    if !pic.is_complete() && (!options.conceal || pic.decoded_ctbs == 0) {
+        return Err(failure.unwrap_or(Error::Invalid("picture is incomplete")));
     }
     let sps = pic.sps;
+    let top = sps.conf_win_offsets[2] * sps.chroma_subsampling().1;
+    let complete_rows = pic.complete_rows();
+    let valid_rows = if complete_rows == sps.pic_height_in_luma_samples {
+        complete_rows
+    } else {
+        complete_rows.saturating_sub(FILTER_REACH)
+    };
     let frame = recon.finish(options.skip_loop_filters, options.threads);
     let check = match &hash {
-        Some(expected) if !options.skip_loop_filters => {
+        Some(expected) if !options.skip_loop_filters && !options.conceal => {
             if !expected.matches(&frame) {
                 return Err(Error::HashMismatch(expected.kind()));
             }
@@ -120,5 +169,6 @@ pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(
     } else {
         frame.cropped(sps)
     };
-    Ok((frame, check))
+    let valid_rows = valid_rows.saturating_sub(top).min(frame.heights[0]);
+    Ok((Concealed { frame, valid_rows }, check))
 }

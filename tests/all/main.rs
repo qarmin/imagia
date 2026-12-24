@@ -72,6 +72,8 @@ mod heif_jpeg_items;
 #[cfg(feature = "heif")]
 mod heif_mini;
 #[cfg(feature = "heif")]
+mod heif_partial;
+#[cfg(feature = "heif")]
 mod heif_pipeline;
 #[cfg(feature = "heif")]
 mod heif_unci_compression;

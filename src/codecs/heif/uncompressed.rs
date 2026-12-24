@@ -104,16 +104,18 @@ fn layout(unc: &UncC, cmpd: &[u16]) -> Result<Layout> {
 struct Bits<'a> {
     data: &'a [u8],
     pos: usize,
+    /// A read went past the end of the data.
+    ended: bool,
 }
 
 impl Bits<'_> {
     fn read(&mut self, n: u8) -> Result<u32> {
         let mut v = 0u32;
         for _ in 0..n {
-            let byte = self
-                .data
-                .get(self.pos / 8)
-                .ok_or(Error::Invalid("unci data ends early"))?;
+            let Some(byte) = self.data.get(self.pos / 8) else {
+                self.ended = true;
+                return Err(Error::Invalid("unci data ends early"));
+            };
             v = (v << 1) | u32::from((byte >> (7 - self.pos % 8)) & 1);
             self.pos += 1;
         }
@@ -148,10 +150,10 @@ impl Bits<'_> {
         self.align_to_byte();
         let n = usize::from(c.align);
         let start = self.pos / 8;
-        let bytes = self
-            .data
-            .get(start..start + n)
-            .ok_or(Error::Invalid("unci data ends early"))?;
+        let Some(bytes) = self.data.get(start..start + n) else {
+            self.ended = true;
+            return Err(Error::Invalid("unci data ends early"));
+        };
         let v = if little_endian {
             bytes.iter().rev().fold(0u64, |a, &b| (a << 8) | u64::from(b))
         } else {
@@ -175,11 +177,18 @@ fn scale(v: u32, from: u8, to: u8) -> u16 {
     (acc >> (have - to)) as u16
 }
 
-/// Decodes the raw data into planes (plus an alpha plane when the image has one).
-pub fn decode(unc: &UncC, cmpd: &[u16], width: u32, height: u32, data: &[u8]) -> Result<(YuvImage, Option<YuvImage>)> {
+/// Decodes the raw data into planes (plus an alpha plane when the image has one). With `partial` data that ends early
+/// leaves the rest mid gray and opaque; the last value is the number of leading rows that were read.
+pub fn decode(
+    unc: &UncC,
+    cmpd: &[u16],
+    (width, height): (u32, u32),
+    data: &[u8],
+    partial: bool,
+) -> Result<(YuvImage, Option<YuvImage>, u32)> {
     let lay = layout(unc, cmpd)?;
     // Every pixel needs at least one bit; refuse absurd sizes before allocating the planes.
-    if u64::from(width) * u64::from(height) > data.len() as u64 * 8 {
+    if !partial && u64::from(width) * u64::from(height) > data.len() as u64 * 8 {
         return Err(Error::Invalid("unci data too small for the image size"));
     }
     let mut yuv = YuvImage::new(width, height, lay.out_depth, lay.chroma)?;
@@ -187,6 +196,14 @@ pub fn decode(unc: &UncC, cmpd: &[u16], width: u32, height: u32, data: &[u8]) ->
     let mut alpha = alpha_depth
         .map(|d| YuvImage::new(width, height, d, ChromaFormat::Monochrome))
         .transpose()?;
+    if partial {
+        for plane in &mut yuv.planes {
+            plane.fill(1 << (lay.out_depth - 1));
+        }
+        if let (Some(alpha), Some(depth)) = (alpha.as_mut(), alpha_depth) {
+            alpha.planes[0].fill(((1u32 << depth) - 1) as u16);
+        }
+    }
     if unc.tile_cols == 0
         || unc.tile_rows == 0
         || !width.is_multiple_of(unc.tile_cols)
@@ -195,40 +212,56 @@ pub fn decode(unc: &UncC, cmpd: &[u16], width: u32, height: u32, data: &[u8]) ->
         return Err(Error::Unsupported("unci tile grid does not divide the image"));
     }
     let (tw, th) = ((width / unc.tile_cols) as usize, (height / unc.tile_rows) as usize);
-    let mut bits = Bits { data, pos: 0 };
+    let mut bits = Bits {
+        data,
+        pos: 0,
+        ended: false,
+    };
+    let mut sink = Sink {
+        lay: &lay,
+        yuv: &mut yuv,
+        alpha: alpha.as_mut(),
+        x0: 0,
+        y0: 0,
+        row: (0, 0),
+    };
+    let mut valid_rows = height;
+    match read_tiles(&mut bits, unc, &lay, (tw, th), &mut sink) {
+        Err(_) if partial && bits.ended => valid_rows = (sink.rows_read(unc.interleave) as u32).min(height),
+        read => read?,
+    }
+    let (yuv, alpha) = finish(yuv, alpha, &lay);
+    Ok((yuv, alpha, valid_rows))
+}
+
+fn read_tiles(
+    bits: &mut Bits<'_>,
+    unc: &UncC,
+    lay: &Layout,
+    (tw, th): (usize, usize),
+    sink: &mut Sink<'_>,
+) -> Result<()> {
     if unc.interleave == 4 {
         // Tile-component: every component is stored as its own sequence of tiles.
         for ci in 0..lay.comps.len() {
             for ty in 0..unc.tile_rows as usize {
                 for tx in 0..unc.tile_cols as usize {
                     bits.align_to(unc.tile_align_size);
-                    let mut sink = Sink {
-                        lay: &lay,
-                        yuv: &mut yuv,
-                        alpha: alpha.as_mut(),
-                        x0: tx * tw,
-                        y0: ty * th,
-                    };
-                    read_component(&mut bits, unc, &lay, ci, tw, th, &mut sink)?;
+                    (sink.x0, sink.y0) = (tx * tw, ty * th);
+                    read_component(bits, unc, lay, ci, tw, th, sink)?;
                 }
             }
         }
-        return Ok(finish(yuv, alpha, &lay));
+        return Ok(());
     }
     for ty in 0..unc.tile_rows as usize {
         for tx in 0..unc.tile_cols as usize {
             bits.align_to(unc.tile_align_size);
-            let mut sink = Sink {
-                lay: &lay,
-                yuv: &mut yuv,
-                alpha: alpha.as_mut(),
-                x0: tx * tw,
-                y0: ty * th,
-            };
-            read_tile(&mut bits, unc, &lay, tw, th, &mut sink)?;
+            (sink.x0, sink.y0) = (tx * tw, ty * th);
+            read_tile(bits, unc, lay, tw, th, sink)?;
         }
     }
-    Ok(finish(yuv, alpha, &lay))
+    Ok(())
 }
 
 fn finish(mut yuv: YuvImage, alpha: Option<YuvImage>, lay: &Layout) -> (YuvImage, Option<YuvImage>) {
@@ -256,9 +289,30 @@ struct Sink<'a> {
     alpha: Option<&'a mut YuvImage>,
     x0: usize,
     y0: usize,
+    /// The component and the tile-local row being read.
+    row: (usize, usize),
 }
 
 impl Sink<'_> {
+    /// Leading rows of the picture that are complete when reading stopped in `self.row`.
+    fn rows_read(&self, interleave: u8) -> usize {
+        let (component, y) = self.row;
+        let is_chroma = |c: &Comp| matches!(c.role, Role::Cb | Role::Cr);
+        let Some(current) = self.lay.comps.get(component) else {
+            return 0;
+        };
+        let rest = self.lay.comps.get(component + 1..).unwrap_or_default();
+        let planar = matches!(interleave, 0 | 2 | 4);
+        // mixed interleave reads both chroma components at once
+        let is_read = |c: &Comp| c.role == Role::Skip || interleave == 2 && is_chroma(current) && is_chroma(c);
+        let first_tile_rows = if interleave == 4 { 0 } else { self.y0 };
+        if planar && !rest.iter().all(is_read) {
+            return first_tile_rows;
+        }
+        let (_, sy) = self.yuv.chroma.shifts();
+        self.y0 + if planar && is_chroma(current) { y << sy } else { y }
+    }
+
     /// Stores sample `v` of component `ci` at tile-local position (x, y) of that component's grid.
     fn put(&mut self, ci: usize, x: usize, y: usize, v: u32) {
         let Some(c) = self.lay.comps.get(ci) else { return };
@@ -316,6 +370,7 @@ fn read_tile(bits: &mut Bits<'_>, unc: &UncC, lay: &Layout, tw: usize, th: usize
                         continue;
                     }
                     let row_start = bits.pos;
+                    sink.row = (ci, y);
                     for x in 0..w {
                         let v = bits.sample(c, le)?;
                         sink.put(ci, x, y, v);
@@ -342,6 +397,7 @@ fn read_pixel_interleaved(
     let (bw, bh) = (1usize << sx, 1usize << sy);
     for by in 0..th.div_ceil(bh) {
         let row_start = bits.pos;
+        sink.row = (0, by * bh);
         for bx in 0..tw.div_ceil(bw) {
             let start = bits.pos;
             // One block holds bw*bh luma samples and one sample of every other component.
@@ -379,6 +435,7 @@ fn read_component(
     let (w, h) = sink.dims(c.role, tw, th);
     for y in 0..h {
         let row_start = bits.pos;
+        sink.row = (ci, y);
         for x in 0..w {
             let v = bits.sample(c, unc.components_little_endian)?;
             sink.put(ci, x, y, v);
@@ -407,6 +464,7 @@ fn read_mixed(bits: &mut Bits<'_>, unc: &UncC, lay: &Layout, tw: usize, th: usiz
             let (cw, ch) = sink.dims(Role::Cb, tw, th);
             for y in 0..ch {
                 let row_start = bits.pos;
+                sink.row = (ci, y);
                 for x in 0..cw {
                     for &cj in &chroma {
                         let cc = lay.comps.get(cj).ok_or(Error::Invalid("unci component"))?;
@@ -579,9 +637,13 @@ mod tests {
         }
     }
 
+    fn whole(unc: &UncC, cmpd: &[u16], width: u32, height: u32, data: &[u8]) -> Result<(YuvImage, Option<YuvImage>)> {
+        decode(unc, cmpd, (width, height), data, false).map(|(yuv, alpha, _)| (yuv, alpha))
+    }
+
     #[test]
     fn pixel_interleaved_rgba() {
-        let (yuv, alpha) = decode(
+        let (yuv, alpha) = whole(
             &unc(1, &[(8, 1); 4]),
             &[RED, GREEN, BLUE, ALPHA],
             2,
@@ -601,14 +663,14 @@ mod tests {
     fn component_interleaved_with_row_padding() {
         let mut u = unc(0, &[(8, 0)]);
         u.row_align_size = 4;
-        let (yuv, _) = decode(&u, &[MONO], 3, 2, &[1, 2, 3, 0, 4, 5, 6, 0]).unwrap();
+        let (yuv, _) = whole(&u, &[MONO], 3, 2, &[1, 2, 3, 0, 4, 5, 6, 0]).unwrap();
         assert_eq!(yuv.planes[0], vec![1, 2, 3, 4, 5, 6]);
     }
 
     #[test]
     fn bit_packed_565_widens_by_bit_replication() {
         // R=31, G=63, B=31 packed MSB first in two bytes: full scale in every channel.
-        let (yuv, _) = decode(
+        let (yuv, _) = whole(
             &unc(1, &[(5, 0), (6, 0), (5, 0)]),
             &[RED, GREEN, BLUE],
             1,
@@ -627,14 +689,14 @@ mod tests {
     fn component_depths_outside_the_supported_range_are_refused() {
         for depth in [0, 17, 32] {
             let components = [(depth, 0), (8, 0), (8, 0)];
-            decode(&unc(1, &components), &[RED, GREEN, BLUE], 1, 1, &[0; 16]).unwrap_err();
-            decode(&unc(1, &components), &[ALPHA, MONO, PADDING], 1, 1, &[0; 16]).unwrap_err();
+            whole(&unc(1, &components), &[RED, GREEN, BLUE], 1, 1, &[0; 16]).unwrap_err();
+            whole(&unc(1, &components), &[ALPHA, MONO, PADDING], 1, 1, &[0; 16]).unwrap_err();
         }
     }
 
     #[test]
     fn truncated_data_is_an_error() {
-        decode(&unc(1, &[(8, 1); 3]), &[RED, GREEN, BLUE], 2, 2, &[0; 5]).unwrap_err();
+        whole(&unc(1, &[(8, 1); 3]), &[RED, GREEN, BLUE], 2, 2, &[0; 5]).unwrap_err();
     }
 
     #[cfg(feature = "unci-compression")]

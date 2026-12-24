@@ -175,6 +175,10 @@ pub struct Picture<'a> {
     pub sao: Vec<SaoParams>,
     /// Number of CTBs decoded so far.
     pub decoded_ctbs: u32,
+    /// Which CTBs were decoded, in raster order.
+    ctb_done: Vec<bool>,
+    /// Stop a slice at the first CTB that reads past its data instead of only at its end.
+    pub conceal: bool,
     // Grids at 4×4 luma granularity.
     w4: usize,
     /// `SliceAddrRs` of the slice that decoded each 4×4 block (`u32::MAX` = not decoded yet).
@@ -199,6 +203,8 @@ impl<'a> Picture<'a> {
         let n = w4 * h4;
         Self {
             sao: vec![SaoParams::default(); (layout.width * layout.height) as usize],
+            ctb_done: vec![false; (layout.width * layout.height) as usize],
+            conceal: false,
             layout,
             sps,
             pps,
@@ -219,6 +225,14 @@ impl<'a> Picture<'a> {
     /// Whether all CTBs of the picture have been decoded.
     pub fn is_complete(&self) -> bool {
         self.decoded_ctbs == self.layout.width * self.layout.height
+    }
+
+    /// Leading luma rows of the picture whose CTBs were all decoded.
+    pub fn complete_rows(&self) -> u32 {
+        let missing = self.ctb_done.iter().position(|&done| !done);
+        missing.map_or(self.sps.pic_height_in_luma_samples, |rs| {
+            (rs as u32 / self.layout.width) << self.sps.log2_ctb_size
+        })
     }
 
     fn idx(&self, x: u32, y: u32) -> usize {
@@ -433,8 +447,12 @@ impl Parser<'_, '_> {
             first_in_segment = false;
 
             self.coding_tree_unit(x0, y0, cx, cy, rs, sink)?;
+            if self.pic.conceal && self.engine.is_past_end() {
+                return Err(Error::UnexpectedEof);
+            }
             ctus += 1;
             self.pic.decoded_ctbs += 1;
+            self.pic.ctb_done[rs as usize] = true;
 
             let end_of_slice_segment = self.engine.decode_terminate() == 1;
             if wpp && cx == self.pic.layout.tile_column_start(cx) + 1 {

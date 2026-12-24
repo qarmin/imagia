@@ -166,7 +166,8 @@ impl<'a> Container<'a> {
             .collect()
     }
 
-    /// Concatenated payload of an item. Borrowed when it is a single extent in the file or `idat`.
+    /// Concatenated payload of an item. Borrowed when it is a single extent in the file or `idat`. With `Limits::partial`
+    /// an extent cut by the end of the file gives the part that is there.
     pub fn item_data(&self, item: &Item) -> Result<Cow<'a, [u8]>> {
         let base = match item.construction {
             ConstructionMethod::File => self.data,
@@ -182,7 +183,11 @@ impl<'a> Container<'a> {
                     .checked_add(usize::try_from(e.length).map_err(|_| Error::Invalid("extent length"))?)
                     .ok_or(Error::Invalid("extent overflow"))?
             };
-            base.get(start..end).ok_or(Error::Invalid("extent outside of file"))
+            match base.get(start..end) {
+                None if self.limits.partial => base.get(start..),
+                data => data,
+            }
+            .ok_or(Error::Invalid("extent outside of file"))
         };
         if let [single] = item.extents.as_slice() {
             return slice_of(single).map(Cow::Borrowed);

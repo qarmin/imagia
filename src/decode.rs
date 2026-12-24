@@ -380,7 +380,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data. Other formats still fail.
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data; HEIF (the coding tree units before the damage of an HEVC slice, grid tiles, overlay layers, raw samples; a lost alpha plane leaves the picture opaque) and AVIF (grid tiles and overlay layers). Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self

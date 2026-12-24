@@ -21,6 +21,8 @@ crate::sync::local_static! {
         feature = "jpeg",
         feature = "tiff",
         feature = "webp",
+        feature = "heif",
+        feature = "avif",
         feature = "jpeg2000"
     )),
     allow(dead_code, reason = "no reporting codec enabled")

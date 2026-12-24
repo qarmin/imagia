@@ -45,6 +45,15 @@ impl<'a> HevcConfig<'a> {
 
     /// Annex B stream (start-code framed) of the parameter sets followed by the length-prefixed `payload` NAL units.
     pub fn annex_b(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        self.frame_units(payload, false)
+    }
+
+    /// [`Self::annex_b`] of a damaged payload: a unit cut by its end is kept as far as it goes.
+    pub fn annex_b_lenient(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        self.frame_units(payload, true)
+    }
+
+    fn frame_units(&self, payload: &[u8], lenient: bool) -> Result<Vec<u8>> {
         const START: [u8; 4] = [0, 0, 0, 1];
         let mut out = Vec::with_capacity(payload.len() + 256);
         for ps in &self.parameter_sets {
@@ -54,11 +63,17 @@ impl<'a> HevcConfig<'a> {
         let n = usize::from(self.length_size);
         let mut rest = payload;
         while !rest.is_empty() {
-            let (len_bytes, tail) = rest.split_at_checked(n).ok_or(Error::Invalid("truncated NAL length"))?;
+            let (len_bytes, tail) = match rest.split_at_checked(n) {
+                Some(split) => split,
+                None if lenient => break,
+                None => return Err(Error::Invalid("truncated NAL length")),
+            };
             let len = len_bytes.iter().fold(0usize, |a, &b| (a << 8) | usize::from(b));
-            let (nal, tail) = tail
-                .split_at_checked(len)
-                .ok_or(Error::Invalid("NAL length exceeds data"))?;
+            let (nal, tail) = match tail.split_at_checked(len) {
+                Some(split) => split,
+                None if lenient => (tail, &[][..]),
+                None => return Err(Error::Invalid("NAL length exceeds data")),
+            };
             rest = tail;
             // Some encoders pad with empty or 1-byte NAL units, which have no header to parse.
             if nal.len() < 2 {
@@ -120,5 +135,7 @@ mod tests {
         let s = c.annex_b(&[0, 0, 0, 2, 0x26, 0x01]).unwrap();
         assert_eq!(s, [0, 0, 0, 1, 0x42, 1, 0xAA, 0, 0, 0, 1, 0x26, 1]);
         c.annex_b(&[0, 0, 0, 9, 1]).unwrap_err();
+        let cut = c.annex_b_lenient(&[0, 0, 0, 9, 0x26, 1, 7]).unwrap();
+        assert_eq!(cut, [0, 0, 0, 1, 0x42, 1, 0xAA, 0, 0, 0, 1, 0x26, 1, 7]);
     }
 }

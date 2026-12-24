@@ -80,6 +80,9 @@ def main(out: Path) -> None:
         for name, number, pix_fmt in HASHES:
             x265 = f"{X265}:crf=24:info=0:hash={number}"
             encode("testsrc2=s=64x48", out / f"hash_{name}.mp4", f"format={pix_fmt}", x265, generated=True)
+        # Many small coding tree units, for the tests of cut files.
+        x265 = f"{X265}:crf=24:info=0:ctu=16:min-cu-size=8"
+        encode("testsrc2=s=96x90", out / "small_units.mp4", "format=yuv420p", x265, generated=True)
 
 
 if __name__ == "__main__":
