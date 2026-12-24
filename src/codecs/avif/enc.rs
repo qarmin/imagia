@@ -348,7 +348,7 @@ pub(super) fn too_large() -> Error {
 pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
     let options = Options::new(how, threads).ok_or_else(|| invalid("not an AVIF encoder"))?;
     options.check()?;
-    let planes = coded_planes(image, options.bits, options.subsampling, options.alpha);
+    let planes = coded_planes(image, &options);
     let color_channels = planes.color.len() as u8;
     let size = (image.width() as usize, image.height() as usize);
     let (color, alpha) = encode_streams(size, planes, &options)?;

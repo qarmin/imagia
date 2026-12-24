@@ -1540,16 +1540,17 @@ fn sse_plane<T: Pixel>(
 // Deblocks all edges in all planes of a frame
 pub fn deblock_filter_frame<T: Pixel>(
   deblock: &DeblockState, tile: &mut TileMut<T>, blocks: &TileBlocks,
-  crop_w: usize, crop_h: usize, bd: usize, planes: usize,
+  crop_w: usize, crop_h: usize, bd: usize, planes: usize, threads: usize,
 ) {
-  tile.planes[..planes].iter_mut().enumerate().for_each(|(pli, plane)| {
+  let jobs = tile.planes[..planes].iter_mut().enumerate().collect::<Vec<_>>();
+  crate::rav1e::par::map_jobs(jobs, threads, |(pli, plane)| {
     deblock_plane(deblock, plane, pli, blocks, crop_w, crop_h, bd);
   });
 }
 
 fn sse_optimize<T: Pixel>(
   rec: &Tile<T>, input: &Tile<T>, blocks: &TileBlocks, crop_w: usize,
-  crop_h: usize, bd: usize, monochrome: bool,
+  crop_h: usize, bd: usize, monochrome: bool, threads: usize,
 ) -> [u8; 4] {
   // i64 allows us to accumulate a total of ~ 35 bits worth of pixels
   assert!(
@@ -1560,7 +1561,8 @@ fn sse_optimize<T: Pixel>(
   let mut level = [0; 4];
   let planes = if monochrome { 1 } else { MAX_PLANES };
 
-  for pli in 0..planes {
+  let jobs = (0..planes).collect::<Vec<_>>();
+  let tallies = crate::rav1e::par::map_jobs(jobs, threads, |pli| {
     let mut v_tally: [i64; MAX_LOOP_FILTER + 2] = [0; MAX_LOOP_FILTER + 2];
     let mut h_tally: [i64; MAX_LOOP_FILTER + 2] = [0; MAX_LOOP_FILTER + 2];
 
@@ -1580,7 +1582,10 @@ fn sse_optimize<T: Pixel>(
       v_tally[i] += v_tally[i - 1];
       h_tally[i] += h_tally[i - 1];
     }
+    (v_tally, h_tally)
+  });
 
+  for (pli, (v_tally, h_tally)) in tallies.into_iter().enumerate() {
     match pli {
       0 => {
         let mut best_v = 999;
@@ -1614,7 +1619,7 @@ fn sse_optimize<T: Pixel>(
 }
 pub fn deblock_filter_optimize<T: Pixel, U: Pixel>(
   fi: &FrameInvariants<T>, rec: &Tile<U>, input: &Tile<U>,
-  blocks: &TileBlocks, crop_w: usize, crop_h: usize,
+  blocks: &TileBlocks, crop_w: usize, crop_h: usize, threads: usize,
 ) -> [u8; 4] {
   if fi.config.speed_settings.fast_deblock {
     let q = ac_q(fi.base_q_idx, 0, fi.sequence.bit_depth).get() as i32;
@@ -1658,6 +1663,7 @@ pub fn deblock_filter_optimize<T: Pixel, U: Pixel>(
       crop_h,
       fi.sequence.bit_depth,
       fi.sequence.chroma_sampling == Cs400,
+      threads,
     )
   }
 }

@@ -2,7 +2,7 @@
 //! transparent pixels.
 
 use super::enc::Options;
-use crate::{AvifAlpha, ColorType, Image, Subsampling};
+use crate::{AvifAlpha, ColorType, Image, Pixels, Subsampling, threading};
 
 const BT601_KR: f32 = 0.299;
 const BT601_KB: f32 = 0.114;
@@ -50,7 +50,7 @@ impl SharedPlanes {
                 &converted
             }
         };
-        let mut planes = coded_planes(image, options.bits, options.subsampling, options.alpha);
+        let mut planes = coded_planes(image, options);
         if self.alpha && planes.alpha.is_none() {
             planes.alpha = Some(Plane {
                 width: image.width() as usize,
@@ -62,26 +62,87 @@ impl SharedPlanes {
 }
 
 fn has_transparency(image: &Image) -> bool {
-    match image.color() {
-        ColorType::GrayAlpha | ColorType::Rgba => image
-            .planes()
-            .pop()
-            .is_some_and(|alpha| alpha.iter().any(|&a| a != image.max_value())),
-        ColorType::Gray | ColorType::Rgb | ColorType::Cmyk => false,
+    fn any_below<T: Copy + Into<u16>>(samples: &[T], channels: usize, max: u16) -> bool {
+        samples
+            .iter()
+            .skip(channels - 1)
+            .step_by(channels)
+            .any(|&a| a.into() != max)
     }
+    let has_alpha = matches!(image.color(), ColorType::GrayAlpha | ColorType::Rgba);
+    has_alpha
+        && match image.pixels() {
+            Pixels::U8(samples) => any_below(samples, image.channels(), image.max_value()),
+            Pixels::U16(samples) => any_below(samples, image.channels(), image.max_value()),
+        }
 }
 
 /// Horizontal and vertical chroma decimation.
 const fn decimation(subsampling: Subsampling) -> (usize, usize) {
     match subsampling {
         Subsampling::S444 => (1, 1),
-        Subsampling::S422 => (2, 1),
-        Subsampling::S420 => (2, 2),
+        Subsampling::S422 => (COLUMNS, 1),
+        Subsampling::S420 => (COLUMNS, 2),
     }
 }
 
-/// Planes at the coded depth `bits`.
-pub(super) fn coded_planes(image: &Image, bits: u8, subsampling: Subsampling, handling: AvifAlpha) -> CodedPlanes {
+/// Rows converted at a time, a multiple of what subsampled chroma takes together.
+const BAND_ROWS: usize = 64;
+
+/// Planes at the coded depth. Bands of rows keep the many passes of the conversion inside of the cache.
+pub(super) fn coded_planes(image: &Image, options: &Options) -> CodedPlanes {
+    let transparent = has_transparency(image);
+    // the filling of hidden pixels reads the whole picture
+    if transparent && options.alpha == AvifAlpha::Cleaned || image.height() as usize <= BAND_ROWS {
+        return coded_band(image, options, transparent);
+    }
+    let starts: Vec<usize> = (0..image.height() as usize).step_by(BAND_ROWS).collect();
+    let bytes = image.width() as usize * image.height() as usize * image.channels();
+    let threads = if bytes < threading::MIN_PARALLEL_BYTES {
+        1
+    } else {
+        options.threads
+    };
+    let bands = threading::map_parallel(&starts, threads, |&start| {
+        coded_band(&rows_of(image, start, BAND_ROWS), options, transparent)
+    });
+    joined(bands)
+}
+
+fn joined(bands: Vec<CodedPlanes>) -> CodedPlanes {
+    let mut bands = bands.into_iter();
+    let Some(mut all) = bands.next() else {
+        return CodedPlanes {
+            color: Vec::new(),
+            alpha: None,
+        };
+    };
+    for band in bands {
+        for (all, plane) in all.color.iter_mut().zip(band.color) {
+            all.samples.extend(plane.samples);
+        }
+        if let (Some(all), Some(plane)) = (&mut all.alpha, band.alpha) {
+            all.samples.extend(plane.samples);
+        }
+    }
+    all
+}
+
+/// The rows from `start`, at most `count` and at least one.
+fn rows_of(image: &Image, start: usize, count: usize) -> Image {
+    let row = image.width() as usize * image.channels();
+    let end = (start + count).min(image.height() as usize);
+    let samples = start * row..end * row;
+    let pixels = match image.pixels() {
+        Pixels::U8(all) => Pixels::U8(all[samples].to_vec()),
+        Pixels::U16(all) => Pixels::U16(all[samples].to_vec()),
+    };
+    Image::new(image.width(), (end - start) as u32, image.bits(), image.color(), pixels)
+        .expect("rows of an image are an image")
+}
+
+fn coded_band(image: &Image, options: &Options, transparent: bool) -> CodedPlanes {
+    let (bits, subsampling, handling) = (options.bits, options.subsampling, options.alpha);
     let max = f32::from(image.max_value().max(1));
     let target = ((1u32 << bits) - 1) as f32;
     let scale = target / max;
@@ -91,7 +152,7 @@ pub(super) fn coded_planes(image: &Image, bits: u8, subsampling: Subsampling, ha
         ColorType::GrayAlpha | ColorType::Rgba => channels.pop(),
         ColorType::Gray | ColorType::Rgb | ColorType::Cmyk => None,
     }
-    .filter(|plane| plane.iter().any(|&v| v != image.max_value()));
+    .filter(|_| transparent);
 
     let mut color: Vec<Vec<f32>> = channels
         .into_iter()
@@ -120,7 +181,12 @@ pub(super) fn coded_planes(image: &Image, bits: u8, subsampling: Subsampling, ha
         width,
         samples: samples
             .into_iter()
-            .map(|v| v.round().clamp(0.0, target) as u16)
+            .map(|v| {
+                // `round` is a function call per sample on x86-64
+                let v = v.clamp(0.0, target);
+                let whole = v as i32;
+                (whole + i32::from(v - whole as f32 >= 0.5)) as u16
+            })
             .collect(),
     };
     let alpha = alpha.map(|plane| rounded(plane.iter().map(|&a| f32::from(a) * scale).collect(), width));
@@ -147,19 +213,35 @@ fn ycbcr([mut r, mut g, mut b]: [Vec<f32>; 3], half: f32) -> [Vec<f32>; 3] {
     [r, g, b]
 }
 
+/// The columns subsampled chroma takes together.
+const COLUMNS: usize = 2;
+
 /// Averages blocks of `step` samples; blocks cut by the right or bottom edge average the samples they have.
 fn shrink(plane: Vec<f32>, width: usize, step: (usize, usize)) -> Vec<f32> {
     if step == (1, 1) {
         return plane;
     }
-    let mut out = Vec::with_capacity(width.div_ceil(step.0) * (plane.len() / width).div_ceil(step.1));
-    for rows in plane.chunks(width * step.1) {
-        for x in (0..width).step_by(step.0) {
-            let block = rows
-                .chunks_exact(width)
-                .flat_map(|row| &row[x..(x + step.0).min(width)]);
-            let (sum, count) = block.fold((0.0, 0.0), |(sum, count), v| (sum + v, count + 1.0));
-            out.push(sum / count);
+    let mut out = vec![0.0; width.div_ceil(COLUMNS) * (plane.len() / width).div_ceil(step.1)];
+    for (rows, cells) in plane
+        .chunks(width * step.1)
+        .zip(out.chunks_exact_mut(width.div_ceil(COLUMNS)))
+    {
+        for row in rows.chunks_exact(width) {
+            let (blocks, rest) = row.as_chunks::<COLUMNS>();
+            for (cell, [left, right]) in cells.iter_mut().zip(blocks) {
+                *cell = *cell + left + right;
+            }
+            for (cell, value) in cells.iter_mut().skip(blocks.len()).zip(rest) {
+                *cell += value;
+            }
+        }
+        let rows = rows.len() / width;
+        let (whole, cut) = cells.split_at_mut(width / COLUMNS);
+        for cell in whole {
+            *cell /= (rows * COLUMNS) as f32;
+        }
+        for cell in cut {
+            *cell /= rows as f32;
         }
     }
     out
@@ -240,5 +322,34 @@ mod tests {
         let plane = vec![0.0, 2.0, 7.0, 4.0, 6.0, 9.0, 10.0, 20.0, 30.0];
         assert_eq!(shrink(plane.clone(), 3, (2, 2)), [3.0, 8.0, 15.0, 30.0]);
         assert_eq!(shrink(plane, 3, (2, 1)), [1.0, 7.0, 5.0, 9.0, 15.0, 30.0]);
+    }
+
+    #[test]
+    fn bands_give_the_planes_of_the_whole_picture() {
+        let (width, height) = (37, 2 * BAND_ROWS as u32 + 3);
+        // only the last band has transparent pixels
+        let samples = (0..width * height).flat_map(|i| {
+            let alpha = if i / width > height - 3 { 90 } else { 255 };
+            [i * 7, i * 31 / 5, i * i / 9, alpha].map(|v| v as u8)
+        });
+        let image = Image::from_u8(width, height, ColorType::Rgba, samples.collect()).unwrap();
+        for alpha in [AvifAlpha::Straight, AvifAlpha::Premultiplied] {
+            let how = crate::Encode::AvifWith {
+                quality: 50,
+                speed: 10,
+                alpha_quality: 50,
+                bits: 10,
+                subsampling: Subsampling::S420,
+                alpha,
+            };
+            let options = Options::new(how, 3).unwrap();
+            let planes = |planes: CodedPlanes| {
+                let all = planes.color.into_iter().chain(planes.alpha);
+                all.map(|plane| (plane.width, plane.samples)).collect::<Vec<_>>()
+            };
+            let banded = planes(coded_planes(&image, &options));
+            assert_eq!(banded.len(), 4);
+            assert_eq!(banded, planes(coded_band(&image, &options, true)));
+        }
     }
 }

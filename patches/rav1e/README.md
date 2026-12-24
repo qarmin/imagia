@@ -11,8 +11,9 @@
 
 | Patch | What |
 |---|---|
-| `0001-threads-instead-of-rayon.patch` | no thread pool in `Context` and `Config`; `EncoderConfig::threads` is the number of tile jobs run side by side by `par::map_jobs` (tile encoding, motion estimation); deblocking runs serially |
+| `0001-threads-instead-of-rayon.patch` | no thread pool in `Context` and `Config`; `EncoderConfig::threads` is the number of tile jobs run side by side by `par::map_jobs` (tile encoding, motion estimation) |
 | `0002-no-scene-detection.patch` | `SceneChangeDetector` of av-scenechange replaced by the shim that never reports a cut |
 | `0003-edition-2024-closure-patterns.patch` | `skip_while(|&(&n, _)| ..)` instead of the pattern edition 2024 refuses |
 | `0004-std-instead-of-itertools-and-derives.patch` | `join` without itertools, `Display for Tune` (was the `ArgEnum` derive), `write_le` without a little endian bit writer |
 | `0005-avx2-kernels.patch` | the calls of the AVX2 kernels at the start of the portable functions, `avx2_dispatch!` around those that need no kernel of their own, the search of the last coefficient as a function |
+| `0006-threaded-loop-filters.patch` | after the tiles are coded, `par::map_jobs` also runs CDEF by tiles, deblocking and loop restoration by planes (for pictures of at least 65536 pixels) |

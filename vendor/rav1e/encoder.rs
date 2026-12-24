@@ -3246,6 +3246,14 @@ fn encode_tile_group<T: Pixel>(
     fs.enc_stats += &tile_stats;
   }
 
+  // threads cost more than they save on small pictures
+  const MIN_THREADED_AREA: usize = 1 << 16;
+  let filter_threads = if fi.width * fi.height < MIN_THREADED_AREA {
+    1
+  } else {
+    fi.config.threads
+  };
+
   /* Frame deblocking operates over a single large tile wrapping the
    * frame rather than the frame itself so that deblocking is
    * available inside RDO when needed */
@@ -3259,6 +3267,7 @@ fn encode_tile_group<T: Pixel>(
       &blocks.as_tile_blocks(),
       fi.width,
       fi.height,
+      filter_threads,
     )
   });
   fs.deblock.levels = levels;
@@ -3274,6 +3283,7 @@ fn encode_tile_group<T: Pixel>(
         fi.height,
         fi.sequence.bit_depth,
         planes,
+        filter_threads,
       );
     });
   }
@@ -3285,9 +3295,11 @@ fn encode_tile_group<T: Pixel>(
 
     /* TODO: Don't apply if lossless */
     if fi.sequence.enable_cdef {
-      fs.apply_tile_state_mut(|ts| {
-        let rec = &mut ts.rec;
-        cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
+      let tiles = ti.tile_iter_mut(fs, &mut blocks).collect::<Vec<_>>();
+      crate::rav1e::par::map_jobs(tiles, filter_threads, |mut ctx| {
+        cdef_filter_tile(
+          fi, &deblocked_frame, &ctx.tb.as_const(), &mut ctx.ts.rec,
+        );
       });
     }
     /* TODO: Don't apply if lossless */
@@ -3295,14 +3307,17 @@ fn encode_tile_group<T: Pixel>(
       Arc::get_mut(&mut fs.rec).unwrap(),
       &deblocked_frame,
       fi,
+      filter_threads,
     );
   } else {
     /* TODO: Don't apply if lossless */
     if fi.sequence.enable_cdef {
       let deblocked_frame = (*fs.rec).clone();
-      fs.apply_tile_state_mut(|ts| {
-        let rec = &mut ts.rec;
-        cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
+      let tiles = ti.tile_iter_mut(fs, &mut blocks).collect::<Vec<_>>();
+      crate::rav1e::par::map_jobs(tiles, filter_threads, |mut ctx| {
+        cdef_filter_tile(
+          fi, &deblocked_frame, &ctx.tb.as_const(), &mut ctx.ts.rec,
+        );
       });
     }
   }
@@ -3575,6 +3590,7 @@ fn encode_tile<'a, T: Pixel>(
       &cw.bc.blocks.as_const(),
       fi.width,
       fi.height,
+      1,
     );
 
     if deblock_levels[0] != 0 || deblock_levels[1] != 0 {
@@ -3602,6 +3618,7 @@ fn encode_tile<'a, T: Pixel>(
         fi.height,
         fi.sequence.bit_depth,
         planes,
+        1,
       );
 
       // rdo lf and write

@@ -1487,7 +1487,7 @@ impl RestorationState {
   }
   pub fn lrf_filter_frame<T: Pixel>(
     &mut self, out: &mut Frame<T>, pre_cdef: &Frame<T>,
-    fi: &FrameInvariants<T>,
+    fi: &FrameInvariants<T>, threads: usize,
   ) {
     let cdeffed = out.clone();
     let planes =
@@ -1501,14 +1501,16 @@ impl RestorationState {
     // number of stripes (counted according to colocated Y luma position)
     let stripe_n = (fi.height + 7) / 64 + 1;
 
-    // Buffers for the stripe filter.
-    let mut stripe_filter_buffer =
-      IntegralImageBuffer::zeroed(STRIPE_IMAGE_SIZE);
+    let jobs =
+      out.planes[..planes].iter_mut().enumerate().collect::<Vec<_>>();
+    crate::rav1e::par::map_jobs(jobs, threads, |(pli, out)| {
+      // Buffers for the stripe filter.
+      let mut stripe_filter_buffer =
+        IntegralImageBuffer::zeroed(STRIPE_IMAGE_SIZE);
 
-    for pli in 0..planes {
       let rp = &self.planes[pli];
-      let xdec = out.planes[pli].cfg.xdec;
-      let ydec = out.planes[pli].cfg.ydec;
+      let xdec = out.cfg.xdec;
+      let ydec = out.cfg.ydec;
       let crop_w = (fi.width + (1 << xdec >> 1)) >> xdec;
       let crop_h = (fi.height + (1 << ydec >> 1)) >> ydec;
 
@@ -1544,7 +1546,7 @@ impl RestorationState {
                 stripe_start_y,
                 &cdeffed.planes[pli],
                 &pre_cdef.planes[pli],
-                &mut out.planes[pli],
+                out,
               );
             }
             RestorationFilter::Sgrproj { set, xqd } => {
@@ -1573,7 +1575,7 @@ impl RestorationState {
                 STRIPE_IMAGE_STRIDE,
                 &cdeffed.planes[pli]
                   .slice(PlaneOffset { x: x as isize, y: stripe_start_y }),
-                &mut out.planes[pli].region_mut(Area::Rect {
+                &mut out.region_mut(Area::Rect {
                   x: x as isize,
                   y: stripe_start_y,
                   width: size,
@@ -1587,6 +1589,6 @@ impl RestorationState {
           }
         }
       }
-    }
+    });
   }
 }

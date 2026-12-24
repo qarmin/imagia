@@ -341,14 +341,17 @@ pub fn cdef_analyze_superblock_range<T: Pixel>(
   for sby in 0..sb_h {
     for sbx in 0..sb_w {
       let sbo = TileSuperBlockOffset(SuperBlockOffset { x: sbx, y: sby });
-      ret.push(cdef_analyze_superblock(fi, in_frame, blocks, sbo));
+      ret.push(cdef_analyze_superblock(
+        fi, in_frame, blocks, sbo, (0, 0),
+      ));
     }
   }
   ret
 }
+/// `origin` is where the blocks start in the luma of `in_frame`.
 pub fn cdef_analyze_superblock<T: Pixel>(
   fi: &FrameInvariants<T>, in_frame: &Frame<T>, blocks: &TileBlocks<'_>,
-  sbo: TileSuperBlockOffset,
+  sbo: TileSuperBlockOffset, origin: (isize, isize),
 ) -> CdefDirections {
   let coeff_shift = fi.sequence.bit_depth - 8;
   let mut dir: CdefDirections =
@@ -366,7 +369,9 @@ pub fn cdef_analyze_superblock<T: Pixel>(
         if !skip {
           let mut var: u32 = 0;
           let in_plane = &in_frame.planes[0];
-          let in_po = sbo.plane_offset(&in_plane.cfg);
+          let mut in_po = sbo.plane_offset(&in_plane.cfg);
+          in_po.x += origin.0;
+          in_po.y += origin.1;
           let in_slice = in_plane.slice(in_po);
           dir.dir[bx][by] = cdef_find_dir::<T>(
             &in_slice.reslice(8 * bx as isize, 8 * by as isize),
@@ -612,7 +617,6 @@ pub fn cdef_filter_tile<T: Pixel>(
   let fb_width = output.planes[0].rect().width.div_ceil(64);
   let fb_height = output.planes[0].rect().height.div_ceil(64);
 
-  // should parallelize this
   for fby in 0..fb_height {
     for fbx in 0..fb_width {
       // tile_sbo is treated as an offset into the Tiles' plane
@@ -621,7 +625,9 @@ pub fn cdef_filter_tile<T: Pixel>(
       // the input Frame.
       let tile_sbo = TileSuperBlockOffset(SuperBlockOffset { x: fbx, y: fby });
       let cdef_index = tb.get_cdef(tile_sbo);
-      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo);
+      let rect = output.planes[0].rect();
+      let origin = (rect.x, rect.y);
+      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo, origin);
 
       cdef_filter_superblock(
         fi, input, output, tb, tile_sbo, cdef_index, &cdef_dirs,
