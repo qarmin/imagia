@@ -19,6 +19,20 @@ fn picture() -> Image {
     Image::from_u8(SIZE as u32, SIZE as u32, ColorType::Rgb, data).unwrap()
 }
 
+fn shallow_waves() -> Image {
+    const SIDE: usize = 640;
+    let mut data = Vec::with_capacity(SIDE * SIDE * 3);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            for c in 0..3 {
+                let wave = (x as f32 * 0.013 + c as f32).sin() * (y as f32 * 0.017).cos();
+                data.push((120.0 + 40.0 * wave) as u8);
+            }
+        }
+    }
+    Image::from_u8(SIDE as u32, SIDE as u32, ColorType::Rgb, data).unwrap()
+}
+
 fn psnr(a: &[u8], b: &[u8]) -> f64 {
     let mse = a
         .iter()
@@ -48,6 +62,19 @@ fn higher_quality_lowers_the_error() {
         psnr(source.as_u8().unwrap(), decoded.as_u8().unwrap())
     };
     assert!(error(90) > error(50) + 2.0);
+}
+
+/// A macroblock marked as skipped has to be one that the encoder predicts from as empty, otherwise the error adds up
+/// over the picture.
+#[test]
+fn low_quality_does_not_drift_away_from_the_source() {
+    for (quality, least) in [(0, 30.0), (10, 31.0), (25, 34.0), (40, 36.0), (55, 39.0)] {
+        let source = shallow_waves();
+        let file = source.encode(Encode::WebpLossy { quality }).unwrap();
+        let decoded = Decode::new(&file).run().unwrap().to_color(ColorType::Rgb);
+        let db = psnr(source.as_u8().unwrap(), decoded.as_u8().unwrap());
+        assert!(db > least, "quality {quality}: {db} dB");
+    }
 }
 
 #[test]

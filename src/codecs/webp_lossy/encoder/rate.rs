@@ -5,17 +5,23 @@ use crate::prelude::*;
 use super::super::common::*;
 use super::super::arithmetic_encoder::tree_decisions;
 
-const QUANT_LAMBDA: f64 = 0.07;
+/// Squared steps that one bit is worth, by the `Plane` values; the best values of a sweep over photos and drawings. The
+/// steps of chroma are finer and an error in it weighs more in RGB.
+const QUANT_LAMBDA: [f64; PLANES] = [0.09, 0.07, 0.055, 0.09];
 const MAX_PRICED_LEVEL: usize = 67;
 const SIGN_BITS: f64 = 1.0;
-/// The context of the first token of a block: the real one depends on the neighbours, which the quantiser must not see
-/// (the reconstruction and the writer have to choose the same levels).
-const FIRST_CONTEXT: usize = 1;
 const CONTEXTS: usize = 3;
 const BANDS: usize = 8;
 const PLANES: usize = 4;
 
 type Costs = [[[[f64; MAX_PRICED_LEVEL + 1]; 2]; CONTEXTS]; BANDS];
+
+/// Quantiser steps of a block type.
+#[derive(Clone, Copy)]
+pub(super) struct Steps {
+    pub(super) dc: i16,
+    pub(super) ac: i16,
+}
 
 pub(super) struct RateModel {
     /// `level[plane][band][context][after_zero][level]`: token, extra bits and sign.
@@ -84,14 +90,14 @@ impl RateModel {
         self.end[plane][usize::from(COEFF_BANDS[position])][ctx]
     }
 
-    /// Bits of the levels of one block (natural order), with the first token in `FIRST_CONTEXT`.
-    pub(super) fn block_bits(&self, plane: Plane, levels: &[i32], first: usize) -> f64 {
+    /// Bits of the levels of one block (natural order); `context` is the one of the first token.
+    pub(super) fn block_bits(&self, plane: Plane, levels: &[i32; 16], first: usize, context: usize) -> f64 {
         let plane = plane as usize;
         let scan = |p: usize| levels[usize::from(ZIGZAG[p])];
         let Some(last) = (first..16).rev().find(|&p| scan(p) != 0) else {
-            return self.end_bits(plane, first, FIRST_CONTEXT);
+            return self.end_bits(plane, first, context);
         };
-        let mut ctx = FIRST_CONTEXT;
+        let mut ctx = context;
         let mut after_zero = false;
         let mut bits = 0.0;
         for p in first..=last {
@@ -106,84 +112,78 @@ impl RateModel {
         bits
     }
 
-    /// Levels of a block (natural order) chosen by a search over the last non-zero level and the choice between the
-    /// rounded level and the one below it; scan positions below `first` stay zero.
-    pub(super) fn quantise(&self, plane: Plane, block: &[i32; 16], dc_step: i32, ac_step: i32, first: usize) -> [i32; 16] {
+    /// Levels of a block (natural order) chosen by a search over the last non-zero level and, for every coefficient,
+    /// zero, the rounded level and the one below it; scan positions below `first` stay zero.
+    pub(super) fn quantise(&self, plane: Plane, block: &[i32; 16], steps: Steps, first: usize, context: usize) -> [i32; 16] {
+        /// Magnitudes in steps below this round to no level.
+        const HALF: f64 = 0.5;
+        const NO_STATE: usize = usize::MAX;
+
         let plane = plane as usize;
-        let scan = |p: usize| usize::from(ZIGZAG[p]);
-        let step = |p: usize| f64::from(if scan(p) == 0 { dc_step } else { ac_step });
-        let value = |p: usize| f64::from(block[scan(p)].unsigned_abs()) / step(p);
-        let mut zero_cost = [0.0_f64; 17];
-        // Bits of a zero after another zero, summed over positions.
-        let mut zero_bits = [0.0_f64; 17];
-        for p in first..16 {
-            zero_cost[p + 1] = zero_cost[p] + value(p).powi(2);
-            zero_bits[p + 1] = zero_bits[p] + self.level_bits(plane, p, 0, true, 0);
+        let lambda = QUANT_LAMBDA[plane];
+        let mut out = [0_i32; 16];
+        let step = |at: usize| i32::from(if at == 0 { steps.dc } else { steps.ac });
+        // most trials of a coarse quantiser end here
+        if (first..16).all(|at| 2 * block[at].abs() < step(at)) {
+            return out;
         }
-        // State (position + 1, class of the last level: 0 = level 1, 1 = larger); `first` stands for no level yet,
-        // which is kept in class 0 and priced with FIRST_CONTEXT.
-        let mut best = [[f64::INFINITY; 2]; 17];
-        let mut from = [[(0_usize, 0_usize); 2]; 17];
-        let mut chosen = [[0_i32; 2]; 17];
-        best[first][0] = 0.0;
-        let class_ctx = |j: usize, class: usize| if j == first { FIRST_CONTEXT } else { class + 1 };
-        for p in first..16 {
-            let x = value(p);
-            let rounded = (x + 0.5).floor() as i32;
-            for level in [rounded, rounded - 1] {
-                if level < 1 {
+        let mut value = [0.0_f64; 16];
+        for (p, &at) in ZIGZAG.iter().enumerate().skip(first) {
+            let at = usize::from(at);
+            value[p] = f64::from(block[at].abs()) / f64::from(step(at));
+        }
+        let Some(last) = value.iter().rposition(|&x| x >= HALF) else {
+            return out;
+        };
+
+        // Costs against a block without levels, so that coefficients left at zero add nothing. A state is the context
+        // for the next token: the class of the last level, 0 after a zero.
+        let mut cost = [f64::INFINITY; CONTEXTS];
+        cost[context] = 0.0;
+        let mut from = [[NO_STATE; CONTEXTS]; 16];
+        let mut chosen = [[0_i32; CONTEXTS]; 16];
+        let mut best = (lambda * self.end[plane][usize::from(COEFF_BANDS[first])][context], NO_STATE, 0);
+        for p in first..=last {
+            let x = value[p];
+            let costs = &self.level[plane][usize::from(COEFF_BANDS[p])];
+            let mut next = [f64::INFINITY; CONTEXTS];
+            let rounded = (x + HALF) as i32;
+            for level in [0, rounded - 1, rounded] {
+                if level < 0 || (level == 0 && next[0].is_finite()) {
                     continue;
                 }
-                let distortion = (x - f64::from(level)).powi(2);
-                let class = usize::from(level > 1);
-                for j in first..=p {
-                    for prev in 0..2 {
-                        if !best[j][prev].is_finite() {
-                            continue;
-                        }
-                        let ctx = class_ctx(j, prev);
-                        let bits = if p == j {
-                            self.level_bits(plane, p, ctx, false, level as u32)
-                        } else {
-                            self.level_bits(plane, j, ctx, false, 0)
-                                + (zero_bits[p] - zero_bits[j + 1])
-                                + self.level_bits(plane, p, 0, true, level as u32)
-                        };
-                        let cost = best[j][prev] + (zero_cost[p] - zero_cost[j]) + distortion + QUANT_LAMBDA * bits;
-                        if cost < best[p + 1][class] {
-                            best[p + 1][class] = cost;
-                            from[p + 1][class] = (j, prev);
-                            chosen[p + 1][class] = level;
-                        }
+                let gain = f64::from(level) * (f64::from(level) - 2.0 * x);
+                let class = level.min(2) as usize;
+                for (state, &before) in cost.iter().enumerate() {
+                    if before == f64::INFINITY {
+                        continue;
+                    }
+                    let after_zero = usize::from(state == 0 && p > first);
+                    let bits = costs[state][after_zero][(level as usize).min(MAX_PRICED_LEVEL)];
+                    let total = before + gain + lambda * bits;
+                    if total < next[class] {
+                        next[class] = total;
+                        from[p][class] = state;
+                        chosen[p][class] = level;
                     }
                 }
             }
-        }
-        let mut end_state = (first, 0);
-        let mut total = f64::INFINITY;
-        for j in first..=16 {
-            for class in 0..2 {
-                if !best[j][class].is_finite() {
-                    continue;
-                }
-                let end = if j == 16 {
-                    0.0
-                } else {
-                    QUANT_LAMBDA * self.end_bits(plane, j, class_ctx(j, class))
-                };
-                let cost = best[j][class] + (zero_cost[16] - zero_cost[j]) + end;
-                if cost < total {
-                    total = cost;
-                    end_state = (j, class);
+            cost = next;
+            for class in 1..CONTEXTS {
+                let end = if p == 15 { 0.0 } else { lambda * self.end[plane][usize::from(COEFF_BANDS[p + 1])][class] };
+                if cost[class] + end < best.0 {
+                    best = (cost[class] + end, p, class);
                 }
             }
         }
-        let mut out = [0_i32; 16];
-        let (mut at, mut class) = end_state;
-        while at > first {
-            let p = at - 1;
-            out[scan(p)] = chosen[at][class] * block[scan(p)].signum();
-            (at, class) = from[at][class];
+        let (_, end, mut class) = best;
+        if end == NO_STATE {
+            return out;
+        }
+        for p in (first..=end).rev() {
+            let at = usize::from(ZIGZAG[p]);
+            out[at] = chosen[p][class] * block[at].signum();
+            class = from[p][class];
         }
         out
     }
