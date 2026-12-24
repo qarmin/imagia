@@ -387,6 +387,69 @@ fn write_bi(
     }
 }
 
+/// Filters a block whose size, depth, filter and samples come from `data`, and compares the AVX2 code with the plain one.
+#[cfg(all(target_arch = "x86_64", any(test, feature = "fuzzing")))]
+pub(crate) fn check_against_plain_code(data: &[u8]) {
+    fn check<T: Sample, const N: usize>(
+        (width, height): (usize, usize),
+        (spare, down): (usize, bool),
+        filter: &[i16; N],
+        (shift, bias): (u32, i32),
+        mut sample: impl FnMut() -> T,
+    ) {
+        let stride = width + N - 1 + spare;
+        let tap_step = if down { stride } else { 1 };
+        // not one sample more than the filter needs, for the address sanitizer
+        let samples: Vec<T> = (0..(height - 1) * stride + (N - 1) * tap_step + width)
+            .map(|_| sample())
+            .collect();
+        let lines = Lines {
+            samples: &samples,
+            stride,
+            tap_step,
+        };
+        let (mut fast, mut plain) = (vec![0; width * height], vec![0; width * height]);
+        filter_lines(&mut fast, width, filter, lines, shift, bias);
+        filter_columns_from(0, &mut plain, width, filter, lines, shift, bias);
+        assert_eq!(
+            fast, plain,
+            "{width}x{height}, step {tap_step}, shift {shift}, filter {filter:?}"
+        );
+    }
+
+    let mut bytes = data.iter().copied();
+    let mut next = || bytes.next().map_or(0, usize::from);
+    let size = (next() % MAX_SIDE + 1, next() % MAX_SIDE + 1);
+    let layout = (next() % 9, next() % 2 == 1);
+    let depth = [8, 10, 12][next() % 3];
+    let (luma, chroma) = (&LUMA[next() % LUMA.len()], &CHROMA[next() % CHROMA.len()]);
+    let kind = next() % 4;
+    let extremes = next() % 2 == 1;
+    let tail: Vec<usize> = data.iter().skip(8).map(|&b| usize::from(b)).chain([0]).collect();
+    let mut at = 0usize;
+    let mut random = move || {
+        at += 1;
+        let value = tail[at % tail.len()] << 8 | tail[(at * 7 + at / tail.len()) % tail.len()];
+        if !extremes {
+            value
+        } else if value & 256 == 0 {
+            0
+        } else {
+            usize::MAX
+        }
+    };
+    let max = (1usize << depth) - 1;
+    let mut coded = || (random() & max) as u16;
+    // what the first filter gives: up to 88 times the largest sample, down to -24 times
+    let once_filtered = |v: u16| ((i32::from(v) * 112 - 24 * max as i32) >> (depth - 8)) as i16;
+    match kind {
+        0 => check(size, layout, luma, (depth - 8, INTERMEDIATE_BIAS), coded),
+        1 => check(size, layout, chroma, (depth - 8, INTERMEDIATE_BIAS), coded),
+        2 => check(size, layout, luma, (6, INTERMEDIATE_BIAS), || once_filtered(coded())),
+        _ => check(size, layout, chroma, (6, INTERMEDIATE_BIAS), || once_filtered(coded())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,28 +496,15 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn avx2_filters_like_the_plain_code() {
-        if !crate::cpu::cpu_has!("avx2") {
-            return;
-        }
-        let mut seed = 5u32;
-        let samples: Vec<i16> = (0..80 * 80)
-            .map(|_| {
-                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
-                (seed >> 20) as i16
-            })
-            .collect();
-        for (width, height) in [(2, 8), (4, 4), (6, 8), (12, 16), (16, 3), (24, 32), (64, 64)] {
-            for (filter, tap_step) in LUMA.iter().flat_map(|f| [(f, 1), (f, 80)]) {
-                let lines = Lines {
-                    samples: &samples,
-                    stride: 80,
-                    tap_step,
-                };
-                let (mut fast, mut plain) = (vec![0; width * height], vec![0; width * height]);
-                filter_lines(&mut fast, width, filter, lines, 4, INTERMEDIATE_BIAS);
-                filter_columns_from(0, &mut plain, width, filter, lines, 4, INTERMEDIATE_BIAS);
-                assert_eq!(fast, plain, "{width}x{height}, step {tap_step}");
-            }
+        let mut state = 5u32;
+        for _ in 0..3000 {
+            let bytes: Vec<u8> = (0..60)
+                .map(|_| {
+                    state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                    (state >> 20) as u8
+                })
+                .collect();
+            check_against_plain_code(&bytes);
         }
     }
 }

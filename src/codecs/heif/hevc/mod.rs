@@ -72,6 +72,13 @@ impl From<Error> for crate::codecs::heif::error::Error {
     }
 }
 
+/// Entry point for the differential fuzz target of the AVX2 interpolation (feature `fuzzing`).
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub fn fuzz_inter_avx2(data: &[u8]) {
+    inter::check_against_plain_code(data);
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub struct HevcBackend {
     /// Fail when a picture does not match the hash its encoder put into the stream (few streams have one).

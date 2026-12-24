@@ -147,6 +147,9 @@ pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
 pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>, u32) {
     codecs::j2k_own::ht_enc::encode_block(coefficients, w, h)
 }
+#[cfg(all(feature = "fuzzing", feature = "heif", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::heif::hevc::fuzz_inter_avx2 as fuzz_hevc_inter_avx2;
 #[cfg(feature = "jpeg2000")]
 pub use codecs::j2k_own::components::{Jpeg2000Colour, Jpeg2000Components, Jpeg2000Request};
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
