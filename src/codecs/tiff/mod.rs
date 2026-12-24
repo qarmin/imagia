@@ -1201,21 +1201,30 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
     Ok(images)
 }
 
+/// The JPEG file an old-style JPEG picture is stored as, `None` when it is cut into chunks instead.
+fn old_jpeg_stream<'a>(ifd: &Ifd, bytes: &'a [u8]) -> Option<Result<&'a [u8]>> {
+    let start = usize::try_from(ifd.int(513)?).ok()?;
+    let end = match ifd.int(514).and_then(|v| usize::try_from(v).ok()) {
+        Some(len) => start
+            .checked_add(len)
+            .ok_or_else(|| corrupt("bad JPEG length")),
+        None => Ok(bytes.len()),
+    };
+    Some(end.and_then(|end| {
+        bytes
+            .get(start..end.min(bytes.len()))
+            .filter(|s| s.starts_with(&[0xFF, 0xD8]))
+            .ok_or_else(|| Error::unsupported(CODEC, "old-style JPEG without an interchange stream"))
+    }))
+}
+
 /// Old-style JPEG (compression 6): `JPEGInterchangeFormat` points at one complete JPEG stream of the whole image, or
 /// the tables tags (519 to 521) and the strips or tiles hold the parts of a baseline stream per chunk.
 fn old_style_jpeg(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, size: (usize, usize)) -> Result<Decoded> {
-    let refused = || Error::unsupported(CODEC, "old-style JPEG without an interchange stream");
-    let Some(start) = ifd.int(513).and_then(|v| usize::try_from(v).ok()) else {
+    let Some(stream) = old_jpeg_stream(ifd, bytes) else {
         return old_style_jpeg_chunks(ifd, bytes, options, size);
     };
-    let end = match ifd.int(514).and_then(|v| usize::try_from(v).ok()) {
-        Some(len) => start.checked_add(len).ok_or_else(|| corrupt("bad JPEG length"))?,
-        None => bytes.len(),
-    };
-    let stream = bytes
-        .get(start..end.min(bytes.len()))
-        .filter(|s| s.starts_with(&[0xFF, 0xD8]))
-        .ok_or_else(refused)?;
+    let stream = stream?;
     #[cfg(feature = "jpeg")]
     {
         let (image, _) = crate::codecs::jpeg::decode(
