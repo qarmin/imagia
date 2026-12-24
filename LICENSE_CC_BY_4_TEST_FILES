@@ -26,6 +26,7 @@ Made from the maintainer's photograph
 | `tests/data/psd_oiio/magick_*.psd` | the photo as a layered PSD, a 1-bit PSD, an indexed PSD with a transparent index; the reference is what OpenImageIO reads | `scripts/make_psd_oiio_fixtures.sh` |
 | `tests/data/dds_encoders/`, `bc6h*`, `bc7*` | random blocks and generated pictures (noise and stripes, not photographs; the ASTC picture was looked at) encoded with astcenc 5.6 (Apache-2.0), etcpak, quicktex and bc7enc; references decoded by astcenc, texture2ddecoder, bcdec and Pillow | `scripts/make_bc_fixtures.py`, other scripts in `tmp/scratch/python/` named in the tests (not in the repository) |
 | `tests/data/webp_anim/` | the photo or generated pictures written by ImageMagick, OpenImageIO, SimpleITK and srctools | `scripts/make_webp_anim_fixtures.sh` and the Python scripts named in the tests |
+| `tests/data/svg_colr/`, `svg_fonts/shapes.*` | drawn shapes as fonts and their picture | `scripts/make_colr_fixtures.py`, `scripts/make_woff2_fixtures.py` |
 | `tests/animation/` | five 16x12 frames with a square | `scripts/make_animation_fixtures.py` |
 | `tests/metadata/` | a tiny picture with EXIF, XMP, IPTC and ICC data invented for the test | `scripts/make_metadata_fixtures.py` |
 | `tests/heif_fixtures/*.jpg`, `hevc/*.mp4` | colour blocks, gradients and flat fills | `scripts/make_test_jpegs.py` (Pillow), `scripts/make_test_hevc.py` (ffmpeg, libx265) |

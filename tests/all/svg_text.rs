@@ -205,6 +205,26 @@ fn font_face_with_a_data_url_supplies_the_family() {
     assert!(bytes(&broken) != bytes(&embedded));
 }
 
+/// The font of `scripts/make_woff2_fixtures.py` as it is and packed by fontTools: steps of every size between points,
+/// curves, a glyph of scaled and turned components, and side bearings that are left out.
+#[test]
+fn a_woff2_font_draws_like_the_font_it_was_packed_from() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/svg_fonts/");
+    let render = |file: &str| {
+        let font = std::fs::read(format!("{directory}{file}")).unwrap();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="520" height="130"><style>@font-face {{ font-family: Shapes; src: url(data:font/x,{}) }}</style><text x="5" y="100" font-size="100" font-family="Shapes">AB CDEA</text></svg>"#,
+            percent_encoded(&font)
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    let plain = render("shapes.ttf");
+    let inked = |x: u32| (0..plain.height()).any(|y| plain.pixel8(x, y).unwrap()[3] != 0);
+    let columns = (0..plain.width()).filter(|&x| inked(x)).count();
+    assert!(columns > 250, "{columns} columns with ink");
+    assert!(bytes(&render("shapes.woff2")) == bytes(&plain));
+}
+
 #[test]
 fn a_woff_font_with_more_tables_than_an_sfnt_can_list_is_ignored() {
     const TABLES: u16 = 4096;
