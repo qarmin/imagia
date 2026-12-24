@@ -21,7 +21,7 @@ cp "$root/patches/rav1e/mod.rs" "$dst/mod.rs"
 cp "$root/patches/rav1e/cpu_features.rs" "$dst/cpu_features/mod.rs"
 rm "$dst/cpu_features/rust.rs"
 mv "$dst/v_frame/lib.rs" "$dst/v_frame/mod.rs"
-cp "$root"/patches/rav1e/shim/*.rs "$dst/"
+cp -r "$root/patches/rav1e/shim/." "$dst/"
 
 python3 -I "$root/scripts/vendor_rav1e.py" "$dst"
 

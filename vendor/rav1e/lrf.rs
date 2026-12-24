@@ -200,6 +200,8 @@ pub(crate) mod rust {
   }
 
   // computes an intermediate (ab) row for stripe_w + 2 columns at row y
+  avx2_dispatch! {
+  _cpu;
   pub(crate) fn sgrproj_box_ab_r1<const BD: usize>(
     af: &mut [u32], bf: &mut [u32], iimg: &[u32], iimg_sq: &[u32],
     iimg_stride: usize, y: usize, stripe_w: usize, s: u32,
@@ -218,8 +220,11 @@ pub(crate) mod rust {
       s,
     );
   }
+  }
 
   // computes an intermediate (ab) row for stripe_w + 2 columns at row y
+  avx2_dispatch! {
+  _cpu;
   pub(crate) fn sgrproj_box_ab_r2<const BD: usize>(
     af: &mut [u32], bf: &mut [u32], iimg: &[u32], iimg_sq: &[u32],
     iimg_stride: usize, y: usize, stripe_w: usize, s: u32,
@@ -238,12 +243,16 @@ pub(crate) mod rust {
       s,
     );
   }
+  }
 
+  avx2_dispatch! {
+  _cpu;
   pub(crate) fn sgrproj_box_f_r0<T: Pixel>(
     f: &mut [u32], y: usize, w: usize, cdeffed: &PlaneSlice<T>,
     _cpu: CpuFeatureLevel,
   ) {
     sgrproj_box_f_r0_internal(f, 0, y, w, cdeffed);
+  }
   }
 
   #[inline(always)]
@@ -256,11 +265,14 @@ pub(crate) mod rust {
     }
   }
 
+  avx2_dispatch! {
+  _cpu;
   pub(crate) fn sgrproj_box_f_r1<T: Pixel>(
     af: &[&[u32]; 3], bf: &[&[u32]; 3], f: &mut [u32], y: usize, w: usize,
     cdeffed: &PlaneSlice<T>, _cpu: CpuFeatureLevel,
   ) {
     sgrproj_box_f_r1_internal(af, bf, f, 0, y, w, cdeffed);
+  }
   }
 
   #[inline(always)]
@@ -290,11 +302,14 @@ pub(crate) mod rust {
     }
   }
 
+  avx2_dispatch! {
+  _cpu;
   pub(crate) fn sgrproj_box_f_r2<T: Pixel>(
     af: &[&[u32]; 2], bf: &[&[u32]; 2], f0: &mut [u32], f1: &mut [u32],
     y: usize, w: usize, cdeffed: &PlaneSlice<T>, _cpu: CpuFeatureLevel,
   ) {
     sgrproj_box_f_r2_internal(af, bf, f0, f1, 0, y, w, cdeffed);
+  }
   }
 
   #[inline(always)]

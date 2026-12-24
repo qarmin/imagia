@@ -245,6 +245,23 @@ pub(crate) mod rust {
         [1 * istride + 0, 2 * istride + 0],
         [1 * istride + 0, 2 * istride - 1],
       ];
+    #[cfg(target_arch = "x86_64")]
+      if _cpu.has_avx2() {
+        use crate::rav1e::cdef_avx2::{filter_block, Direction, Offsets};
+        let offsets = Offsets {
+          primary: cdef_directions[dir],
+          secondary: [cdef_directions[(dir + 2) & 7], cdef_directions[(dir + 6) & 7]],
+        };
+        let primary = Direction { strength: pri_strength, damping, taps: pri_taps };
+        let secondary = Direction { strength: sec_strength, damping, taps: sec_taps };
+        let height = ysize as usize;
+        if xsize == 8 {
+          filter_block::<T, U, 8>(dst, input, istride, height, &offsets, primary, secondary);
+        } else {
+          filter_block::<T, U, 4>(dst, input, istride, height, &offsets, primary, secondary);
+        }
+        return;
+      }
       for i in 0..ysize {
         for j in 0..xsize {
           let ptr_in = input.offset(i * istride + j);

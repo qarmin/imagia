@@ -1,0 +1,490 @@
+diff -ruN A/cdef.rs B/cdef.rs
+--- A/cdef.rs
++++ B/cdef.rs
+@@ -245,6 +245,23 @@
+         [1 * istride + 0, 2 * istride + 0],
+         [1 * istride + 0, 2 * istride - 1],
+       ];
++    #[cfg(target_arch = "x86_64")]
++      if _cpu.has_avx2() {
++        use crate::rav1e::cdef_avx2::{filter_block, Direction, Offsets};
++        let offsets = Offsets {
++          primary: cdef_directions[dir],
++          secondary: [cdef_directions[(dir + 2) & 7], cdef_directions[(dir + 6) & 7]],
++        };
++        let primary = Direction { strength: pri_strength, damping, taps: pri_taps };
++        let secondary = Direction { strength: sec_strength, damping, taps: sec_taps };
++        let height = ysize as usize;
++        if xsize == 8 {
++          filter_block::<T, U, 8>(dst, input, istride, height, &offsets, primary, secondary);
++        } else {
++          filter_block::<T, U, 4>(dst, input, istride, height, &offsets, primary, secondary);
++        }
++        return;
++      }
+       for i in 0..ysize {
+         for j in 0..xsize {
+           let ptr_in = input.offset(i * istride + j);
+diff -ruN A/dist.rs B/dist.rs
+--- A/dist.rs
++++ B/dist.rs
+@@ -20,6 +20,8 @@
+ pub(crate) mod rust {
+   use crate::rav1e::activity::apply_ssim_boost;
+   use crate::rav1e::cpu_features::CpuFeatureLevel;
++  #[cfg(target_arch = "x86_64")]
++  use crate::rav1e::dist_avx2;
+   use crate::rav1e::tiling::*;
+   use crate::rav1e::util::*;
+ 
+@@ -28,11 +30,20 @@
+ 
+   /// Compute the sum of absolute differences over a block.
+   /// w and h can be at most 128, the size of the largest block.
++  avx2_dispatch! {
++  _cpu;
+   pub fn get_sad<T: Pixel>(
+     plane_org: &PlaneRegion<'_, T>, plane_ref: &PlaneRegion<'_, T>, w: usize,
+     h: usize, _bit_depth: usize, _cpu: CpuFeatureLevel,
+   ) -> u32 {
+     debug_assert!(w <= 128 && h <= 128);
++    #[cfg(target_arch = "x86_64")]
++    if _cpu.has_avx2() {
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      if let Some(sum) = unsafe { dist_avx2::get_sad(plane_org, plane_ref, w, h) } {
++        return sum;
++      }
++    }
+     let plane_org =
+       plane_org.subregion(Area::Rect { x: 0, y: 0, width: w, height: h });
+     let plane_ref =
+@@ -50,6 +61,7 @@
+       })
+       .sum()
+   }
++  }
+ 
+   #[inline(always)]
+   const fn butterfly(a: i32, b: i32) -> (i32, i32) {
+@@ -153,6 +165,8 @@
+   /// Use the sum of 4x4 and 8x8 hadamard transforms for the transform, but
+   /// revert to sad on edges when these transforms do not fit into w and h.
+   /// 4x4 transforms instead of 8x8 transforms when width or height < 8.
++  avx2_dispatch! {
++  _cpu;
+   pub fn get_satd<T: Pixel>(
+     plane_org: &PlaneRegion<'_, T>, plane_ref: &PlaneRegion<'_, T>, w: usize,
+     h: usize, _bit_depth: usize, _cpu: CpuFeatureLevel,
+@@ -190,6 +204,13 @@
+           continue;
+         }
+ 
++    #[cfg(target_arch = "x86_64")]
++        if size == 8 && _cpu.has_avx2() {
++          // SAFETY: this level is only chosen when the CPU has AVX2.
++          sum += u64::from(unsafe { dist_avx2::satd_8x8(&chunk_org, &chunk_ref) });
++          continue;
++        }
++
+         let buf: &mut [i32] = &mut [0; 8 * 8][..size * size];
+ 
+         // Move the difference of the transforms to a buffer
+@@ -219,6 +240,7 @@
+     let ln = msb(size as i32) as u64;
+     ((sum + (1 << ln >> 1)) >> ln) as u32
+   }
++  }
+ 
+   /// Number of bits rounded off before summing in `get_weighted_sse`
+   pub const GET_WEIGHTED_SSE_SHIFT: u8 = 8;
+@@ -230,13 +252,21 @@
+   ///
+   /// Implementations can require alignment (`bw` (block width) for [`src1`] and
+   /// [`src2`] and `bw/4` for `scale`).
+-  #[inline(never)]
++  avx2_dispatch! {
++  _cpu;
+   pub fn get_weighted_sse<T: Pixel>(
+     src1: &PlaneRegion<'_, T>, src2: &PlaneRegion<'_, T>, scale: &[u32],
+     scale_stride: usize, w: usize, h: usize, _bit_depth: usize,
+     _cpu: CpuFeatureLevel,
+   ) -> u64 {
++    let den = DistortionScale::new(1, 1 << GET_WEIGHTED_SSE_SHIFT).0 as u64;
+     let src1 = src1.subregion(Area::Rect { x: 0, y: 0, width: w, height: h });
++    #[cfg(target_arch = "x86_64")]
++    if _cpu.has_avx2() {
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      let sse = unsafe { dist_avx2::sum_of_scaled_sse(&src1, src2, scale, scale_stride, w, h) };
++      return (sse + (den >> 1)) / den;
++    }
+     // Always chunk and apply scaling on the sse of squares the size of
+     // decimated/sub-sampled importance block sizes.
+     // Warning: Changing this will require changing/disabling assembly.
+@@ -278,9 +308,9 @@
+       })
+       .sum::<u64>();
+ 
+-    let den = DistortionScale::new(1, 1 << GET_WEIGHTED_SSE_SHIFT).0 as u64;
+     (sse + (den >> 1)) / den
+   }
++  }
+ 
+   /// Number of bits of precision used in `AREA_DIVISORS`
+   const AREA_DIVISOR_BITS: u8 = 14;
+@@ -298,7 +328,8 @@
+ 
+   /// Computes a distortion metric of the sum of squares weighted by activity.
+   /// w and h should be <= 8.
+-  #[inline(never)]
++  avx2_dispatch! {
++  _cpu;
+   pub fn cdef_dist_kernel<T: Pixel>(
+     src: &PlaneRegion<'_, T>, dst: &PlaneRegion<'_, T>, w: usize, h: usize,
+     bit_depth: usize, _cpu: CpuFeatureLevel,
+@@ -321,7 +352,19 @@
+     let mut sum_s2: u32 = 0; // sum(src_{i,j}^2)
+     let mut sum_d2: u32 = 0; // sum(dst_{i,j}^2)
+     let mut sum_sd: u32 = 0; // sum(src_{i,j} * dst_{i,j})
+-    for (row1, row2) in src.rows_iter().take(h).zip(dst.rows_iter()) {
++    #[cfg(target_arch = "x86_64")]
++    let vectors = w == 8 && _cpu.has_avx2();
++    #[cfg(not(target_arch = "x86_64"))]
++    let vectors = false;
++    #[cfg(target_arch = "x86_64")]
++    if vectors {
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      let sums = unsafe { dist_avx2::moments(src, dst, h) };
++      (sum_s, sum_d) = (sums.s, sums.d);
++      (sum_s2, sum_d2, sum_sd) = (sums.s2, sums.d2, sums.sd);
++    }
++    let rows = if vectors { 0 } else { h };
++    for (row1, row2) in src.rows_iter().take(rows).zip(dst.rows_iter()) {
+       for (s, d) in row1[..w].iter().zip(row2) {
+         let s: u32 = u32::cast_from(*s);
+         let d: u32 = u32::cast_from(*d);
+@@ -370,6 +413,7 @@
+ 
+     apply_ssim_boost(sse, svar, dvar, bit_depth)
+   }
++  }
+ }
+ 
+ #[cfg(any())]
+diff -ruN A/lrf.rs B/lrf.rs
+--- A/lrf.rs
++++ B/lrf.rs
+@@ -200,6 +200,8 @@
+   }
+ 
+   // computes an intermediate (ab) row for stripe_w + 2 columns at row y
++  avx2_dispatch! {
++  _cpu;
+   pub(crate) fn sgrproj_box_ab_r1<const BD: usize>(
+     af: &mut [u32], bf: &mut [u32], iimg: &[u32], iimg_sq: &[u32],
+     iimg_stride: usize, y: usize, stripe_w: usize, s: u32,
+@@ -218,8 +220,11 @@
+       s,
+     );
+   }
++  }
+ 
+   // computes an intermediate (ab) row for stripe_w + 2 columns at row y
++  avx2_dispatch! {
++  _cpu;
+   pub(crate) fn sgrproj_box_ab_r2<const BD: usize>(
+     af: &mut [u32], bf: &mut [u32], iimg: &[u32], iimg_sq: &[u32],
+     iimg_stride: usize, y: usize, stripe_w: usize, s: u32,
+@@ -238,13 +243,17 @@
+       s,
+     );
+   }
++  }
+ 
++  avx2_dispatch! {
++  _cpu;
+   pub(crate) fn sgrproj_box_f_r0<T: Pixel>(
+     f: &mut [u32], y: usize, w: usize, cdeffed: &PlaneSlice<T>,
+     _cpu: CpuFeatureLevel,
+   ) {
+     sgrproj_box_f_r0_internal(f, 0, y, w, cdeffed);
+   }
++  }
+ 
+   #[inline(always)]
+   pub(crate) fn sgrproj_box_f_r0_internal<T: Pixel>(
+@@ -256,12 +265,15 @@
+     }
+   }
+ 
++  avx2_dispatch! {
++  _cpu;
+   pub(crate) fn sgrproj_box_f_r1<T: Pixel>(
+     af: &[&[u32]; 3], bf: &[&[u32]; 3], f: &mut [u32], y: usize, w: usize,
+     cdeffed: &PlaneSlice<T>, _cpu: CpuFeatureLevel,
+   ) {
+     sgrproj_box_f_r1_internal(af, bf, f, 0, y, w, cdeffed);
+   }
++  }
+ 
+   #[inline(always)]
+   pub(crate) fn sgrproj_box_f_r1_internal<T: Pixel>(
+@@ -290,12 +302,15 @@
+     }
+   }
+ 
++  avx2_dispatch! {
++  _cpu;
+   pub(crate) fn sgrproj_box_f_r2<T: Pixel>(
+     af: &[&[u32]; 2], bf: &[&[u32]; 2], f0: &mut [u32], f1: &mut [u32],
+     y: usize, w: usize, cdeffed: &PlaneSlice<T>, _cpu: CpuFeatureLevel,
+   ) {
+     sgrproj_box_f_r2_internal(af, bf, f0, f1, 0, y, w, cdeffed);
+   }
++  }
+ 
+   #[inline(always)]
+   pub(crate) fn sgrproj_box_f_r2_internal<T: Pixel>(
+diff -ruN A/mc.rs B/mc.rs
+--- A/mc.rs
++++ B/mc.rs
+@@ -220,6 +220,9 @@
+   use super::*;
+   use num_traits::*;
+ 
++  #[cfg(target_arch = "x86_64")]
++  use crate::rav1e::mc_avx2::Interpolation;
++
+   unsafe fn run_filter<T: AsPrimitive<i32>>(
+     src: *const T, stride: usize, filter: [i32; 8],
+   ) -> i32 {
+@@ -255,6 +258,18 @@
+     let ref_stride = src.plane.cfg.stride;
+     let y_filter = get_filter(mode_y, row_frac, height);
+     let x_filter = get_filter(mode_x, col_frac, width);
++    #[cfg(target_arch = "x86_64")]
++    if _cpu.has_avx2() && Interpolation::supports(width) && (col_frac, row_frac) != (0, 0) {
++      let how = Interpolation {
++        width,
++        height,
++        x: (col_frac != 0).then_some(x_filter),
++        y: (row_frac != 0).then_some(y_filter),
++        bit_depth,
++      };
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      return unsafe { crate::rav1e::mc_avx2::put_8tap(dst, src, &how) };
++    }
+     let max_sample_val = (1 << bit_depth) - 1;
+     let intermediate_bits = 4 - if bit_depth == 12 { 2 } else { 0 };
+     match (col_frac, row_frac) {
+@@ -365,6 +380,18 @@
+     let x_filter = get_filter(mode_x, col_frac, width);
+     let intermediate_bits = 4 - if bit_depth == 12 { 2 } else { 0 };
+     let prep_bias = if bit_depth == 8 { 0 } else { PREP_BIAS };
++    #[cfg(target_arch = "x86_64")]
++    if _cpu.has_avx2() && Interpolation::supports(width) {
++      let how = Interpolation {
++        width,
++        height,
++        x: (col_frac != 0).then_some(x_filter),
++        y: (row_frac != 0).then_some(y_filter),
++        bit_depth,
++      };
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      return unsafe { crate::rav1e::mc_avx2::prep_8tap(tmp, src, prep_bias, &how) };
++    }
+     match (col_frac, row_frac) {
+       (0, 0) => {
+         for r in 0..height {
+@@ -443,6 +470,8 @@
+       }
+     }
+   }
++  avx2_dispatch! {
++  _cpu;
+   pub fn mc_avg<T: Pixel>(
+     dst: &mut PlaneRegionMut<'_, T>, tmp1: &[i16], tmp2: &[i16], width: usize,
+     height: usize, bit_depth: usize, _cpu: CpuFeatureLevel,
+@@ -469,4 +498,5 @@
+       }
+     }
+   }
++  }
+ }
+diff -ruN A/predict.rs B/predict.rs
+--- A/predict.rs
++++ B/predict.rs
+@@ -857,6 +857,8 @@
+     }
+   }
+ 
++  avx2_dispatch! {
++  CpuFeatureLevel::default();
+   pub(crate) fn pred_paeth<T: Pixel>(
+     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T],
+     above_left: T, width: usize, height: usize,
+@@ -885,7 +887,10 @@
+       }
+     }
+   }
++  }
+ 
++  avx2_dispatch! {
++  CpuFeatureLevel::default();
+   pub(crate) fn pred_smooth<T: Pixel>(
+     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T], width: usize,
+     height: usize,
+@@ -938,7 +943,10 @@
+       }
+     }
+   }
++  }
+ 
++  avx2_dispatch! {
++  CpuFeatureLevel::default();
+   pub(crate) fn pred_smooth_h<T: Pixel>(
+     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T], width: usize,
+     height: usize,
+@@ -977,7 +985,10 @@
+       }
+     }
+   }
++  }
+ 
++  avx2_dispatch! {
++  CpuFeatureLevel::default();
+   pub(crate) fn pred_smooth_v<T: Pixel>(
+     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T], width: usize,
+     height: usize,
+@@ -1016,6 +1027,7 @@
+       }
+     }
+   }
++  }
+ 
+   pub(crate) fn pred_cfl_ac<T: Pixel, const XDEC: usize, const YDEC: usize>(
+     ac: &mut [MaybeUninit<i16>], luma: &PlaneRegion<'_, T>,
+@@ -1062,6 +1074,8 @@
+     }
+   }
+ 
++  avx2_dispatch! {
++  CpuFeatureLevel::default();
+   pub(crate) fn pred_cfl_inner<T: Pixel>(
+     output: &mut PlaneRegionMut<'_, T>, ac: &[i16], alpha: i16, width: usize,
+     height: usize, bit_depth: usize,
+@@ -1086,6 +1100,7 @@
+       }
+     }
+   }
++  }
+ 
+   pub(crate) fn pred_cfl<T: Pixel>(
+     output: &mut PlaneRegionMut<'_, T>, ac: &[i16], alpha: i16, above: &[T],
+diff -ruN A/quantize/mod.rs B/quantize/mod.rs
+--- A/quantize/mod.rs
++++ B/quantize/mod.rs
+@@ -290,12 +290,8 @@
+         .align_power_of_two_and_shift(self.log_tx_scale),
+     );
+     let eob = {
+-      let eob_minus_one = iscan
+-        .iter()
+-        .zip(coeffs)
+-        .map(|(&i, &c)| if c.abs() >= deadzone { i } else { 0 })
+-        .max()
+-        .unwrap_or(0);
++      let eob_minus_one =
++        rust::last_position(iscan, coeffs, deadzone, crate::rav1e::cpu_features::CpuFeatureLevel::default());
+       // We skip the DC coefficient since it has its own quantizer index.
+       if eob_minus_one > 0 {
+         eob_minus_one + 1
+@@ -360,6 +356,23 @@
+   use crate::rav1e::cpu_features::CpuFeatureLevel;
+   use std::mem::MaybeUninit;
+ 
++  /// The largest position in scan order of a coefficient of at least `deadzone`, 0 without one.
++  avx2_dispatch! {
++  _cpu;
++  pub fn last_position<T: Coefficient>(
++    iscan: &[u16], coeffs: &[T], deadzone: T, _cpu: CpuFeatureLevel,
++  ) -> u16 {
++    let mut last = 0;
++    for (&position, &coeff) in iscan.iter().zip(coeffs) {
++      let position = if coeff.abs() >= deadzone { position } else { 0 };
++      last = last.max(position);
++    }
++    last
++  }
++  }
++
++  avx2_dispatch! {
++  _cpu;
+   pub fn dequantize<T: Coefficient>(
+     qindex: u8, coeffs: &[T], _eob: u16, rcoeffs: &mut [MaybeUninit<T>],
+     tx_size: TxSize, bit_depth: usize, dc_delta_q: i8, ac_delta_q: i8,
+@@ -382,4 +395,5 @@
+       ));
+     }
+   }
++  }
+ }
+diff -ruN A/transform/forward.rs B/transform/forward.rs
+--- A/transform/forward.rs
++++ B/transform/forward.rs
+@@ -70,6 +70,15 @@
+     input: &[i16], output: &mut [MaybeUninit<T>], stride: usize,
+     tx_size: TxSize, tx_type: TxType, bd: usize, _cpu: CpuFeatureLevel,
+   ) {
++    #[cfg(target_arch = "x86_64")]
++    if _cpu.has_avx2() {
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      return unsafe {
++        crate::rav1e::transform::avx2::forward::forward_transform(
++          input, output, stride, tx_size, tx_type, bd,
++        )
++      };
++    }
+     assert!(valid_av1_transform(tx_size, tx_type));
+ 
+     // Note when assigning txfm_size_col, we use the txfm_size from the
+diff -ruN A/transform/inverse.rs B/transform/inverse.rs
+--- A/transform/inverse.rs
++++ B/transform/inverse.rs
+@@ -86,6 +86,15 @@
+     input: &[T::Coeff], output: &mut PlaneRegionMut<'_, T>, _eob: u16,
+     tx_size: TxSize, tx_type: TxType, bd: usize, _cpu: CpuFeatureLevel,
+   ) {
++    #[cfg(target_arch = "x86_64")]
++    if _cpu.has_avx2() {
++      // SAFETY: this level is only chosen when the CPU has AVX2.
++      return unsafe {
++        crate::rav1e::transform::avx2::inverse::inverse_transform_add(
++          input, output, tx_size, tx_type, bd,
++        )
++      };
++    }
+     let width: usize = tx_size.width();
+     let height: usize = tx_size.height();
+ 
+@@ -159,6 +168,6 @@
+   /* From AV1 Spec.
+   https://aomediacodec.github.io/av1-spec/#2d-inverse-transform-process
+   */
+-  const INV_INTERMEDIATE_SHIFTS: [usize; TxSize::TX_SIZES_ALL] =
++  pub(crate) const INV_INTERMEDIATE_SHIFTS: [usize; TxSize::TX_SIZES_ALL] =
+     [0, 1, 2, 2, 2, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2];
+ }
+diff -ruN A/transform/mod.rs B/transform/mod.rs
+--- A/transform/mod.rs
++++ B/transform/mod.rs
+@@ -12,6 +12,10 @@
+ 
+ #[macro_use]
+ pub mod forward_shared;
++#[macro_use]
++mod inverse_1d;
++#[cfg(target_arch = "x86_64")]
++pub(crate) mod avx2;
+ 
+ pub use self::forward::forward_transform;
+ pub use self::inverse::inverse_transform_add;

@@ -18,12 +18,17 @@ pub(crate) mod par;
 pub(crate) mod v_frame;
 
 #[macro_use]
+mod dispatch;
+
+#[macro_use]
 mod transform;
 #[macro_use]
 mod cpu_features;
 
 mod activity;
 mod dist;
+#[cfg(target_arch = "x86_64")]
+mod dist_avx2;
 mod ec;
 mod partition;
 mod predict;
@@ -33,6 +38,8 @@ mod rdo_tables;
 #[macro_use]
 mod util;
 mod cdef;
+#[cfg(target_arch = "x86_64")]
+mod cdef_avx2;
 pub mod context;
 mod deblock;
 mod encoder;
@@ -40,6 +47,8 @@ mod entropymode;
 mod levels;
 mod lrf;
 mod mc;
+#[cfg(target_arch = "x86_64")]
+mod mc_avx2;
 mod me;
 mod rate;
 mod recon_intra;
@@ -48,6 +57,9 @@ mod segmentation;
 mod stats;
 pub mod tiling;
 mod token_cdfs;
+
+#[cfg(all(test, target_arch = "x86_64"))]
+mod avx2_tests;
 
 mod api;
 mod frame;

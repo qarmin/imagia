@@ -290,12 +290,8 @@ impl QuantizationContext {
         .align_power_of_two_and_shift(self.log_tx_scale),
     );
     let eob = {
-      let eob_minus_one = iscan
-        .iter()
-        .zip(coeffs)
-        .map(|(&i, &c)| if c.abs() >= deadzone { i } else { 0 })
-        .max()
-        .unwrap_or(0);
+      let eob_minus_one =
+        rust::last_position(iscan, coeffs, deadzone, crate::rav1e::cpu_features::CpuFeatureLevel::default());
       // We skip the DC coefficient since it has its own quantizer index.
       if eob_minus_one > 0 {
         eob_minus_one + 1
@@ -360,6 +356,23 @@ pub mod rust {
   use crate::rav1e::cpu_features::CpuFeatureLevel;
   use std::mem::MaybeUninit;
 
+  /// The largest position in scan order of a coefficient of at least `deadzone`, 0 without one.
+  avx2_dispatch! {
+  _cpu;
+  pub fn last_position<T: Coefficient>(
+    iscan: &[u16], coeffs: &[T], deadzone: T, _cpu: CpuFeatureLevel,
+  ) -> u16 {
+    let mut last = 0;
+    for (&position, &coeff) in iscan.iter().zip(coeffs) {
+      let position = if coeff.abs() >= deadzone { position } else { 0 };
+      last = last.max(position);
+    }
+    last
+  }
+  }
+
+  avx2_dispatch! {
+  _cpu;
   pub fn dequantize<T: Coefficient>(
     qindex: u8, coeffs: &[T], _eob: u16, rcoeffs: &mut [MaybeUninit<T>],
     tx_size: TxSize, bit_depth: usize, dc_delta_q: i8, ac_delta_q: i8,
@@ -381,5 +394,6 @@ pub mod rust {
         (c * quant + ((c >> 31) & offset)) >> log_tx_scale,
       ));
     }
+  }
   }
 }

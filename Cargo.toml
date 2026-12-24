@@ -64,7 +64,7 @@ avif = [
     "dep:to_method",
     "dep:zerocopy",
 ]
-# AVIF encoder: the vendored rav1e as AV1 encoder (pure Rust, no assembly) and an own container writer
+# AVIF encoder: the vendored rav1e as AV1 encoder (pure Rust, own AVX2 kernels instead of the assembly) and an own container writer
 avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
