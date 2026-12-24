@@ -1,7 +1,7 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
 //! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation and the pixel density.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
-//! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
+//! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP), `OpenEXR` attributes (EXIF and XMP as darktable stores them); `comments` come from GIF, JPEG, PNG, TGA and `OpenEXR`. Other formats give an empty result.
 
 use crate::prelude::*;
 
@@ -29,11 +29,11 @@ pub struct Metadata {
     /// IPTC-IIM datasets as [`crate::meta::Iptc::to_bytes`] writes them (JPEG, TIFF, PSD resource 0x0404, WebP `IPTC` chunk and PNG `Raw profile type iptc`; the Photoshop wrapper is removed).
     pub iptc: Option<Vec<u8>>,
     pub orientation: Option<Orientation>,
-    /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area.
+    /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area, the `OpenEXR` `comments` attribute.
     pub comments: Vec<String>,
-    /// Name of the program that wrote the file when the container says so outside EXIF (the TGA extension area).
+    /// Name of the program that wrote the file when the container says so outside EXIF (the TGA extension area, `OpenEXR` attributes).
     pub software: Option<String>,
-    /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area; no time zone, as stored.
+    /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area or the `capDate` attribute of `OpenEXR`; no time zone, as stored.
     pub created: Option<String>,
     /// Colour code points when the file states them (PNG `cICP`, HEIF and AVIF `nclx`, the JXL enum colour encoding).
     pub cicp: Option<Cicp>,
@@ -96,6 +96,7 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Bmp => bmp(bytes),
         Format::Tga => tga(bytes),
         Format::Pnm => pnm(bytes),
+        Format::Exr => exr(bytes),
         _ => Metadata::default(),
     };
     if matches!(format, Format::Jpeg | Format::Tiff | Format::Webp) {
@@ -459,6 +460,35 @@ fn webp(bytes: &[u8]) -> Metadata {
     meta
 }
 
+/// The EXIF and XMP attributes of an `OpenEXR` file, and the standard ones with a comment, the program and the time.
+fn exr(bytes: &[u8]) -> Metadata {
+    const COMMENTS: &str = "comments";
+    const CAPTURE_DATE: &str = "capDate";
+    const PROGRAMS: [&str; 3] = ["Software", "software", "writer"];
+    let mut meta = Metadata::default();
+    let segments = crate::meta::inspect(bytes).map(|r| r.segments).unwrap_or_default();
+    for segment in segments {
+        let value = bytes.get(segment.payload).unwrap_or_default();
+        match (segment.kind, segment.label) {
+            (Kind::Exif, "exif") => meta.exif = meta.exif.or_else(|| Some(value.to_vec())),
+            (Kind::Xmp, "xmp") => meta.xmp = meta.xmp.or_else(|| Some(value.to_vec())),
+            (Kind::Comment, COMMENTS) => meta.comments.push(text_of(value)),
+            (Kind::Exif, CAPTURE_DATE) => meta.created = meta.created.or_else(|| exif_date(&text_of(value))),
+            (Kind::Exif, label) if PROGRAMS.contains(&label) => {
+                meta.software = meta.software.or_else(|| Some(text_of(value)));
+            }
+            _ => {}
+        }
+    }
+    meta
+}
+
+/// `YYYY:MM:DD hh:mm:ss` as `YYYY-MM-DD hh:mm:ss`.
+fn exif_date(text: &str) -> Option<String> {
+    let (date, time) = text.split_once(' ')?;
+    (date.len() == 10 && time.len() == 8).then(|| format!("{} {time}", date.replace(':', "-")))
+}
+
 /// Image resources of a PSD file: 0x040F ICC profile, 0x0422 EXIF, 0x0424 XMP.
 fn psd(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
@@ -783,6 +813,16 @@ fn jxl(bytes: &[u8]) -> Metadata {
 #[cfg(any(feature = "heif", feature = "avif"))]
 fn heif_family(bytes: &[u8]) -> Metadata {
     let (exif, icc, xmp) = crate::codecs::heif::raw_metadata(bytes).unwrap_or_default();
+    // the items of a track, when the file has none of its own
+    let segments = crate::meta::inspect(bytes).map(|r| r.segments).unwrap_or_default();
+    let of_track = |kind: Kind| {
+        let segment = segments.iter().find(|s| s.kind == kind && !s.payload.is_empty())?;
+        bytes.get(segment.payload.clone()).map(<[u8]>::to_vec)
+    };
+    let (exif, xmp) = (
+        exif.or_else(|| of_track(Kind::Exif)),
+        xmp.or_else(|| of_track(Kind::Xmp)),
+    );
     Metadata {
         exif,
         icc,
@@ -796,13 +836,3 @@ fn heif_family(bytes: &[u8]) -> Metadata {
 fn heif_family(_bytes: &[u8]) -> Metadata {
     Metadata::default()
 }
-    // the items of a track, when the file has none of its own
-    let segments = crate::meta::inspect(bytes).map(|r| r.segments).unwrap_or_default();
-    let of_track = |kind: Kind| {
-        let segment = segments.iter().find(|s| s.kind == kind && !s.payload.is_empty())?;
-        bytes.get(segment.payload.clone()).map(<[u8]>::to_vec)
-    };
-    let (exif, xmp) = (
-        exif.or_else(|| of_track(Kind::Exif)),
-        xmp.or_else(|| of_track(Kind::Xmp)),
-    );

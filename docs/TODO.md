@@ -226,9 +226,9 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - `Decode::strict` gaps: the contents of HEIF/AVIF boxes other than `iloc`, `iinf`, `iref`, `pitm` and `ispe`, of JP2 boxes other than `ihdr` and of JPEG XL boxes, and the JPEG 2000 codestreams inside of them; a JPEG XL file that uses an unsupported frame feature is not checked after it; trailing data of TIFF and checks for the formats not named in the documentation of `strict`; damage inside entropy data (WebP VP8 partitions, HEVC without a picture hash, the restart interval of lossless or DNL JPEG files, a scan that runs out of data in the arithmetic, 12-bit, lossless and hierarchical JPEG paths).
 
 ## Metadata
-- BigTIFF: the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
-- Metadata of HEIF and AVIF image sequences (`isobmff/chunks.rs`): tested with `anim.avif` only, not with EXIF/XMP items inside the `mdat` of a real sequence file; `mini` files are refused.
-- Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions) and of OpenEXR files; writing XMP structures (full RDF model).
+- HEIF and AVIF: `mini` files and sequences without a still picture (no `meta` box) take no metadata; `embed_metadata` adds none to the `meta` box of a track that has no items of that kind yet, so libavif, which reads those of the track only, does not see it in an animation (`moov` would have to grow).
+- OpenEXR: `read_exif` and `metadata` do not turn the standard attributes (`expTime`, `isoSpeed`, `Exif:*` of OpenImageIO) into EXIF tags, `xDensity` is not read as the resolution, only the first part of a multi-part file is edited; the attribute names were not compared with a file of darktable.
+- Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions); writing XMP structures (full RDF model).
 
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).

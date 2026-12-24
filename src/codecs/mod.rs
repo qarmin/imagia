@@ -35,6 +35,8 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
+#[cfg(feature = "exr")]
+pub(crate) use exr::attributes as exr_attributes;
 #[cfg(any(feature = "tiff", feature = "zstd"))]
 mod fail;
 #[cfg(feature = "gif")]

@@ -6,6 +6,8 @@ use crate::prelude::*;
 
 mod edit;
 mod exif;
+#[cfg(feature = "exr")]
+mod exr;
 #[cfg(feature = "gif")]
 mod gif;
 mod iptc;
@@ -157,6 +159,12 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             #[cfg(not(any(feature = "heif", feature = "avif")))]
             return Err(disabled("heif"));
         }
+        Format::Exr => {
+            #[cfg(feature = "exr")]
+            exr::scan(bytes, &mut segments)?;
+            #[cfg(not(feature = "exr"))]
+            return Err(disabled("exr"));
+        }
         Format::Psd => psd::scan(bytes, &mut segments)?,
         Format::Jpeg2000 | Format::Htj2k => jp2::scan(bytes, &mut segments)?,
         f if has_no_metadata(f) => {}
@@ -172,6 +180,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
     feature = "gif",
     feature = "jxl",
     feature = "tiff",
+    feature = "exr",
     any(feature = "heif", feature = "avif")
 )))]
 fn disabled(feature: &'static str) -> Error {
@@ -393,6 +402,10 @@ pub(crate) fn jxl_unpacked(body: &[u8], kind: Kind) -> Option<Vec<u8>> {
 /// The content of a block, unpacked when the container stores it compressed or as text (JPEG XL `brob` boxes, PNG text
 /// chunks); empty when it cannot be read.
 fn segment_content<'a>(bytes: &'a [u8], format: Format, segment: &Segment) -> Cow<'a, [u8]> {
+    #[cfg(feature = "exr")]
+    if format == Format::Exr && !exr::is_block(segment) {
+        return Cow::Borrowed(&[]);
+    }
     if !segment.payload.is_empty() {
         return Cow::Borrowed(bytes.get(segment.payload.clone()).unwrap_or_default());
     }

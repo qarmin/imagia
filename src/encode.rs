@@ -554,7 +554,7 @@ impl Image {
     }
 
     /// `encode` followed by `embed_metadata` for the metadata of `options`: the formats that carry EXIF, ICC and XMP
-    /// (JPEG, PNG, WebP, TIFF, JPEG XL, HEIF and AVIF) get them written into the output.
+    /// (JPEG, PNG, WebP, TIFF, JPEG XL, JPEG 2000, HEIF and AVIF; `OpenEXR` without ICC) get them written into the output.
     pub fn encode_with(&self, how: Encode, options: &EncodeOptions) -> Result<Vec<u8>> {
         let bytes = self.encode(how)?;
         match &options.metadata {

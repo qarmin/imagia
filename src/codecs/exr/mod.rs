@@ -6,6 +6,7 @@
 
 use crate::prelude::*;
 
+pub(crate) mod attributes;
 mod b44;
 mod deep;
 mod dwa;
@@ -19,6 +20,8 @@ use crate::{ColorType, Error, ExrCompression, FloatImage, Image, Result};
 const CODEC: &str = "exr";
 /// Depth of the integer picture [`decode`] gives.
 const INTEGER_BITS: u8 = 16;
+const TILED_FLAG: i32 = 0x200;
+const MULTIPART_FLAG: i32 = 0x1000;
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
@@ -408,7 +411,7 @@ fn parse_file(bytes: &[u8]) -> Result<(Header, usize, bool)> {
     if version & 0xFF != 2 {
         return Err(corrupt("unknown version"));
     }
-    let multipart = version & 0x1000 != 0;
+    let multipart = version & MULTIPART_FLAG != 0;
     let header = if multipart {
         let parts = parts::headers(&mut r)?;
         let index = parts.iter().position(|p| !p.deep).unwrap_or(0);
@@ -425,7 +428,7 @@ fn parse_file(bytes: &[u8]) -> Result<(Header, usize, bool)> {
                 .ok_or_else(|| corrupt("bad chunk count"))?;
         chosen.ok_or_else(|| corrupt("no parts"))?
     } else {
-        parse_header(&mut r, version & 0x200 != 0, false)?
+        parse_header(&mut r, version & TILED_FLAG != 0, false)?
     };
     Ok((header, r.at, multipart))
 }
@@ -470,12 +473,8 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     let samples_per_pixel = color.channels();
     let mut out = vec![0f32; width * height * samples_per_pixel];
     let (tile_w, tile_h) = tiles.unwrap_or((width, 1));
-    let lines_per_block = match compression {
-        0..=2 => 1,
-        3 | 5 => 16,
-        9 => 256,
-        _ => 32,
-    };
+    let lines_per_block =
+        lines_per_block(compression).ok_or_else(|| Error::unsupported(CODEC, "unknown compression method"))?;
     let (blocks_x, blocks_y) = match tiles {
         Some(_) => (width.div_ceil(tile_w), height.div_ceil(tile_h)),
         None => (1, height.div_ceil(lines_per_block)),
@@ -627,6 +626,17 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     FloatImage::new(width as u32, height as u32, color, out)
 }
 
+/// Rows of a scanline chunk.
+fn lines_per_block(compression: u8) -> Option<usize> {
+    Some(match compression {
+        0..=2 => 1,
+        3 | 5 => 16,
+        4 | 6..=8 => 32,
+        9 => 256,
+        _ => return None,
+    })
+}
+
 /// Tile count over every level of a mipmapped or ripmapped file, which the offset table lists after level 0.
 fn all_level_blocks(width: usize, height: usize, tile_w: usize, tile_h: usize, mode: u8) -> Option<usize> {
     let round_up = mode & 0x10 != 0;
@@ -640,14 +650,14 @@ fn all_level_blocks(width: usize, height: usize, tile_w: usize, tile_h: usize, m
         sizes
     };
     let (xs, ys) = (levels(width), levels(height));
-    let count = |w: usize, h: usize| w.div_ceil(tile_w) * h.div_ceil(tile_h);
+    let count = |w: usize, h: usize| w.div_ceil(tile_w).checked_mul(h.div_ceil(tile_h));
     match mode & 3 {
-        0 => Some(count(width, height)),
+        0 => count(width, height),
         1 => (0..xs.len().max(ys.len())).try_fold(0usize, |sum, l| {
-            sum.checked_add(count(xs[l.min(xs.len() - 1)], ys[l.min(ys.len() - 1)]))
+            sum.checked_add(count(xs[l.min(xs.len() - 1)], ys[l.min(ys.len() - 1)])?)
         }),
         2 => xs.iter().try_fold(0usize, |sum, &w| {
-            ys.iter().try_fold(sum, |sum, &h| sum.checked_add(count(w, h)))
+            ys.iter().try_fold(sum, |sum, &h| sum.checked_add(count(w, h)?))
         }),
         _ => None,
     }

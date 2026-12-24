@@ -318,6 +318,9 @@ fn with_metadata(encoded: Vec<u8>, metadata: Option<&Metadata>, cmyk: bool) -> R
     if metadata.icc.take_if(|icc| !profile_fits(icc, &encoded, cmyk)).is_some() {
         eprintln!("ICC profile dropped: it does not describe the colours of the output");
     }
+    if Format::detect(&encoded) == Some(Format::Exr) && metadata.icc.take().is_some() {
+        eprintln!("ICC profile dropped: OpenEXR files cannot hold one");
+    }
     if metadata.exif.is_none() && metadata.icc.is_none() && metadata.xmp.is_none() && metadata.iptc.is_none() {
         return Ok(encoded);
     }

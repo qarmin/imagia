@@ -1,4 +1,4 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF, and JPEG XL, where the ICC profile is written into the codestream header), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF, and JPEG XL, where the ICC profile is written into the codestream header, and `OpenEXR` without ICC), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{
@@ -26,6 +26,7 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         Format::Tiff => with_iptc(tiff(bytes, meta)?, meta),
         Format::Jxl => jxl(bytes, meta),
         Format::Jpeg2000 | Format::Htj2k => jp2(bytes, meta),
+        Format::Exr => exr(bytes, meta),
         #[cfg(any(feature = "heif", feature = "avif"))]
         Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
         other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
@@ -34,10 +35,22 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
 
 /// ICC in the `colr` box, EXIF, XMP and IPTC in `uuid` boxes.
 fn jp2(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    let mut out = match &meta.icc {
+    let out = match &meta.icc {
         Some(profile) => crate::meta::set_jp2_icc(bytes, profile)?,
         None => bytes.to_vec(),
     };
+    with_iptc(with_exif_and_xmp(out, meta)?, meta)
+}
+
+/// EXIF and XMP in header attributes.
+fn exr(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if meta.icc.is_some() {
+        return Err(Error::unsupported(CODEC, "ICC profiles in OpenEXR files"));
+    }
+    with_exif_and_xmp(bytes.to_vec(), meta)
+}
+
+fn with_exif_and_xmp(mut out: Vec<u8>, meta: &Metadata) -> Result<Vec<u8>> {
     if let Some(raw) = &meta.exif {
         let exif = crate::meta::Exif::parse(raw)?;
         out = crate::meta::edit_exif(&out, |block| {
@@ -54,7 +67,7 @@ fn jp2(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         })?
         .into_owned();
     }
-    with_iptc(out, meta)
+    Ok(out)
 }
 
 fn corrupt(m: &str) -> Error {

@@ -161,6 +161,10 @@ fn frame_raw_iptc(format: Format, datasets: &[u8]) -> Result<Vec<u8>> {
 /// The IPTC datasets of the file (JPEG), `None` when it has none.
 pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
     let report = inspect(bytes)?;
+    if report.format == Format::Exr {
+        // single values of OpenImageIO, no block of datasets
+        return Ok(None);
+    }
     let Some(segment) = report.segments_of(Kind::Iptc).find(|s| !s.payload.is_empty()) else {
         return Ok(None);
     };
@@ -578,6 +582,8 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
         Format::Jxl => super::jxl::insert_position(bytes),
         #[cfg(feature = "gif")]
         Format::Gif => super::gif::insert_position(bytes),
+        #[cfg(feature = "exr")]
+        Format::Exr => super::exr::insert_position(bytes),
         Format::Jpeg2000 | Format::Htj2k => super::jp2::insert_position(bytes),
         _ => None,
     };
@@ -599,6 +605,8 @@ pub(super) fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
         Format::Webp => Some(super::webp::frame_exif(tiff)),
         #[cfg(feature = "jxl")]
         Format::Jxl => super::jxl::frame_exif(tiff),
+        #[cfg(feature = "exr")]
+        Format::Exr => super::exr::frame_exif(tiff),
         Format::Jpeg2000 | Format::Htj2k => super::jp2::frame_exif(tiff),
         _ => None,
     };
@@ -628,6 +636,8 @@ fn frame_xmp(format: Format, xml: &[u8]) -> Result<Vec<u8>> {
         Format::Jxl => super::jxl::frame_xmp(xml),
         #[cfg(feature = "gif")]
         Format::Gif => Some(super::gif::frame_xmp(xml)),
+        #[cfg(feature = "exr")]
+        Format::Exr => super::exr::frame_xmp(xml),
         Format::Jpeg2000 | Format::Htj2k => super::jp2::frame_xmp(xml),
         _ => None,
     };
@@ -638,7 +648,7 @@ fn frame_xmp(format: Format, xml: &[u8]) -> Result<Vec<u8>> {
 #[allow(
     clippy::unnecessary_wraps,
     clippy::needless_pass_by_ref_mut,
-    reason = "only the WebP fix-up can fail or writes"
+    reason = "only some of the fix-ups can fail or write"
 )]
 pub(super) fn finish(format: Format, out: &mut [u8], old_len: usize) -> Result<()> {
     match format {
@@ -651,6 +661,8 @@ pub(super) fn finish(format: Format, out: &mut [u8], old_len: usize) -> Result<(
             }
             Ok(())
         }
+        #[cfg(feature = "exr")]
+        Format::Exr => crate::codecs::exr_attributes::follow_header_size(out, old_len),
         _ => {
             let _ = (out, old_len);
             Ok(())
