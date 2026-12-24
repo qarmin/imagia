@@ -139,12 +139,12 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### AVIF / HEIF
 - TODO decision: an overlay or a grid may name one large item up to `max_grid_tiles` (4096) times. Memory is bounded, the time is not (40 layers of 8000x8000 take 20 s or more). A budget for the pixels of all layers would refuse valid files of callers with a tight `max_pixels`.
-- HEVC inter prediction (P/B slices), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an HEVC encoder for HEIC.
+- HEVC inter prediction of more than 12 bits (16-bit range extension profiles), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an HEVC encoder for HEIC.
 - Corpus: gain maps (tool), phone files (strip metadata first), `avif/svtav1-420` (needs height >= 64, bench set only), `avif/libaom-gray` (ffmpeg fails on the gray master).
 
 ### Other
 - Corpus: a few DNG and vendor raw files with a clean licence.
-- Animation: HEIF sequences with P and B slices (also the output order by `ctts`; `SequenceFrames` skips such a track when the file has a primary image, which `Decode::frames` then returns alone); `Decode::frame_iter` of AVIF and HEIF decodes on a helper thread one frame ahead (the decoder borrows the file; a native lazy decoder would drop the thread and the copy of the file); APNG with 16 bits (the reader reduces the frames to 8, the encoder refuses deeper ones); an encoder of AVIF sequences.
+- Animation: `Decode::frame_iter` of AVIF and HEIF decodes on a helper thread one frame ahead (the decoder borrows the file; a native lazy decoder would drop the thread and the copy of the file); APNG with 16 bits (the reader reduces the frames to 8, the encoder refuses deeper ones); an encoder of AVIF sequences.
 - Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool; the ISO 21496-1 segment of a JPEG and its common denominator layout follow the libultrahdr source, no real file was read), write the ISO segment, Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`), 64x48 files in the hostile runs.

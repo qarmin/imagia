@@ -1,13 +1,13 @@
 //! In-loop filters (H.265 §8.7): deblocking filter, then sample adaptive offset (SAO).
 //!
-//! Both run on the whole picture after all coding units have been reconstructed. Only intra
-//! pictures are supported, so every filtered edge has boundary strength 2.
+//! Both run on the whole picture after all coding units have been reconstructed.
 
 use crate::codecs::heif::hevc::{
+    motion::Motion,
     params::{Pps, Sps},
     recon::Frame,
     scan::CtbLayout,
-    syntax::SaoParams,
+    syntax::{PredictionUnit, SaoParams},
 };
 
 /// Per-slice parameters used by the filters.
@@ -23,6 +23,13 @@ pub struct SliceFilterParams {
     pub loop_filter_across_slices: bool,
 }
 
+/// Bits of [`FilterInfo::edges`]: an edge of a prediction or transform block on the left or top of the unit.
+pub const LEFT: u8 = 1;
+pub const TOP: u8 = 2;
+/// The edge is one of a transform block.
+pub const TRANSFORM_LEFT: u8 = 4;
+pub const TRANSFORM_TOP: u8 = 8;
+
 /// Information collected during reconstruction, at 4×4 luma granularity.
 #[derive(Debug, Clone)]
 pub struct FilterInfo {
@@ -30,7 +37,7 @@ pub struct FilterInfo {
     pub w4: usize,
     /// Height of the grid (in 4×4 units).
     pub h4: usize,
-    /// Bit 0: transform/coding block edge on the left of the unit; bit 1: on the top.
+    /// Block edges at each unit: [`LEFT`], [`TOP`], [`TRANSFORM_LEFT`] and [`TRANSFORM_TOP`].
     pub edges: Vec<u8>,
     /// `QpY` of the coding unit covering each unit.
     pub qp_y: Vec<i8>,
@@ -43,6 +50,10 @@ pub struct FilterInfo {
     pub slices: Vec<SliceFilterParams>,
     /// SAO parameters per CTB, raster order.
     pub sao: Vec<SaoParams>,
+    /// Motion covering each unit; empty for a picture of I slices.
+    pub motion: Vec<Motion>,
+    /// Units of transform blocks with luma coefficients; empty like `motion`.
+    coded: Vec<bool>,
 }
 
 impl FilterInfo {
@@ -60,6 +71,52 @@ impl FilterInfo {
             slice: vec![0; n],
             slices: Vec::new(),
             sao: vec![SaoParams::default(); (layout.width * layout.height) as usize],
+            motion: Vec::new(),
+            coded: Vec::new(),
+        }
+    }
+
+    /// Prepares for the first P or B slice of the picture.
+    pub fn enable_inter(&mut self) {
+        if self.motion.is_empty() {
+            self.motion = vec![Motion::INTRA; self.edges.len()];
+            self.coded = vec![false; self.edges.len()];
+        }
+    }
+
+    pub fn is_inter(&self, x: u32, y: u32) -> bool {
+        self.motion.get(self.at(x, y)).is_some_and(Motion::is_inter)
+    }
+
+    pub fn store_motion(&mut self, pu: &PredictionUnit) {
+        let columns = pu.x as usize >> 2..(pu.x + pu.w) as usize >> 2;
+        for row in pu.y as usize >> 2..(pu.y + pu.h) as usize >> 2 {
+            self.motion[row * self.w4..][columns.clone()].fill(pu.motion);
+        }
+    }
+
+    /// Marks a square transform block with luma coefficients.
+    pub fn mark_coded(&mut self, x: u32, y: u32, size: u32) {
+        if self.coded.is_empty() {
+            return;
+        }
+        let columns = x as usize >> 2..(x + size) as usize >> 2;
+        for row in y as usize >> 2..(y + size) as usize >> 2 {
+            self.coded[row * self.w4..][columns.clone()].fill(true);
+        }
+    }
+
+    /// Boundary strength (§8.7.2.4) of the edge between the units `p` and `q`.
+    fn strength(&self, p: usize, q: usize, transform_edge: bool) -> i32 {
+        let (Some(mp), Some(mq)) = (self.motion.get(p), self.motion.get(q)) else {
+            return 2;
+        };
+        if !mp.is_inter() || !mq.is_inter() {
+            2
+        } else if transform_edge && (self.coded[p] || self.coded[q]) {
+            1
+        } else {
+            i32::from(mp.differs_visibly(mq))
         }
     }
 
@@ -236,7 +293,11 @@ fn luma_edges<const VERTICAL: bool>(
     let Params { info, sps, pps, layout } = *params;
     let bit_depth = i32::from(sps.bit_depth_luma);
     let max = (1 << bit_depth) - 1;
-    let edge_bit = if VERTICAL { 1 } else { 2 };
+    let (edge_bit, transform_bit) = if VERTICAL {
+        (LEFT, TRANSFORM_LEFT)
+    } else {
+        (TOP, TRANSFORM_TOP)
+    };
 
     // Each segment: 4 lines across an edge on the 8×8 grid.
     for a in outer.step_by(4) {
@@ -248,10 +309,13 @@ fn luma_edges<const VERTICAL: bool>(
                 continue;
             }
             let ip = info.at(xp, yp);
+            let bs = info.strength(ip, iq, info.edges[iq] & transform_bit != 0);
+            if bs == 0 {
+                continue;
+            }
             let qpl = (i32::from(info.qp_y[iq]) + i32::from(info.qp_y[ip]) + 1) >> 1;
             let slice = &info.slices[usize::from(info.slice[iq])];
             let beta = beta_prime((qpl + (i32::from(slice.beta_offset_div2) << 1)).clamp(0, 51)) << (bit_depth - 8);
-            let bs = 2;
             let tc =
                 tc_prime((qpl + 2 * (bs - 1) + (i32::from(slice.tc_offset_div2) << 1)).clamp(0, 53)) << (bit_depth - 8);
             let (no_p, no_q) = (info.no_filter[ip], info.no_filter[iq]);
@@ -358,7 +422,11 @@ fn chroma_edges<const VERTICAL: bool>(
     let (sw, sh) = sps.chroma_subsampling();
     let bit_depth = i32::from(sps.bit_depth_chroma);
     let max = (1 << bit_depth) - 1;
-    let edge_bit = if VERTICAL { 1 } else { 2 };
+    let (edge_bit, transform_bit) = if VERTICAL {
+        (LEFT, TRANSFORM_LEFT)
+    } else {
+        (TOP, TRANSFORM_TOP)
+    };
     let chroma_type = sps.chroma_array_type();
 
     {
@@ -378,6 +446,9 @@ fn chroma_edges<const VERTICAL: bool>(
                     continue;
                 }
                 let ip = info.at(xp, yp);
+                if info.strength(ip, iq, info.edges[iq] & transform_bit != 0) != 2 {
+                    continue;
+                }
                 let qpi = ((i32::from(info.qp_y[iq]) + i32::from(info.qp_y[ip]) + 1) >> 1) + pic_offset;
                 let qpc = chroma_qp(qpi, chroma_type);
                 let slice = &info.slices[usize::from(info.slice[iq])];

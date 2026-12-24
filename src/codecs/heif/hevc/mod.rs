@@ -1,8 +1,9 @@
-//! HEVC (H.265) still-picture decoder.
+//! HEVC (H.265) decoder for still pictures and image sequences.
 //!
 //! The picture decoding modules (`bitreader`, `cabac`, `contexts`, `decoder`, `filters`, `nal`, `params`, `recon`,
 //! `scan`, `sei`, `slice`, `syntax`) are vendored from heifer-hevc-dec 0.3.26 (<https://github.com/HarpeLm/Heifer>,
-//! MIT OR Apache-2.0, see LICENSE_THIRD_PARTY) and are being improved in place; `mod.rs` and `hvcc.rs` are ours.
+//! MIT OR Apache-2.0, see LICENSE_THIRD_PARTY) and are being improved in place; `mod.rs`, `hvcc.rs` and
+//! the inter prediction (`inter`, `motion`, `refs`, `syntax/inter.rs`) are ours.
 
 #![allow(missing_docs, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
 
@@ -11,9 +12,12 @@ pub(crate) mod cabac;
 pub(crate) mod contexts;
 pub(crate) mod decoder;
 pub(crate) mod filters;
+pub(crate) mod inter;
+pub(crate) mod motion;
 pub(crate) mod nal;
 pub(crate) mod params;
 pub(crate) mod recon;
+pub(crate) mod refs;
 pub(crate) mod scan;
 pub(crate) mod sei;
 pub(crate) mod slice;
@@ -106,15 +110,12 @@ impl CodecBackend for HevcBackend {
         &'b self,
         config: &[u8],
     ) -> crate::codecs::heif::error::Result<Box<dyn SequenceDecoder + 'b>> {
-        HevcConfig::parse(config)?;
-        Ok(Box::new(IntraSequence {
-            backend: self,
-            config: config.to_vec(),
+        let config = HevcConfig::parse(config)?;
+        Ok(Box::new(HevcSequence {
+            length_size: config.length_size,
+            decoder: decoder::StreamDecoder::sequence(self.options()),
+            parameter_sets: config.annex_b(&[])?,
         }))
-    }
-
-    fn decodes_inter(&self) -> bool {
-        false
     }
 
     fn alpha_honors_range(&self) -> bool {
@@ -122,15 +123,27 @@ impl CodecBackend for HevcBackend {
     }
 }
 
-/// Samples of an HEVC image sequence, each decoded on its own: pictures with P or B slices are refused.
-struct IntraSequence<'b> {
-    backend: &'b HevcBackend,
-    config: Vec<u8>,
+/// Samples of an HEVC image sequence through one decoder, so predicted pictures find their references.
+struct HevcSequence {
+    length_size: u8,
+    decoder: decoder::StreamDecoder,
+    /// Those of the configuration, given to the decoder with the first sample.
+    parameter_sets: Vec<u8>,
 }
 
-impl SequenceDecoder for IntraSequence<'_> {
+impl SequenceDecoder for HevcSequence {
     fn decode(&mut self, payload: &[u8]) -> crate::codecs::heif::error::Result<YuvImage> {
-        self.backend.decode(&self.config, payload)
+        self.decode_shown(payload)?
+            .ok_or(crate::codecs::heif::error::Error::Invalid(
+                "HEVC picture without its references",
+            ))
+    }
+
+    fn decode_shown(&mut self, payload: &[u8]) -> crate::codecs::heif::error::Result<Option<YuvImage>> {
+        let mut stream = core::mem::take(&mut self.parameter_sets);
+        hvcc::append_units(&mut stream, payload, self.length_size, false)?;
+        let picture = self.decoder.decode(&stream)?;
+        picture.map(|(picture, _)| frame_to_yuv(&picture.frame)).transpose()
     }
 }
 

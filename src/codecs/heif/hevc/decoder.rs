@@ -1,12 +1,16 @@
-//! Decoding of a complete still picture from an HEVC Annex B bitstream.
+//! Decoding of complete pictures from HEVC Annex B bitstreams.
+
+use alloc::sync::Arc;
 
 use crate::codecs::heif::hevc::{
     Error,
+    motion::{InterSlice, RefPicture},
     nal::{NalUnit, NalUnitType, split_annex_b},
     params::ParameterSets,
     recon::{Frame, Reconstructor},
+    refs::{CurrentReferences, PictureBuffer},
     sei::{PictureHash, parse_picture_hash},
-    slice::SliceHeader,
+    slice::{SliceHeader, SliceType},
     syntax::{Picture, decode_slice_segment},
 };
 
@@ -59,35 +63,149 @@ pub fn decode_picture(stream: &[u8], options: DecodeOptions) -> Result<Frame, Er
 
 /// Like [`decode_picture`], also reporting whether the decoded picture hash was verified.
 pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(Frame, HashCheck), Error> {
-    decode_first(stream, options).map(|(picture, check)| (picture.frame, check))
+    StreamDecoder::still(options)
+        .decode(stream)?
+        .map(|(picture, check)| (picture.frame, check))
+        .ok_or(NO_PICTURE)
 }
 
 /// The first picture of a damaged stream, as far as it can be decoded; fails when no CTB can.
 pub fn decode_picture_concealed(stream: &[u8], mut options: DecodeOptions) -> Result<Concealed, Error> {
     options.conceal = true;
-    decode_first(stream, options).map(|(picture, _)| picture)
+    StreamDecoder::still(options)
+        .decode(stream)?
+        .map(|(picture, _)| picture)
+        .ok_or(NO_PICTURE)
 }
 
-fn decode_first(stream: &[u8], options: DecodeOptions) -> Result<(Concealed, HashCheck), Error> {
-    let nals: Vec<NalUnit<'_>> = split_annex_b(stream)
-        .map(NalUnit::parse)
-        .filter(|nal| nal.is_ok() || !options.conceal)
-        .collect::<Result<_, _>>()?;
+const NO_PICTURE: Error = Error::Invalid("no slice in bitstream");
+
+/// Deepest samples the 16-bit intermediate values of motion compensation hold.
+const MAX_INTER_BIT_DEPTH: u8 = 12;
+
+/// Decodes the pictures of a stream one by one.
+#[derive(Debug, Default)]
+pub struct StreamDecoder {
+    options: DecodeOptions,
+    sets: ParameterSets,
+    /// `None` when the pictures are stills nothing refers to.
+    buffer: Option<PictureBuffer>,
+}
+
+/// A picture being decoded.
+struct Current<'a> {
+    picture: Picture<'a>,
+    recon: Reconstructor<'a>,
+    poc: i32,
+    references: CurrentReferences,
+    /// `pic_output_flag`, only for sequences: a still is always wanted.
+    shown: bool,
+}
+
+impl StreamDecoder {
+    fn still(options: DecodeOptions) -> Self {
+        Self {
+            options,
+            ..Self::default()
+        }
+    }
+
+    /// For pictures that may be predicted from earlier ones.
+    pub fn sequence(options: DecodeOptions) -> Self {
+        Self {
+            options,
+            buffer: Some(PictureBuffer::default()),
+            ..Self::default()
+        }
+    }
+
+    /// Decodes the first picture of `stream`, the next one in decoding order; `None` when it is not to be shown.
+    pub fn decode(&mut self, stream: &[u8]) -> Result<Option<(Concealed, HashCheck)>, Error> {
+        let Self { options, sets, buffer } = self;
+        let nals: Vec<NalUnit<'_>> = split_annex_b(stream)
+            .map(NalUnit::parse)
+            .filter(|nal| nal.is_ok() || !options.conceal)
+            .collect::<Result<_, _>>()?;
+        let first_slice = nals.iter().position(|n| n.header.unit_type.is_slice());
+        let (before, after) = nals.split_at(first_slice.unwrap_or(nals.len()));
+        let ends = |units: &[NalUnit<'_>]| units.iter().any(|n| n.header.unit_type == NalUnitType::EndOfSequence);
+        if let Some(buffer) = buffer.as_mut().filter(|_| ends(before)) {
+            buffer.end_sequence();
+        }
+        let picture = decode_next(&nals, *options, sets, buffer.as_mut());
+        if let Some(buffer) = buffer.as_mut().filter(|_| ends(after)) {
+            buffer.end_sequence();
+        }
+        picture
+    }
+}
+
+fn start_picture<'a>(
+    header: &SliceHeader,
+    sets: &'a ParameterSets,
+    options: DecodeOptions,
+    buffer: Option<&mut PictureBuffer>,
+) -> Result<Option<Current<'a>>, Error> {
+    let (pps, sps) = sets.get(usize::from(header.slice_pic_parameter_set_id))?;
+    let max_pixels = if options.max_pixels == 0 {
+        DEFAULT_MAX_PIXELS
+    } else {
+        options.max_pixels
+    };
+    if u64::from(sps.pic_width_in_luma_samples) * u64::from(sps.pic_height_in_luma_samples) > max_pixels {
+        return Err(Error::Unimplemented("picture larger than the configured size limit"));
+    }
+    let shown = buffer.is_none() || header.pic_output_flag;
+    let (poc, references) = match buffer {
+        Some(buffer) => match buffer.start_picture(header.kind, header, sps, options.conceal)? {
+            Some(started) => started,
+            None => return Ok(None),
+        },
+        None => Default::default(),
+    };
+    Ok(Some(Current {
+        picture: Picture::new(sps, pps),
+        recon: Reconstructor::new(sps, pps),
+        poc,
+        references,
+        shown,
+    }))
+}
+
+fn inter_slice(header: &SliceHeader, current: &Current<'_>) -> Result<Option<Arc<InterSlice>>, Error> {
+    if header.slice_type == SliceType::I {
+        return Ok(None);
+    }
+    let sps = current.picture.sps;
+    if sps.bit_depth_luma.max(sps.bit_depth_chroma) > MAX_INTER_BIT_DEPTH {
+        return Err(Error::Unimplemented("inter prediction of more than 12 bits"));
+    }
+    let lists = current.references.lists(header, sps)?;
+    Ok(Some(Arc::new(InterSlice::new(header, current.poc, lists))))
+}
+
+fn decode_next(
+    nals: &[NalUnit<'_>],
+    options: DecodeOptions,
+    sets: &mut ParameterSets,
+    mut buffer: Option<&mut PictureBuffer>,
+) -> Result<Option<(Concealed, HashCheck)>, Error> {
     // Parameter sets are activated in stream order: those sent before the first slice are
     // used for the first picture (later ones may redefine the same IDs for following pictures).
-    let mut sets = ParameterSets::default();
     for nal in nals.iter().take_while(|n| !n.header.unit_type.is_slice()) {
         let added = sets.add(nal);
         if !options.conceal {
             added?;
         }
     }
+    let sets = &*sets;
 
-    let mut state: Option<(Picture<'_>, Reconstructor<'_>)> = None;
+    let mut state: Option<Current<'_>> = None;
+    let mut inter: Option<Arc<InterSlice>> = None;
     let mut previous: Option<SliceHeader> = None;
     let mut hash: Option<PictureHash> = None;
     let mut failure: Option<Error> = None;
-    for nal in &nals {
+    for nal in nals {
         match nal.header.unit_type {
             // The hash of a picture is sent in a suffix SEI after its slices.
             NalUnitType::SuffixSei if state.is_some() && hash.is_none() && options.verify_hash => {
@@ -102,33 +220,42 @@ fn decode_first(stream: &[u8], options: DecodeOptions) -> Result<(Concealed, Has
             t if !t.is_slice() => continue,
             _ => {}
         }
-        // first_slice_segment_in_pic_flag is the first bit: stop before parsing the next
-        // picture's header, which may use inter prediction.
+        // first_slice_segment_in_pic_flag is the first bit.
         let first_in_pic = nal.rbsp.first().is_some_and(|b| b & 0x80 != 0);
         if first_in_pic && state.is_some() {
             break; // Only the first picture is decoded.
         }
-        let header = match SliceHeader::parse(&nal.rbsp, &nal.header, &sets, previous.as_ref()) {
+        let header = match SliceHeader::parse(&nal.rbsp, &nal.header, sets, previous.as_ref()) {
             Err(e) if options.conceal => {
                 failure.get_or_insert(e);
                 continue;
             }
             header => header?,
         };
-        let (pps, sps) = sets.get(usize::from(header.slice_pic_parameter_set_id))?;
-        let max_pixels = if options.max_pixels == 0 {
-            DEFAULT_MAX_PIXELS
-        } else {
-            options.max_pixels
+        let current = match &mut state {
+            Some(current) => current,
+            None => match start_picture(&header, sets, options, buffer.as_deref_mut())? {
+                Some(started) => state.insert(started),
+                None => return Ok(None),
+            },
         };
-        if u64::from(sps.pic_width_in_luma_samples) * u64::from(sps.pic_height_in_luma_samples) > max_pixels {
-            return Err(Error::Unimplemented("picture larger than the configured size limit"));
+        if !header.dependent_slice_segment_flag {
+            inter = match inter_slice(&header, current) {
+                Err(e) if options.conceal => {
+                    failure.get_or_insert(e);
+                    previous = Some(header);
+                    continue;
+                }
+                slice => slice?,
+            };
         }
-        let (pic, recon) = state.get_or_insert_with(|| (Picture::new(sps, pps), Reconstructor::new(sps, pps)));
+        let Current {
+            picture: pic, recon, ..
+        } = current;
         pic.conceal = options.conceal;
-        recon.start_slice(&header);
+        recon.start_slice(&header, inter.clone());
         let data = &nal.rbsp[header.header_size..];
-        let decoded = decode_slice_segment(pic, &header, header.slice_qp_y(&sets)?, data, recon);
+        let decoded = decode_slice_segment(pic, &header, header.slice_qp_y(sets)?, data, inter.as_deref(), recon);
         if let Some(e) = decoded.err().or_else(|| recon.error.take()) {
             if !options.conceal {
                 return Err(e);
@@ -139,8 +266,15 @@ fn decode_first(stream: &[u8], options: DecodeOptions) -> Result<(Concealed, Has
             previous = Some(header);
         }
     }
-    let Some((pic, recon)) = state else {
-        return Err(failure.unwrap_or(Error::Invalid("no slice in bitstream")));
+    let Some(Current {
+        picture: pic,
+        recon,
+        poc,
+        shown,
+        ..
+    }) = state
+    else {
+        return Err(failure.unwrap_or(NO_PICTURE));
     };
     if !pic.is_complete() && (!options.conceal || pic.decoded_ctbs == 0) {
         return Err(failure.unwrap_or(Error::Invalid("picture is incomplete")));
@@ -153,7 +287,8 @@ fn decode_first(stream: &[u8], options: DecodeOptions) -> Result<(Concealed, Has
     } else {
         complete_rows.saturating_sub(FILTER_REACH)
     };
-    let frame = recon.finish(options.skip_loop_filters, options.threads);
+    let motion_width = pic.w4;
+    let (frame, motion) = recon.finish(options.skip_loop_filters, options.threads);
     let check = match &hash {
         Some(expected) if !options.skip_loop_filters && !options.conceal => {
             if !expected.matches(&frame) {
@@ -163,12 +298,18 @@ fn decode_first(stream: &[u8], options: DecodeOptions) -> Result<(Concealed, Has
         }
         _ => HashCheck::NotChecked,
     };
-    // Most pictures have no conformance window: avoid copying them.
-    let frame = if sps.conf_win_offsets == [0; 4] {
-        frame
-    } else {
-        frame.cropped(sps)
+    let uncropped = sps.conf_win_offsets == [0; 4];
+    let frame = match buffer {
+        Some(buffer) => {
+            let visible = shown.then(|| if uncropped { frame.clone() } else { frame.cropped(sps) });
+            buffer.store(RefPicture::new(poc, frame, &motion, motion_width));
+            let Some(visible) = visible else { return Ok(None) };
+            visible
+        }
+        // Most pictures have no conformance window: avoid copying them.
+        None if uncropped => frame,
+        None => frame.cropped(sps),
     };
     let valid_rows = valid_rows.saturating_sub(top).min(frame.heights[0]);
-    Ok((Concealed { frame, valid_rows }, check))
+    Ok(Some((Concealed { frame, valid_rows }, check)))
 }

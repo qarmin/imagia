@@ -38,15 +38,9 @@ pub trait CodecBackend: Sync {
         Ok((picture, rows))
     }
 
-    /// A decoder for the samples of an image sequence; it keeps the reference pictures between samples. Codecs
-    /// without inter prediction support in this crate return `Unsupported`.
+    /// A decoder for the samples of an image sequence; it keeps the reference pictures between samples.
     fn sequence_decoder<'b>(&'b self, _config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
         Err(Error::Unsupported("image sequences"))
-    }
-
-    /// Whether [`Self::sequence_decoder`] reads pictures predicted from other ones.
-    fn decodes_inter(&self) -> bool {
-        true
     }
 
     /// Whether the codec's own colour range signalling applies to alpha planes.
@@ -59,6 +53,11 @@ pub trait CodecBackend: Sync {
 /// Decodes the samples of one track of an image sequence in file order.
 pub trait SequenceDecoder {
     fn decode(&mut self, payload: &[u8]) -> Result<YuvImage>;
+
+    /// Like [`Self::decode`], `None` for a sample whose picture is not to be shown.
+    fn decode_shown(&mut self, payload: &[u8]) -> Result<Option<YuvImage>> {
+        self.decode(payload).map(Some)
+    }
 }
 
 /// Basic facts about the primary image, available without decoding.

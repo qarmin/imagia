@@ -51,9 +51,12 @@ pub(crate) fn for_each<B: CodecBackend>(
         };
         let failed = item.is_err();
         if !emit(item) || failed {
-            break;
+            return Ok(());
         }
         produced += 1;
+    }
+    if produced == 0 {
+        return Err(Error::corrupt(codec, "the sequence shows no picture"));
     }
     Ok(())
 }

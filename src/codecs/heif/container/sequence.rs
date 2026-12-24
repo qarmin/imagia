@@ -17,7 +17,7 @@ const MAX_SAMPLES: usize = 1 << 20;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SequenceSample {
     pub extent: Extent,
-    /// In units of `Sequence::timescale`.
+    /// How long the picture is shown, in units of `Sequence::timescale`.
     pub duration: u32,
 }
 
@@ -27,6 +27,8 @@ pub struct AlphaTrack {
     /// Body of the `av1C`/`hvcC` box of the sample entry.
     pub config: Vec<u8>,
     pub samples: Vec<Extent>,
+    /// Position of each sample in the order of presentation.
+    pub shown: Vec<u32>,
     /// The colour samples are multiplied by this alpha (`prem` reference of the colour track).
     pub premultiplied: bool,
 }
@@ -43,14 +45,15 @@ pub struct Sequence {
     /// Location of the first sample in the file.
     pub sample: Extent,
     pub timescale: u32,
+    /// In decoding order.
     pub samples: Vec<SequenceSample>,
+    /// Position of each sample in the order of presentation.
+    pub shown: Vec<u32>,
     pub alpha: Option<AlphaTrack>,
     /// The `nclx` colour description of the sample entry, which overrides the one of the bitstream.
     pub color: Option<ColorInfo>,
     /// How often the edit list plays the track: 0 for ever, `None` without an edit list.
     pub plays: Option<u32>,
-    /// Whether every sample decodes without the others (no `stss` box, or one that lists them all).
-    pub all_sync: bool,
 }
 
 struct Track {
@@ -58,7 +61,7 @@ struct Track {
     premultiplied_by: Option<u32>,
     color: Option<ColorInfo>,
     plays: Option<u32>,
-    all_sync: bool,
+    shown: Vec<u32>,
     handler: FourCc,
     codec: FourCc,
     config: Vec<u8>,
@@ -94,6 +97,7 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         .map(|a| AlphaTrack {
             premultiplied: track.premultiplied_by == Some(a.id),
             config: a.config,
+            shown: a.shown,
             samples: a.samples.iter().map(|s| s.extent).collect(),
         });
     Ok(Some(Sequence {
@@ -107,7 +111,7 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         alpha,
         color: track.color,
         plays: track.plays,
-        all_sync: track.all_sync,
+        shown: track.shown,
     }))
 }
 
@@ -197,12 +201,43 @@ fn entry_color(boxes: &[u8]) -> Option<ColorInfo> {
     None
 }
 
-fn all_samples_sync(stbl: &[u8], count: usize) -> Result<bool> {
-    let Some(stss) = find_child(stbl, *b"stss")? else {
-        return Ok(true);
+/// Composition offsets of the samples (`ctts`), `None` when they are shown in decoding order.
+fn composition_offsets(stbl: &[u8], count: usize) -> Result<Option<Vec<i32>>> {
+    let Some(ctts) = find_child(stbl, *b"ctts")? else {
+        return Ok(None);
     };
-    let (_, _, mut r) = full_box(stss)?;
-    Ok(r.u32()? as usize >= count)
+    let (_, _, mut r) = full_box(ctts)?;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..r.u32()? {
+        if out.len() == count {
+            break;
+        }
+        let (n, offset) = (r.u32()? as usize, r.i32()?);
+        let n = n.min(count - out.len());
+        out.extend(core::iter::repeat_n(offset, n));
+    }
+    out.resize(count, 0);
+    Ok(Some(out))
+}
+
+/// The position of every sample in the order of presentation; their durations become the time until the next one is shown.
+fn presentation_order(samples: &mut [SequenceSample], offsets: Option<&[i32]>) -> Vec<u32> {
+    let mut shown: Vec<u32> = (0..samples.len() as u32).collect();
+    let Some(offsets) = offsets else { return shown };
+    let mut decoded_at = 0i64;
+    let mut times = Vec::with_capacity(samples.len());
+    for (index, (sample, &offset)) in samples.iter().zip(offsets).enumerate() {
+        times.push((decoded_at + i64::from(offset), index));
+        decoded_at += i64::from(sample.duration);
+    }
+    times.sort_unstable();
+    for (position, &(time, index)) in times.iter().enumerate() {
+        shown[index] = position as u32;
+        if let Some(&(next, _)) = times.get(position + 1) {
+            samples[index].duration = u32::try_from(next - time).unwrap_or(u32::MAX);
+        }
+    }
+    shown
 }
 
 fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
@@ -258,7 +293,7 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
     let sizes = sample_sizes(stbl)?;
     let offsets = sample_offsets(stbl, &sizes)?;
     let durations = sample_durations(stbl, sizes.len())?;
-    let samples: Vec<SequenceSample> = offsets
+    let mut samples: Vec<SequenceSample> = offsets
         .into_iter()
         .zip(sizes)
         .zip(durations)
@@ -273,12 +308,14 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
     if samples.is_empty() {
         return Err(Error::Invalid("sample table covers no sample"));
     }
+    let composition = composition_offsets(stbl, samples.len())?;
+    let shown = presentation_order(&mut samples, composition.as_deref());
     Ok(Some(Track {
         id,
         premultiplied_by: premultiplied_by(body).ok().flatten(),
         color: entry_color(entry_boxes),
         plays: track_plays(body, duration).ok().flatten(),
-        all_sync: all_samples_sync(stbl, samples.len())?,
+        shown,
         handler,
         codec: entry.kind,
         config: config.to_vec(),
@@ -404,6 +441,17 @@ mod tests {
         let runs = table_box(*b"stsc", [vec![1, 2, 1], vec![3, 1, 1], vec![5, 3, 1]].into_iter());
         let offsets = sample_offsets(&[chunks, runs].concat(), &[10, 20, 30, 40, 50, 60, 70, 80]).unwrap();
         assert_eq!(offsets, [100, 110, 200, 230, 300, 400, 500, 570]);
+    }
+
+    #[test]
+    fn composition_offsets_give_the_order_and_the_time_of_presentation() {
+        // Decoded as I P B, shown as I B P, the B picture for 20 and the others for 10 units.
+        let offsets = table_box(*b"ctts", [vec![1, 10], vec![1, 30], vec![1, 0]].into_iter());
+        let extent = Extent { offset: 0, length: 1 };
+        let mut samples = vec![SequenceSample { extent, duration: 10 }; 3];
+        let offsets = composition_offsets(&offsets, 3).unwrap();
+        assert_eq!(presentation_order(&mut samples, offsets.as_deref()), [0, 2, 1]);
+        assert_eq!(samples.iter().map(|s| s.duration).collect::<Vec<_>>(), [10, 10, 20]);
     }
 
     #[test]

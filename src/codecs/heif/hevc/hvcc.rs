@@ -54,36 +54,43 @@ impl<'a> HevcConfig<'a> {
     }
 
     fn frame_units(&self, payload: &[u8], lenient: bool) -> Result<Vec<u8>> {
-        const START: [u8; 4] = [0, 0, 0, 1];
         let mut out = Vec::with_capacity(payload.len() + 256);
         for ps in &self.parameter_sets {
-            out.extend_from_slice(&START);
+            out.extend_from_slice(&START_CODE);
             out.extend_from_slice(ps);
         }
-        let n = usize::from(self.length_size);
-        let mut rest = payload;
-        while !rest.is_empty() {
-            let (len_bytes, tail) = match rest.split_at_checked(n) {
-                Some(split) => split,
-                None if lenient => break,
-                None => return Err(Error::Invalid("truncated NAL length")),
-            };
-            let len = len_bytes.iter().fold(0usize, |a, &b| (a << 8) | usize::from(b));
-            let (nal, tail) = match tail.split_at_checked(len) {
-                Some(split) => split,
-                None if lenient => (tail, &[][..]),
-                None => return Err(Error::Invalid("NAL length exceeds data")),
-            };
-            rest = tail;
-            // Some encoders pad with empty or 1-byte NAL units, which have no header to parse.
-            if nal.len() < 2 {
-                continue;
-            }
-            out.extend_from_slice(&START);
-            out.extend_from_slice(nal);
-        }
+        append_units(&mut out, payload, self.length_size, lenient)?;
         Ok(out)
     }
+}
+
+const START_CODE: [u8; 4] = [0, 0, 0, 1];
+
+/// Appends the units of `payload`, each after a length of `length_size` bytes, with start codes.
+pub(super) fn append_units(out: &mut Vec<u8>, payload: &[u8], length_size: u8, lenient: bool) -> Result<()> {
+    let n = usize::from(length_size);
+    let mut rest = payload;
+    while !rest.is_empty() {
+        let (len_bytes, tail) = match rest.split_at_checked(n) {
+            Some(split) => split,
+            None if lenient => break,
+            None => return Err(Error::Invalid("truncated NAL length")),
+        };
+        let len = len_bytes.iter().fold(0usize, |a, &b| (a << 8) | usize::from(b));
+        let (nal, tail) = match tail.split_at_checked(len) {
+            Some(split) => split,
+            None if lenient => (tail, &[][..]),
+            None => return Err(Error::Invalid("NAL length exceeds data")),
+        };
+        rest = tail;
+        // Some encoders pad with empty or 1-byte NAL units, which have no header to parse.
+        if nal.len() < 2 {
+            continue;
+        }
+        out.extend_from_slice(&START_CODE);
+        out.extend_from_slice(nal);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use super::{CodecBackend, Decoder, SequenceDecoder, config_box, config_depth, unpremultiply, unpremultiply16};
 use crate::codecs::heif::{
-    container::{Sequence, SequenceSample},
+    container::Sequence,
     convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
     error::{Error, Result},
     image::{ChromaFormat, RgbaImage, RgbaImage16, YuvImage},
@@ -33,30 +33,29 @@ pub(super) fn track_depth(sequence: &Sequence) -> Option<u8> {
 }
 
 impl<'a, B: CodecBackend> Decoder<'a, B> {
-    /// The frames of an image sequence one at a time; `None` for files without a sequence track the backend can decode, also when the backend lacks the inter prediction of the track and the file has a primary image instead.
+    /// The frames of an image sequence one at a time; `None` for files without a sequence track the backend can decode.
     pub fn sequence_frames(&self) -> Result<Option<SequenceFrames<'_, 'a, B>>> {
         let Some(sequence) = self
             .container
             .sequence
             .as_ref()
             .filter(|s| self.backend.handles(s.codec))
-            .filter(|s| s.all_sync || self.container.primary_item.is_none() || self.backend.decodes_inter())
         else {
             return Ok(None);
         };
         self.check_size(sequence.width, sequence.height)?;
-        let colour = self.backend.sequence_decoder(&sequence.config)?;
+        let colour = TrackPictures::new(&self.backend, &sequence.config, &sequence.shown)?;
         let alpha = sequence
             .alpha
             .as_ref()
-            .map(|a| self.backend.sequence_decoder(&a.config))
+            .map(|a| TrackPictures::new(&self.backend, &a.config, &a.shown))
             .transpose()?;
         Ok(Some(SequenceFrames {
             decoder: self,
             sequence,
             colour,
             alpha,
-            index: 0,
+            ended: false,
         }))
     }
 
@@ -130,9 +129,60 @@ fn frame_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>, premultiplied: bool) -
 pub struct SequenceFrames<'d, 'a, B> {
     decoder: &'d Decoder<'a, B>,
     sequence: &'d Sequence,
-    colour: Box<dyn SequenceDecoder + 'd>,
-    alpha: Option<Box<dyn SequenceDecoder + 'd>>,
-    index: usize,
+    colour: TrackPictures<'d>,
+    alpha: Option<TrackPictures<'d>>,
+    /// A picture failed to decode.
+    ended: bool,
+}
+
+/// Pictures that may wait for one that is shown before them but decoded later (the largest `sps_max_num_reorder_pics`).
+const MAX_REORDERED: usize = 16;
+
+/// The pictures of one track in the order of presentation.
+struct TrackPictures<'d> {
+    decoder: Box<dyn SequenceDecoder + 'd>,
+    /// Position of each sample in the order of presentation.
+    shown: &'d [u32],
+    /// The next sample to decode.
+    next: usize,
+    position: u32,
+    /// Decoded samples with their pictures, `None` for one that is left out.
+    waiting: Vec<(usize, Option<YuvImage>)>,
+}
+
+impl<'d> TrackPictures<'d> {
+    fn new(backend: &'d impl CodecBackend, config: &[u8], shown: &'d [u32]) -> Result<Self> {
+        Ok(Self {
+            decoder: backend.sequence_decoder(config)?,
+            shown,
+            next: 0,
+            position: 0,
+            waiting: Vec::new(),
+        })
+    }
+
+    /// The next picture with the index of its sample, whose data `sample` gives; `None` after the last one.
+    fn advance<'s>(&mut self, sample: impl Fn(usize) -> Result<&'s [u8]>) -> Result<Option<(usize, YuvImage)>> {
+        while (self.position as usize) < self.shown.len() {
+            let ready = self
+                .waiting
+                .iter()
+                .position(|&(index, _)| self.shown[index] == self.position);
+            if let Some(at) = ready {
+                self.position += 1;
+                let (index, picture) = self.waiting.swap_remove(at);
+                let Some(picture) = picture else { continue };
+                return Ok(Some((index, picture)));
+            }
+            if self.waiting.len() > MAX_REORDERED {
+                return Err(Error::Invalid("pictures too far from their place in the sequence"));
+            }
+            let picture = self.decoder.decode_shown(sample(self.next)?)?;
+            self.waiting.push((self.next, picture));
+            self.next += 1;
+        }
+        Ok(None)
+    }
 }
 
 impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
@@ -140,6 +190,7 @@ impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
         self.sequence.timescale
     }
 
+    /// Samples of the track; leading pictures without their references are left out, so fewer frames may follow.
     pub fn len(&self) -> usize {
         self.sequence.samples.len()
     }
@@ -167,31 +218,43 @@ impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
         self.sequence.alpha.as_ref().is_some_and(|a| a.premultiplied)
     }
 
-    fn decode_planes(&mut self, sample: &SequenceSample) -> Result<(YuvImage, Option<YuvImage>)> {
+    /// The planes of the next picture and its duration, `None` after the last one.
+    fn next_planes(&mut self) -> Result<Option<(YuvImage, Option<YuvImage>, u32)>> {
         let container = &self.decoder.container;
-        let mut yuv = self.colour.decode(container.sample_bytes(sample.extent)?)?;
+        let samples = &self.sequence.samples;
+        let sample = |index: usize| samples.get(index).ok_or(Error::Invalid("sequence sample"));
+        let next = self
+            .colour
+            .advance(|index| container.sample_bytes(sample(index)?.extent))?;
+        let Some((index, mut yuv)) = next else { return Ok(None) };
+        let duration = sample(index)?.duration;
         if let Some(color) = self.sequence.color {
             yuv.color = color;
         }
-        let (Some(decoder), Some(track)) = (self.alpha.as_mut(), self.sequence.alpha.as_ref()) else {
-            return Ok((yuv, None));
+        let (Some(pictures), Some(track)) = (self.alpha.as_mut(), self.sequence.alpha.as_ref()) else {
+            return Ok(Some((yuv, None, duration)));
         };
-        let extent = *track.samples.get(self.index).ok_or(Error::Invalid("alpha sample"))?;
-        let alpha = decoder.decode(container.sample_bytes(extent)?)?;
+        let next = pictures.advance(|index| {
+            let extent = track.samples.get(index).ok_or(Error::Invalid("alpha sample"))?;
+            container.sample_bytes(*extent)
+        })?;
+        let (_, alpha) = next.ok_or(Error::Invalid("alpha track shorter than the colour track"))?;
         let alpha = self.decoder.checked_alpha(alpha, &yuv)?;
-        Ok((yuv, Some(alpha)))
+        Ok(Some((yuv, Some(alpha), duration)))
     }
 
-    /// The next sample passed through `convert`; a failure (also a panic of the codec) ends the sequence.
+    /// The next picture passed through `convert`; a failure (also a panic of the codec) ends the sequence.
     fn advance<T>(&mut self, convert: impl FnOnce(&Self, &YuvImage, Option<&YuvImage>, u32) -> T) -> Option<Result<T>> {
-        let sample = self.sequence.samples.get(self.index)?;
+        if self.ended {
+            return None;
+        }
         let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            let (yuv, alpha) = self.decode_planes(sample)?;
-            Ok(convert(self, &yuv, alpha.as_ref(), sample.duration))
+            let planes = self.next_planes()?;
+            Ok(planes.map(|(yuv, alpha, duration)| convert(self, &yuv, alpha.as_ref(), duration)))
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")));
-        self.index = if result.is_err() { usize::MAX } else { self.index + 1 };
-        Some(result)
+        self.ended = !matches!(result, Ok(Some(_)));
+        result.transpose()
     }
 
     pub fn next_picture(&mut self) -> Option<Result<SequencePicture>> {

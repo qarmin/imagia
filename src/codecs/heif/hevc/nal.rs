@@ -25,7 +25,9 @@ pub enum NalUnitType {
     PrefixSei,
     /// Suffix supplemental enhancement information (40).
     SuffixSei,
-    /// Any other type (reserved, unspecified, end of sequence...).
+    /// End of sequence or of the bitstream (36, 37): the next random access point starts anew.
+    EndOfSequence,
+    /// Any other type (reserved, unspecified...).
     Other(u8),
 }
 
@@ -39,6 +41,7 @@ impl NalUnitType {
             33 => Self::Sps,
             34 => Self::Pps,
             35 => Self::AccessUnitDelimiter,
+            36 | 37 => Self::EndOfSequence,
             39 => Self::PrefixSei,
             40 => Self::SuffixSei,
             _ => Self::Other(t),

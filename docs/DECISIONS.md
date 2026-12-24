@@ -104,6 +104,8 @@ One exception is the own Huffman JPEG decoder: it pads a scan that runs out of d
 
 HEVC pictures of HEIC files are compared with the decoded picture hash (SEI message) of their stream in strict mode only, because hashing costs time and most files have none. Of a CRC hash only the luma value is compared: x265 writes wrong ones for chroma (`docs/EXTERNAL_DEPS.md`), and a sound file must not be reported as damaged.
 
+A picture of an HEVC sequence whose reference is missing is an error (`Decode::partial` keeps the frames before it) instead of a guess from a gray one. Leading pictures of the random access point a sequence starts with can never be decoded, so they are left out like in other decoders, and `Decode::frames` gives fewer frames than the track has samples.
+
 ## Threading
 - Threads are a runtime choice, never a cargo feature (the `threads` feature is gone): the same build decodes one picture with or without threads. Every call carries its own bound: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Limits::max_threads` for the HEIF/AVIF pipeline. 0 means all CPUs, 1 means no thread is ever spawned.
 - Two levels: inside one picture (strips and tiles, PNG filter bands and deflate blocks, YUV conversion, grid tiles, rav1d) and across pictures (`Batch::decode` / `Batch::encode`). `Batch::threads(total)` is the whole budget: with N images `min(total, N)` run side by side and every image gets `total / that` threads, so the product never exceeds the budget; `Batch::per_image(k)` fixes the inner count instead (`per_image(1)` is plain one-image-per-thread).
