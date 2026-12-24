@@ -96,16 +96,13 @@ struct Planes {
 fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usize), threads: usize) -> Planes {
     let max = (1u32 << bits) - 1;
     let lut: Vec<f32> = (0..=max).map(|v| srgb_to_linear(v as f32 / max as f32)).collect();
-    let (stride, rows) = (blocks.0 * 8, blocks.1 * 8);
     let m = invert3(&DEFAULT_OPSIN_INVERSE_MATRIX);
     let bias = DEFAULT_OPSIN_BIASES;
     let cbrt_bias = bias.map(f32::cbrt);
-    let row_ids: Vec<usize> = (0..rows).collect();
+    let row_ids: Vec<usize> = (0..h).collect();
     let converted = crate::threading::map_parallel(&row_ids, threads, |&y| {
-        let sy = y.min(h - 1);
-        let mut row: [Vec<f32>; 3] = core::array::from_fn(|_| Vec::with_capacity(stride));
-        for x in 0..stride {
-            let i = sy * w + x.min(w - 1);
+        let mut row: [Vec<f32>; 3] = core::array::from_fn(|_| Vec::with_capacity(w));
+        for i in y * w..(y + 1) * w {
             let (r, g, b) = (
                 lut[usize::from(planes[0][i])],
                 lut[usize::from(planes[1][i])],
@@ -122,9 +119,27 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
     });
     let joined: [Vec<f32>; 3] =
         core::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect());
-    let filtered = crate::threading::map_parallel(&joined, threads, |plane| inverse_gaborish(plane, stride, rows));
+    // the decoder smooths up to the edge of the picture, not of the padding
+    let stride = blocks.0 * 8;
+    let filtered = crate::threading::map_parallel(&joined, threads, |plane| {
+        pad(&inverse_gaborish(plane, w, h), w, stride, blocks.1 * 8)
+    });
     let out: [Vec<f32>; 3] = filtered.try_into().unwrap_or_else(|_| unreachable!("three planes"));
     Planes { data: out, stride }
+}
+
+/// Repeats the last sample of each row and the last row.
+fn pad(plane: &[f32], width: usize, stride: usize, rows: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(stride * rows);
+    for row in plane.chunks_exact(width) {
+        out.extend_from_slice(row);
+        out.resize(out.len() + stride - width, row[width - 1]);
+    }
+    let last = out.len() - stride;
+    for _ in plane.len() / width..rows {
+        out.extend_from_within(last..last + stride);
+    }
+    out
 }
 
 const GABORISH_SIDE: f32 = 0.115_169_525;
@@ -387,4 +402,28 @@ pub(crate) fn encode(
 fn join(mut head: BitSink, tail: BitSink) -> BitSink {
     head.append_bits(tail);
     head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The decoder smooths the picture without its padding, so that has to give the colours back up to the last row and column.
+    #[test]
+    fn smoothing_the_planes_restores_the_edges() {
+        let (w, h) = (11, 5);
+        let gray: Vec<u16> = (0..w * h).map(|i| ((i % w) * 20 + (i / w) * 9) as u16).collect();
+        let planes = to_xyb(&[gray.clone(), gray.clone(), gray.clone()], w, h, 8, (2, 1), 1);
+        let picture: Vec<f32> = planes.data[1]
+            .chunks_exact(planes.stride)
+            .take(h)
+            .flat_map(|row| &row[..w])
+            .copied()
+            .collect();
+        let bias = DEFAULT_OPSIN_BIASES[0];
+        for (i, (shown, &v)) in gaborish(&picture, w, h).iter().zip(&gray).enumerate() {
+            let expected = (srgb_to_linear(f32::from(v) / 255.0) - bias).cbrt() + bias.cbrt();
+            assert!((shown - expected).abs() < 1e-3, "{i}: {shown} against {expected}");
+        }
+    }
 }
