@@ -224,7 +224,7 @@ required-features = ["raw"]
 [workspace]
 resolver = "3"
 members = ["bench", "cli", "imagia-extras"]
-exclude = ["fuzz", "imagia-viewer", "verify"]
+exclude = ["fuzz", "verify"]
 
 # Build profiles
 
