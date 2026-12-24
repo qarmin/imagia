@@ -12,6 +12,8 @@
     unused_imports
 )]
 
+use crate::prelude::*;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BitDepth {
     Eight,

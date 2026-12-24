@@ -171,7 +171,7 @@ The renderer is a replacement for resvg on files, but the public surface is `Dec
 - Hardening knobs: `SvgOptions::max_elements`, `max_depth` and `max_text_chars` lower the built-in limits; still internal only: path segments, filter size and the per-shape and per-picture point budgets (`raster/budget.rs`), and a time budget (wall clock) for parsing and drawing.
 
 ## no_std
-- `jxl` (brotli-decompressor needs `std::io` for `brob` boxes: use its slice API or leave the boxes out), `heif` (the same crate for `unci`, plus threads) and `raw`, `proc`, `resize`, `svg`, `avif`, `dicom-rs` still need `std`; `jxl` and `heif` are the ones worth porting.
+- `heif` (needs a decoder path without threads and `catch_unwind`, `src/codecs/heif/decode.rs`), `raw`, `proc`, `resize`, `svg`, `avif` and `dicom-rs` still need `std`; `heif` is the one worth porting.
 - `simd-adler32` has no run time detection without `std`: an own checksum (AVX2 chosen with `cpu_has!`) in `vendor/fdeflate` would keep PNG and TIFF inflate as fast as with `std`.
 - No benchmark of a no_std build against the std one yet (`libm` against the platform maths in the lossy encoders and the colour conversions).
 

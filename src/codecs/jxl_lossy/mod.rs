@@ -1,5 +1,6 @@
 //! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 transforms, XYB colour, a global quantiser with a multiplier per block, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
 
+use crate::prelude::*;
 mod ans_enc;
 mod bits;
 mod blocks;

@@ -13,7 +13,7 @@ use super::{
     patches::Patches,
     splines::Splines,
 };
-use crate::{Error, Result, threading::map_parallel};
+use crate::{Error, Result, prelude::*, threading::map_parallel};
 
 const CODEC: &str = "jxl";
 

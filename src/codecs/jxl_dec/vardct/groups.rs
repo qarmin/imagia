@@ -11,6 +11,7 @@ use super::{
 use crate::{
     Error, Result,
     codecs::jxl_dec::{bitreader::BitReader, frame::FrameHeader, headers::ImageHeader, modular::ma::MaConfig},
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

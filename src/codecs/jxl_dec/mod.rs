@@ -2,6 +2,7 @@
 //!
 //! Done: bit reader, container, headers, entropy coding, ICC, frame header and TOC, modular and `VarDCT` frames, restoration filters, upsampling, patches, splines, noise, blending, LF frames, chroma subsampling and animation; `verify/tests/jxl_own_differential.rs` compares the output with jxl-oxide.
 
+use crate::prelude::*;
 pub(crate) mod ans;
 pub(crate) mod bitreader;
 mod blend;

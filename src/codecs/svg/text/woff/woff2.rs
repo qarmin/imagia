@@ -1,7 +1,5 @@
 //! WOFF2: all tables in one Brotli stream, `glyf`, `loca` and `hmtx` in a form of their own.
 
-use std::io::Read;
-
 use super::{MAX_TABLES, SFNT_ENTRY, SFNT_HEADER, Table, Tag, align, be16, be32_len};
 use crate::prelude::*;
 
@@ -190,11 +188,7 @@ fn directory_entry(directory: &mut Reader, start: usize) -> Option<Entry> {
 
 /// Unpacks a Brotli stream that has to give exactly `len` bytes.
 fn inflate(packed: &[u8], len: usize) -> Option<Vec<u8>> {
-    const BUFFER: usize = 1 << 12;
-    let mut out = Vec::new();
-    let stream = brotli_decompressor::Decompressor::new(packed, BUFFER);
-    std::io::Read::take(stream, len as u64 + 1).read_to_end(&mut out).ok()?;
-    (out.len() == len).then_some(out)
+    crate::codecs::brotli::unpack(packed, len).filter(|out| out.len() == len)
 }
 
 fn checksum(table: &[u8]) -> u32 {

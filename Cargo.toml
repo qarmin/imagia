@@ -83,7 +83,7 @@ exr = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
 dds = ["alloc"]
 # Zstandard compressor and decompressor (`imagia::zstd`), always present with `tiff`
 zstd = ["alloc"]
-jxl = ["std", "dep:brotli-decompressor"]
+jxl = ["alloc", "dep:brotli-decompressor"]
 # professional: medical, scientific, cinema and print imaging
 jpeg-lossless = ["alloc"]
 jpeg-ls = ["alloc"]

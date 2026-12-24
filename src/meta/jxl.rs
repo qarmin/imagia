@@ -2,7 +2,7 @@ use super::{
     Kind, Segment,
     util::{be32, corrupt},
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const CODEC: &str = "jxl metadata";
 
@@ -114,17 +114,10 @@ pub(super) fn brob_xmp(body: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn unpack_brob(body: &[u8], kind: [u8; 4]) -> Option<Vec<u8>> {
-    use std::io::Read;
-
-    const LIMIT: u64 = 64 << 20;
+    const LIMIT: usize = 64 << 20;
     let (inner, compressed) = body.split_at_checked(4)?;
     if inner != kind.as_slice() {
         return None;
     }
-    let mut data = Vec::new();
-    brotli_decompressor::Decompressor::new(compressed, 4096)
-        .take(LIMIT)
-        .read_to_end(&mut data)
-        .ok()?;
-    Some(data)
+    crate::codecs::brotli::unpack(compressed, LIMIT)
 }

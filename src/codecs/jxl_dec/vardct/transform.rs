@@ -2,7 +2,9 @@
 //!
 //! The 1D inverse DCT of size `n` is `out[i] = sum_k m[i][k] * c[k]` with `m[i][0] = 1` and `m[i][k] = sqrt(2) cos(pi (2i + 1) k / (2n))`; the forward one is its transpose divided by `n`. Written as plain matrix products first, a fast recursive version can replace `idct_1d` later.
 
-use crate::sync::OnceLock;
+use core::cell::RefCell;
+
+use crate::{prelude::*, sync::OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TransformType {
@@ -398,11 +400,11 @@ pub(crate) fn idct_2d(buf: &mut [f32], stride: usize, w: usize, h: usize) {
         separable(buf, stride, w, h, idct_1d);
         return;
     }
-    thread_local! {
-        static BUFFERS: core::cell::RefCell<[Vec<f32>; 3]> = const { core::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    crate::sync::local_static! {
+        static BUFFERS: RefCell<[Vec<f32>; 3]> = RefCell::new([Vec::new(), Vec::new(), Vec::new()]);
     }
-    BUFFERS.with_borrow_mut(|buffers| {
-        let [a, b, scratch] = buffers;
+    BUFFERS.with(|buffers| {
+        let [a, b, scratch] = &mut *buffers.borrow_mut();
         a.resize(w * h, 0.0);
         b.resize(w * h, 0.0);
         scratch.resize(4 * w.max(h) * w.max(h), 0.0);

@@ -1,6 +1,7 @@
 //! Bit I/O functionalities
 
 use super::{ByteSink, IoError};
+use crate::prelude::*;
 
 /// Construct a new bit writer
 /// This bit writer owns it's output and you need to call

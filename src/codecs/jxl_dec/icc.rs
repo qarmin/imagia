@@ -1,7 +1,7 @@
 //! Embedded ICC profile of a JPEG XL file: the entropy coded predictor stream and its expansion into a profile.
 
 use super::{bitreader::BitReader, entropy::Decoder};
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 const MAX_SIZE: u64 = 1 << 28;

@@ -4,7 +4,10 @@ use super::{
     bits::BitSink,
     entropy::{Coder, pack_signed},
 };
-use crate::codecs::jxl_dec::modular::predictor::{Predictor, Weighted, WpHeader, neighbours, predict};
+use crate::{
+    codecs::jxl_dec::modular::predictor::{Predictor, Weighted, WpHeader, neighbours, predict},
+    prelude::*,
+};
 
 /// A node of the one-sided MA tree in breadth first order (children of decision `i` follow all earlier nodes' children).
 #[derive(Clone, Copy)]

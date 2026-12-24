@@ -21,6 +21,8 @@ mod bcn_enc_bc6h;
 mod bcn_enc_subsets;
 #[cfg(feature = "bmp")]
 mod bmp;
+#[cfg(any(feature = "jxl", feature = "unci-compression", feature = "svg"))]
+pub(crate) mod brotli;
 #[cfg(feature = "dds")]
 mod dds;
 #[cfg(feature = "raw")]

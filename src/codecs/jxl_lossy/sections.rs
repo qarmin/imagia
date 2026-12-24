@@ -4,7 +4,7 @@ use super::{
     B_QM_SCALE, Coefficients, EPF_ITERATIONS, EPF_SHARPNESS, GROUP_PIXELS, LF_GROUP_BLOCKS, X_QM_SCALE, bits::BitSink,
     entropy, modular,
 };
-use crate::codecs::jxl_dec::modular::predictor::Predictor;
+use crate::{codecs::jxl_dec::modular::predictor::Predictor, prelude::*};
 
 pub(super) fn lf_global(global_scale: u32, dc_quant: u32, alpha: Option<&AlphaPlane>) -> BitSink {
     let mut out = BitSink::new();

@@ -5,7 +5,7 @@ use super::{
     entropy::{Decoder, read_permutation},
     headers::{ImageHeader, Size, colour_space, skip_extensions},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 

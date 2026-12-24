@@ -9,6 +9,7 @@ use super::{
 use crate::{
     Error, Result,
     collections::{HashMap, HashSet},
+    prelude::*,
 };
 
 const MAX_PALETTE: usize = 256;

@@ -7,7 +7,7 @@ use super::{
     bitreader::{BitReader, U32Dist},
     prefix::PrefixHistogram,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 const ANS_FINAL_STATE: u32 = 0x13_0000;

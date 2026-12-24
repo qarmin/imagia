@@ -532,26 +532,7 @@ fn inflate(kind: [u8; 4], data: &[u8], limit: usize) -> Result<Vec<u8>> {
             .map_err(|_| Error::Invalid("zlib stream")),
         b"defl" => miniz_oxide::inflate::decompress_to_vec_with_limit(data, limit)
             .map_err(|_| Error::Invalid("deflate stream")),
-        b"brot" => {
-            struct Capped<'a>(&'a mut Vec<u8>, usize);
-            impl std::io::Write for Capped<'_> {
-                fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                    if self.0.len() + buf.len() > self.1 {
-                        return Err(std::io::Error::other("decompressed size limit"));
-                    }
-                    self.0.extend_from_slice(buf);
-                    Ok(buf.len())
-                }
-
-                fn flush(&mut self) -> std::io::Result<()> {
-                    Ok(())
-                }
-            }
-            let mut out = Vec::new();
-            brotli_decompressor::BrotliDecompress(&mut std::io::Cursor::new(data), &mut Capped(&mut out, limit))
-                .map_err(|_| Error::Invalid("brotli stream"))?;
-            Ok(out)
-        }
+        b"brot" => crate::codecs::brotli::unpack(data, limit).ok_or(Error::Invalid("brotli stream")),
         _ => Err(Error::Unsupported("unci compression type")),
     }
 }

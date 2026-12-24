@@ -7,7 +7,7 @@ use super::{
     lf::{LfChannelCorrelation, Quantizer},
     transform::{TransformType, varblock_to_samples},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 

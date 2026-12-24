@@ -8,7 +8,7 @@ use super::{
     },
     jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder},
 };
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 

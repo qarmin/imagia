@@ -96,7 +96,7 @@ jobs:
         run: bash scripts/check_extras_features.sh
       - uses: taiki-e/install-action@nextest
       - name: Run the no_std round trips (libm, hashbrown, spin and cpuid detection instead of std)
-        run: cargo nextest run --cargo-profile release-checked --no-default-features --features jpeg,png,gif,webp,tiff,bmp,qoi --test no_std --no-fail-fast
+        run: cargo nextest run --cargo-profile release-checked --no-default-features --features jpeg,png,gif,webp,tiff,bmp,qoi,jxl --test no_std --no-fail-fast
       - name: Test the libm maths against std
         run: cargo test --no-default-features --features png --lib fmath
 

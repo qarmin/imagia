@@ -1,5 +1,6 @@
 //! Least significant bit first bit sink.
 
+use crate::prelude::*;
 #[derive(Default)]
 pub(crate) struct BitSink {
     bytes: Vec<u8>,

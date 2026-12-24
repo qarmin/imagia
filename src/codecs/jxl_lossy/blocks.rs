@@ -4,9 +4,12 @@ use super::{
     COEFF_FREQ_CONTEXT, COEFF_NUM_NONZERO_CONTEXT, GROUP_BLOCKS, Planes, Quantiser, dequantise, entropy::pack_signed,
     quantise,
 };
-use crate::codecs::jxl_dec::vardct::{
-    hf_pass::natural_order,
-    transform::{TransformType, fdct_2d, lf_from_llf},
+use crate::{
+    codecs::jxl_dec::vardct::{
+        hf_pass::natural_order,
+        transform::{TransformType, fdct_2d, lf_from_llf},
+    },
+    prelude::*,
 };
 
 /// Weight of one bit against the squared error in quantiser steps (about the slope of the rate distortion curve of a uniform quantiser) when a block size is chosen.

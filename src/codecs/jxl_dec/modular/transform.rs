@@ -6,6 +6,7 @@ use super::predictor::{Predictor, Weighted, WpHeader, predict_pixel};
 use crate::{
     Error, Result,
     codecs::jxl_dec::bitreader::{BitReader, U32Dist},
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

@@ -20,7 +20,7 @@ use super::{
         restoration::{epf, gaborish, xyb_to_linear_rgb},
     },
 };
-use crate::{Error, Result, codecs::DecodeOptions};
+use crate::{Error, Result, codecs::DecodeOptions, prelude::*};
 
 const CODEC: &str = "jxl";
 

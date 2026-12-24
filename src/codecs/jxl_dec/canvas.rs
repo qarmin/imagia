@@ -4,7 +4,7 @@ use super::{
     headers::{ImageHeader, ec_type},
     vardct::hf_dequant::SamplePlane,
 };
-use crate::{ColorType, Error, FloatImage, Image, Result, image::Pixels, threading::for_each_chunk_mut};
+use crate::{ColorType, Error, FloatImage, Image, Result, image::Pixels, prelude::*, threading::for_each_chunk_mut};
 
 const CODEC: &str = "jxl";
 

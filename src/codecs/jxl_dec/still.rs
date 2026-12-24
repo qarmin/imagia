@@ -12,7 +12,7 @@ use super::{
     render::{Earlier, FrameCounts, LfFrames, render_frame},
     vardct::hf_dequant::SamplePlane,
 };
-use crate::{Error, FloatImage, Image, Result, codecs::DecodeOptions};
+use crate::{Error, FloatImage, Image, Result, codecs::DecodeOptions, prelude::*};
 
 const CODEC: &str = "jxl";
 /// EXIF orientations from this one on swap width and height.
