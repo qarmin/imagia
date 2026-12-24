@@ -6,7 +6,10 @@
 use alloc::borrow::Cow;
 use core::ops::Range;
 
-use crate::{Cicp, Error, Metadata, Result, meta::MetadataKinds};
+use crate::{
+    Cicp, Error, Metadata, Result,
+    meta::{Kind, MetadataKinds},
+};
 
 const CODEC: &str = "metadata";
 const XMP_TYPE: &[u8] = b"application/rdf+xml";
@@ -67,6 +70,16 @@ fn read_boxes(data: &[u8]) -> Result<Vec<RawBox<'_>>> {
         at = end;
     }
     Ok(out)
+}
+
+/// The boxes inside of another one. One without a size would swallow a box added behind it; only the last box of a file
+/// may have none.
+fn inner_boxes(data: &[u8]) -> Result<Vec<RawBox<'_>>> {
+    let boxes = read_boxes(data)?;
+    if boxes.iter().any(|b| b.open_ended) {
+        return Err(bad("inner box without a size"));
+    }
+    Ok(boxes)
 }
 
 struct Rd<'a> {
@@ -271,7 +284,7 @@ fn new_infe(id: u32, kind: [u8; 4], content_type: Option<&[u8]>) -> Result<Vec<u
 }
 
 fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cicp>) -> Result<Vec<u8>> {
-    let kids = read_boxes(body)?;
+    let kids = inner_boxes(body)?;
     let ipco = kids
         .iter()
         .find(|k| &k.kind == b"ipco")
@@ -280,7 +293,7 @@ fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cic
         .iter()
         .find(|k| &k.kind == b"ipma")
         .ok_or_else(|| bad("missing ipma"))?;
-    let props = read_boxes(ipco.body)?;
+    let props = inner_boxes(ipco.body)?;
     let replaces = |index: u16| {
         usize::from(index)
             .checked_sub(1)
@@ -416,12 +429,15 @@ fn plan(bytes: &[u8]) -> Result<Plan<'_>> {
     if top.iter().any(|b| &b.kind == b"mini") {
         return Err(unsupported("mini files"));
     }
-    let meta = top
-        .iter()
-        .find(|b| &b.kind == b"meta")
-        .ok_or_else(|| bad("missing meta box"))?;
+    let meta = top.iter().find(|b| &b.kind == b"meta").ok_or_else(|| {
+        if top.iter().any(|b| &b.kind == b"moov") {
+            unsupported("sequences without a still picture")
+        } else {
+            bad("missing meta box")
+        }
+    })?;
     let (prefix, children_body) = meta.body.split_at_checked(4).ok_or_else(|| bad("short meta box"))?;
-    let children = read_boxes(children_body)?;
+    let children = inner_boxes(children_body)?;
     let mut p = Plan {
         iprp: None,
         meta_start: meta.start,
@@ -459,7 +475,7 @@ fn plan(bytes: &[u8]) -> Result<Plan<'_>> {
                     r.u32()?;
                 }
                 let rest = c.body.get(r.at..).ok_or_else(|| bad("short iinf"))?;
-                for e in read_boxes(rest)? {
+                for e in inner_boxes(rest)? {
                     if &e.kind == b"infe" {
                         p.infes.push(parse_infe(&rest[e.start..e.end], e.body)?);
                     }
@@ -475,7 +491,7 @@ fn plan(bytes: &[u8]) -> Result<Plan<'_>> {
                 let version = c.body.first().copied().ok_or_else(|| bad("short iref"))?;
                 p.iref_version = Some(version);
                 let rest = c.body.get(4..).ok_or_else(|| bad("short iref"))?;
-                for e in read_boxes(rest)? {
+                for e in inner_boxes(rest)? {
                     p.iref_children.push(&rest[e.start..e.end]);
                 }
             }
@@ -582,7 +598,7 @@ fn without_replaced<'a>(bytes: &'a [u8], meta: &Metadata) -> Cow<'a, [u8]> {
     if meta.xmp.is_some() {
         kinds |= MetadataKinds::XMP;
     }
-    match crate::meta::strip_isobmff(bytes, kinds) {
+    match crate::meta::strip_isobmff_before_replacing(bytes, kinds) {
         Ok(Some(out)) => Cow::Owned(out),
         _ => Cow::Borrowed(bytes),
     }
@@ -671,6 +687,8 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     let shift = |offset: u64| -> Result<u64> {
         if offset >= p.meta_end as u64 {
             u64::try_from(offset as i64 + delta).map_err(|_| bad("offset underflow"))
+        } else if offset >= p.meta_start as u64 && delta != 0 {
+            Err(unsupported("item data inside of the meta box"))
         } else {
             Ok(offset)
         }
@@ -697,12 +715,19 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         new_iprp.as_deref(),
     )?;
 
+    let new_place = |kind: Kind| {
+        let n = jobs.iter().position(|(job, _)| match job {
+            Job::Exif => kind == Kind::Exif,
+            Job::Xmp => kind == Kind::Xmp,
+        })?;
+        Some((offsets[n], jobs[n].1.len() as u64))
+    };
     let mut out = Vec::with_capacity(bytes.len() + (at - data_start) as usize + 64);
     out.extend_from_slice(&bytes[..p.meta_start]);
     out.extend_from_slice(&rebuilt.meta_box);
     out.extend_from_slice(&bytes[p.meta_end..]);
     for moov in &p.moov {
-        let patched = crate::meta::shifted_moov(bytes, moov.start, moov.end, &shift)?;
+        let patched = crate::meta::shifted_moov(bytes, moov.start, moov.end, &shift, &new_place)?;
         let start = if moov.start < p.meta_start {
             moov.start
         } else {

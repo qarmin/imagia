@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use imagia::{
-    ColorType, Encode, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect, metadata,
-    strip_metadata, strip_metadata_file,
+    ColorType, Decode, Encode, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect,
+    metadata, strip_metadata, strip_metadata_file,
 };
 
 fn image() -> Image {
@@ -70,14 +70,15 @@ fn items_are_removed_and_the_rest_still_decodes() {
 
 #[test]
 fn damaged_files_give_errors_not_panics() {
-    for (_, file) in files() {
+    for (_, file) in files().into_iter().chain(sequences()) {
         for cut in (0..file.len()).step_by(11) {
             let _ = strip_metadata(&file[..cut], MetadataKinds::all());
         }
         let mut broken = file;
-        for i in (0..broken.len().min(600)).step_by(2) {
+        for i in (0..broken.len().min(1300)).step_by(2) {
             broken[i] ^= 0x7F;
             let _ = strip_metadata(&broken, MetadataKinds::all());
+            let _ = imagia::edit_xmp(&broken, |x| x.set("xmp:Rating", "5"));
             broken[i] ^= 0x7F;
         }
     }
@@ -464,4 +465,130 @@ fn a_64_bit_mdat_header_keeps_its_length() {
     let field = |at: usize| u32::from_be_bytes(stripped[at..at + 4].try_into().unwrap()) as usize;
     let primary_at = field(entry + 6);
     assert_eq!(&stripped[primary_at..primary_at + field(entry + 10)], PRIMARY);
+}
+
+fn sequence(name: &str) -> Vec<u8> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/avif_fixtures/sequence");
+    std::fs::read(dir.join(name)).unwrap()
+}
+
+/// An animation of avifenc: the colour track has a `meta` box whose EXIF and XMP items name the data of the items of
+/// the file. The second file has the metadata from `embed_metadata`, for the file only.
+fn sequences() -> Vec<(&'static str, Vec<u8>)> {
+    let tagged = sequence("anim-metadata.avif");
+    let meta = metadata(&tagged).unwrap();
+    let alpha = embed_metadata(&sequence("anim-alpha.avif"), &meta).unwrap();
+    vec![("avifenc", tagged), ("alpha track", alpha)]
+}
+
+fn edited_sequence(file: &[u8]) -> Vec<u8> {
+    let edited = imagia::edit_exif(file, |e| e.set("Artist", "A name longer than the old one")).unwrap();
+    imagia::edit_xmp(&edited, |x| x.set("xmp:Rating", "5"))
+        .unwrap()
+        .into_owned()
+}
+
+#[test]
+fn metadata_of_sequences_is_edited_and_every_frame_stays() {
+    for (name, file) in sequences() {
+        let frames = |bytes: &[u8]| Decode::new(bytes).strict(true).frames().unwrap();
+        let before = frames(&file);
+        assert!(before.len() > 1, "{name}");
+        let kinds: Vec<_> = inspect(&file).unwrap().segments.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [Kind::Exif, Kind::Xmp], "{name}: shared data is listed once");
+        let edited = edited_sequence(&file);
+        assert_eq!(inspect(&edited).unwrap().segments.len(), 2, "{name}");
+        let exif = imagia::read_exif(&edited).unwrap().unwrap();
+        assert_eq!(exif.get("Make").unwrap().as_str(), Some("ACME"), "{name}");
+        let xmp = imagia::read_xmp(&edited).unwrap().unwrap();
+        assert_eq!(xmp.get("xmp:Rating").unwrap().as_text(), Some("5"), "{name}");
+        assert_eq!(frames(&edited), before, "{name}");
+
+        let stripped = strip_metadata(&edited, MetadataKinds::privacy()).unwrap();
+        assert!(inspect(&stripped).unwrap().segments.is_empty(), "{name}");
+        assert!(!stripped.windows(4).any(|w| w == b"ACME" || w == b"Exif"), "{name}");
+        assert_eq!(frames(&stripped), before, "{name}");
+    }
+}
+
+#[test]
+fn the_items_of_a_track_are_edited_without_those_of_the_file() {
+    let mut file = sequence("anim-metadata.avif");
+    let at = find_at(&file, b"meta");
+    file[at..at + 4].copy_from_slice(b"free");
+    let frames = Decode::new(&file).frames().unwrap();
+    let kinds: Vec<_> = inspect(&file).unwrap().segments.iter().map(|s| s.kind).collect();
+    assert_eq!(kinds, [Kind::Exif, Kind::Xmp]);
+    let exif = imagia::read_exif(&file).unwrap().unwrap();
+    assert_eq!(exif.get("Make").unwrap().as_str(), Some("ACME"));
+    assert_eq!(metadata(&file).unwrap().exif.as_deref(), Some(exif.as_bytes()));
+    let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+    assert!(stripped.len() < file.len());
+    assert!(inspect(&stripped).unwrap().segments.is_empty());
+    assert_eq!(Decode::new(&stripped).frames().unwrap(), frames);
+}
+
+#[test]
+fn libavif_finds_the_metadata_of_edited_sequences() {
+    let dir = dir("heif_sequences");
+    let mut read = Vec::new();
+    let original = sequence("anim-metadata.avif");
+    let stripped = strip_metadata(&original, MetadataKinds::privacy())
+        .unwrap()
+        .into_owned();
+    for (name, bytes) in [
+        ("original", original.clone()),
+        ("edited", edited_sequence(&original)),
+        ("stripped", stripped),
+    ] {
+        let (path, png) = (dir.join(format!("{name}.avif")), dir.join(format!("{name}.png")));
+        std::fs::write(&path, bytes).unwrap();
+        let Ok(run) = std::process::Command::new("avifdec")
+            .args(["--index", "2"])
+            .args([&path, &png])
+            .output()
+        else {
+            eprintln!("skipped: no avifdec");
+            return;
+        };
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read(&png).unwrap();
+        // avifdec copies what the track says into the PNG
+        let artist = imagia::read_exif(&written)
+            .unwrap()
+            .and_then(|e| e.get("Artist").and_then(|v| v.as_str().map(str::to_owned)));
+        read.push((artist, decode(&written).unwrap()));
+    }
+    assert_eq!(read[0].0.as_deref(), Some("Nobody"));
+    assert_eq!(read[1].0.as_deref(), Some("A name longer than the old one"));
+    assert_eq!(read[2].0, None);
+    assert!(read.iter().all(|(_, picture)| *picture == read[0].1));
+}
+
+#[test]
+fn a_sequence_without_a_still_has_no_place_for_items() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sequence_fixtures/intra.heics");
+    let file = std::fs::read(path).unwrap();
+    assert!(inspect(&file).unwrap().segments.is_empty());
+    let refused = imagia::edit_xmp(&file, |x| x.set("xmp:Rating", "5"));
+    assert!(matches!(refused, Err(imagia::Error::Unsupported { .. })));
+}
+
+#[test]
+fn edits_refuse_sequences_they_would_break() {
+    let good = sequence("anim-metadata.avif");
+    let refused = |file: &[u8], what: &str| {
+        strip_metadata(file, MetadataKinds::privacy()).expect_err(what);
+    };
+    // the table of chunk offsets claims more entries than its box holds
+    let mut file = good.clone();
+    let count = find_at(&file, b"stco") + 8;
+    file[count + 3] = 0x40;
+    refused(&file, "chunk offsets");
+    // an item of the file whose data lies in the meta box that is about to shrink
+    let mut file = good;
+    let first_offset = find_at(&file, b"iloc") + 4 + 8 + 6;
+    let inside = u32::try_from(find_at(&file, b"iprp")).unwrap();
+    file[first_offset..first_offset + 4].copy_from_slice(&inside.to_be_bytes());
+    refused(&file, "data inside of meta");
 }

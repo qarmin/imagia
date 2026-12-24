@@ -49,7 +49,7 @@
 - The MakerNote is opaque (raw bytes); there are no per-vendor MakerNote parsers.
 - Tags that describe the image data (strip and tile layout, size, compression) cannot be set or removed; the Exif, GPS and interoperability pointers can be removed, which removes the directory.
 - Stripping EXIF keeps the orientation unless `MetadataKinds::ORIENTATION` is given; the ICC profile stays unless `MetadataKinds::ICC` is given (`privacy()` keeps both).
-- TIFF stripping zeroes removed values in place (offsets of the image data do not change); HEIF and AVIF stripping recomputes the `iloc` offsets. Only bytes that nothing else in the file refers to are zeroed: tag values, directories and image data may share them.
+- TIFF stripping zeroes removed values in place (offsets of the image data do not change); HEIF and AVIF stripping recomputes the `iloc` offsets. Only bytes that nothing else in the file refers to are zeroed: tag values, directories and image data may share them. The `meta` box of a track of an image sequence keeps its size (removed entries become a `free` box), so `moov` never has to be laid out again.
 - A TIFF file has pages, not a thumbnail: the second directory is reported as a thumbnail only in an EXIF block, never in a whole TIFF file.
 - Metadata is read wherever the container allows it (PNG chunks after the pixels and ImageMagick's `Raw profile type` texts, `brob` boxes of JPEG XL), and embedding replaces every copy instead of adding a second one. Moving JPEG segments updates the offsets of a multi-picture (`MPF`) index, a GIF87a file that gets an extension becomes GIF89a.
 - An XMP packet that is not well formed around the edited place is refused and stays as it is; the editor changes text, it does not rewrite the packet.

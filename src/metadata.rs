@@ -796,3 +796,13 @@ fn heif_family(bytes: &[u8]) -> Metadata {
 fn heif_family(_bytes: &[u8]) -> Metadata {
     Metadata::default()
 }
+    // the items of a track, when the file has none of its own
+    let segments = crate::meta::inspect(bytes).map(|r| r.segments).unwrap_or_default();
+    let of_track = |kind: Kind| {
+        let segment = segments.iter().find(|s| s.kind == kind && !s.payload.is_empty())?;
+        bytes.get(segment.payload.clone()).map(<[u8]>::to_vec)
+    };
+    let (exif, xmp) = (
+        exif.or_else(|| of_track(Kind::Exif)),
+        xmp.or_else(|| of_track(Kind::Xmp)),
+    );
