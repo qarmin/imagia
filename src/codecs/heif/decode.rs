@@ -6,13 +6,14 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 mod alpha;
+mod grid;
 mod sequence;
 
 use alpha::transform16;
 pub use sequence::{SequenceFrames, SequencePicture, SequenceSamples};
 
 use crate::codecs::heif::{
-    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, UncC},
+    container::{Colr, Container, FourCc, Item, OverlayInfo, Property, UncC},
     convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
     error::{Error, Limits, Result},
     image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
@@ -767,79 +768,6 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         })
     }
 
-    /// Returns the grid canvas, the composed alpha canvas when every tile carries its own alpha item, and the number of
-    /// leading rows without damage.
-    fn decode_grid(&self, item: &Item, depth: u8) -> Result<(YuvImage, Option<YuvImage>, u32)> {
-        let grid = GridInfo::parse(&self.container.item_data(item)?)?;
-        self.check_size(grid.width, grid.height)?;
-        let count = grid.rows as usize * grid.columns as usize;
-        if count > self.limits.max_grid_tiles {
-            return Err(Error::LimitExceeded("grid tiles"));
-        }
-        let tiles: Vec<u32> = self.container.references_from(item.id, *b"dimg").collect();
-        if tiles.len() != count {
-            return Err(Error::Invalid("grid tile count differs from rows * columns"));
-        }
-        let mut out: Option<YuvImage> = None;
-        let mut alpha_out: Option<YuvImage> = None;
-        let mut all_alpha = true;
-        let mut missing = Vec::new();
-        let mut tile_size = (0, 0);
-        let mut valid_rows = grid.height;
-        self.for_each_tile(&tiles, depth + 1, |n, tile| {
-            let Some(tile) = tile else {
-                missing.push(n);
-                return Ok(());
-            };
-            tile_size = (tile.yuv.width as usize, tile.yuv.height as usize);
-            let dst = if let Some(d) = out.as_mut() {
-                d
-            } else {
-                let mut d = YuvImage::new(grid.width, grid.height, tile.yuv.bit_depth, tile.yuv.chroma)?;
-                d.color = tile.yuv.color;
-                out.insert(d)
-            };
-            if (tile.yuv.bit_depth, tile.yuv.chroma) != (dst.bit_depth, dst.chroma) {
-                return Err(Error::Unsupported("grid tiles with different formats"));
-            }
-            let (col, row) = (n % grid.columns as usize, n / grid.columns as usize);
-            let (x0, y0) = (col * tile.yuv.width as usize, row * tile.yuv.height as usize);
-            if tile.valid_rows < tile.yuv.height {
-                valid_rows = valid_rows.min(y0 as u32 + tile.valid_rows);
-            }
-            blit(dst, &tile.yuv, x0, y0);
-            match tile.alpha {
-                Some(a) if all_alpha => {
-                    let canvas = if let Some(c) = alpha_out.as_mut() {
-                        c
-                    } else {
-                        let mut c = YuvImage::new(grid.width, grid.height, a.bit_depth, a.chroma)?;
-                        c.color = a.color;
-                        alpha_out.insert(c)
-                    };
-                    if (a.bit_depth, a.chroma) == (canvas.bit_depth, canvas.chroma) {
-                        blit(canvas, &a, x0, y0);
-                    } else {
-                        all_alpha = false;
-                    }
-                }
-                _ => all_alpha = false,
-            }
-            Ok(())
-        })?;
-        let mut image = out.ok_or(Error::Invalid("no decodable grid tile"))?;
-        for &n in &missing {
-            let (col, row) = (n % grid.columns as usize, n / grid.columns as usize);
-            let (x0, y0) = (col * tile_size.0, row * tile_size.1);
-            valid_rows = valid_rows.min(y0 as u32);
-            fill_gray(&mut image, x0, y0, tile_size);
-            if let Some(a) = alpha_out.as_mut() {
-                fill_rect(a, 0, x0, y0, tile_size, (1 << a.bit_depth) - 1);
-            }
-        }
-        Ok((image, if all_alpha { alpha_out } else { None }, valid_rows))
-    }
-
     fn decode_alpha(&self, item: &Item, depth: u8) -> Result<Option<YuvImage>> {
         let Some(aux) = self.alpha_item(item) else {
             return Ok(None);
@@ -904,14 +832,6 @@ struct Planes {
     valid_rows: u32,
 }
 
-/// Sets the area of `size` luma samples at (x0, y0) to mid gray, the chroma planes to their neutral value.
-fn fill_gray(dst: &mut YuvImage, x0: usize, y0: usize, size: (usize, usize)) {
-    let mid = 1u16 << (dst.bit_depth - 1);
-    for p in 0..3 {
-        fill_rect(dst, p, x0, y0, size, mid);
-    }
-}
-
 /// Sets `plane` over the luma rectangle at (x0, y0) of `size`, clipped to the picture.
 fn fill_rect(dst: &mut YuvImage, plane: usize, x0: usize, y0: usize, size: (usize, usize), value: u16) {
     let (sx, sy) = dst.chroma.shifts();
@@ -925,28 +845,6 @@ fn fill_rect(dst: &mut YuvImage, plane: usize, x0: usize, y0: usize, size: (usiz
     for row in py..(py + h).min(dh) {
         if let Some(line) = data.get_mut(row * dw + px.min(dw)..row * dw + (px + w).min(dw)) {
             line.fill(value);
-        }
-    }
-}
-
-/// Copies `tile` into `dst` at luma position (x0, y0), clipping at the destination edges.
-fn blit(dst: &mut YuvImage, tile: &YuvImage, x0: usize, y0: usize) {
-    let (sx, sy) = dst.chroma.shifts();
-    for p in 0..3 {
-        let (dw, dh) = dst.plane_dims(p);
-        let (tw, th) = tile.plane_dims(p);
-        let (px, py) = if p == 0 { (x0, y0) } else { (x0 >> sx, y0 >> sy) };
-        let (Some(dplane), Some(tplane)) = (dst.planes.get_mut(p), tile.planes.get(p)) else {
-            continue;
-        };
-        for row in 0..th.min(dh.saturating_sub(py)) {
-            let n = tw.min(dw.saturating_sub(px));
-            if let (Some(d), Some(s)) = (
-                dplane.get_mut((py + row) * dw + px..(py + row) * dw + px + n),
-                tplane.get(row * tw..row * tw + n),
-            ) {
-                d.copy_from_slice(s);
-            }
         }
     }
 }

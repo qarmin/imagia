@@ -81,6 +81,78 @@ fn grid_of_two_tiles() {
     assert_eq!(img.data[3 * 4], 255);
 }
 
+/// A codec whose first tile is the last one to finish.
+struct SlowFirstTile;
+
+const SLOW_LUMA: u8 = 10;
+
+impl CodecBackend for SlowFirstTile {
+    fn handles(&self, item_type: FourCc) -> bool {
+        FakeCodec.handles(item_type)
+    }
+
+    fn decode(&self, config: &[u8], payload: &[u8]) -> Result<YuvImage> {
+        if payload[2] == SLOW_LUMA {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        FakeCodec.decode(config, payload)
+    }
+}
+
+/// Luma of the first column of a grid of one column with tiles of width 2 and the given heights and luma values.
+fn column_of_tiles(tiles: &[(u8, u8)], height: u16, limits: Limits) -> Result<Vec<u8>> {
+    let mut items = vec![ItemSpec {
+        id: 1,
+        kind: b"grid",
+        payload: common::grid_payload(tiles.len() as u8, 1, 2, height),
+        props: vec![],
+    }];
+    items.extend(tiles.iter().zip(2..).map(|(&(rows, luma), id)| ItemSpec {
+        id,
+        kind: b"fake",
+        payload: vec![2, rows, luma],
+        props: vec![1],
+    }));
+    let targets = items[1..].iter().map(|i| i.id).collect();
+    let file = build(&items, &[hvcc_prop()], &[(b"dimg", 1, targets)], 1);
+    let image = Decoder::new(&file, SlowFirstTile, limits)?.decode_primary()?;
+    Ok(image.data.chunks(8).map(|row| row[0]).collect())
+}
+
+#[test]
+fn grid_tiles_of_other_sizes_do_not_depend_on_the_order_of_the_threads() {
+    for max_threads in [1, 4] {
+        let strict = Limits {
+            max_threads,
+            ..Limits::default()
+        };
+        let partial = Limits {
+            partial: true,
+            ..strict
+        };
+        let column = |tiles: &[(u8, u8)], height, limits| column_of_tiles(tiles, height, limits);
+
+        assert_eq!(
+            column(&[(2, 10), (3, 90)], 4, strict).unwrap(),
+            [10, 10, 90, 90],
+            "larger tile"
+        );
+        assert_eq!(
+            column(&[(2, 10), (1, 90)], 3, strict).unwrap(),
+            [10, 10, 90],
+            "smaller tile at the edge"
+        );
+
+        let hole = [(2, 10), (1, 90), (2, 200)];
+        column(&hole, 6, strict).expect_err("a tile that leaves a hole");
+        assert_eq!(column(&hole, 6, partial).unwrap(), [10, 10, 128, 128, 200, 200]);
+
+        let short = [(1, 10), (2, 90)];
+        column(&short, 4, strict).expect_err("cells of the size of the first tile do not cover the picture");
+        assert_eq!(column(&short, 4, partial).unwrap(), [10, 90, 128, 128]);
+    }
+}
+
 #[test]
 fn alpha_auxiliary_item() {
     let auxc = full(*b"auxC", 0, b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0");
