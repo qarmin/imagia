@@ -80,6 +80,9 @@ pub fn decode_picture_concealed(stream: &[u8], mut options: DecodeOptions) -> Re
 
 const NO_PICTURE: Error = Error::Invalid("no slice in bitstream");
 
+/// Pictures in a row that a stream may hold without showing them: they cost time but no limit on the output counts them.
+const MAX_HIDDEN: u32 = 16;
+
 /// Deepest samples the 16-bit intermediate values of motion compensation hold.
 const MAX_INTER_BIT_DEPTH: u8 = 12;
 
@@ -90,6 +93,8 @@ pub struct StreamDecoder {
     sets: ParameterSets,
     /// `None` when the pictures are stills nothing refers to.
     buffer: Option<PictureBuffer>,
+    /// Pictures decoded since the last one that was shown.
+    hidden: u32,
 }
 
 /// A picture being decoded.
@@ -121,7 +126,12 @@ impl StreamDecoder {
 
     /// Decodes the first picture of `stream`, the next one in decoding order; `None` when it is not to be shown.
     pub fn decode(&mut self, stream: &[u8]) -> Result<Option<(Concealed, HashCheck)>, Error> {
-        let Self { options, sets, buffer } = self;
+        let Self {
+            options,
+            sets,
+            buffer,
+            hidden,
+        } = self;
         let nals: Vec<NalUnit<'_>> = split_annex_b(stream)
             .map(NalUnit::parse)
             .filter(|nal| nal.is_ok() || !options.conceal)
@@ -132,7 +142,7 @@ impl StreamDecoder {
         if let Some(buffer) = buffer.as_mut().filter(|_| ends(before)) {
             buffer.end_sequence();
         }
-        let picture = decode_next(&nals, *options, sets, buffer.as_mut());
+        let picture = decode_next(&nals, *options, sets, buffer.as_mut(), hidden);
         if let Some(buffer) = buffer.as_mut().filter(|_| ends(after)) {
             buffer.end_sequence();
         }
@@ -189,6 +199,7 @@ fn decode_next(
     options: DecodeOptions,
     sets: &mut ParameterSets,
     mut buffer: Option<&mut PictureBuffer>,
+    hidden: &mut u32,
 ) -> Result<Option<(Concealed, HashCheck)>, Error> {
     // Parameter sets are activated in stream order: those sent before the first slice are
     // used for the first picture (later ones may redefine the same IDs for following pictures).
@@ -233,6 +244,20 @@ fn decode_next(
             header => header?,
         };
         let current = match &mut state {
+            // §7.4.7.1: all slices of a picture use the same PPS
+            Some(current)
+                if !core::ptr::eq(
+                    current.picture.pps,
+                    sets.get(header.slice_pic_parameter_set_id.into())?.0,
+                ) =>
+            {
+                let error = Error::Invalid("slices of one picture with different parameter sets");
+                if !options.conceal {
+                    return Err(error);
+                }
+                failure.get_or_insert(error);
+                continue;
+            }
             Some(current) => current,
             None => match start_picture(&header, sets, options, buffer.as_deref_mut())? {
                 Some(started) => state.insert(started),
@@ -303,7 +328,14 @@ fn decode_next(
         Some(buffer) => {
             let visible = shown.then(|| if uncropped { frame.clone() } else { frame.cropped(sps) });
             buffer.store(RefPicture::new(poc, frame, &motion, motion_width));
-            let Some(visible) = visible else { return Ok(None) };
+            let Some(visible) = visible else {
+                *hidden += 1;
+                if *hidden > MAX_HIDDEN {
+                    return Err(Error::Invalid("too many pictures that are not shown"));
+                }
+                return Ok(None);
+            };
+            *hidden = 0;
             visible
         }
         // Most pictures have no conformance window: avoid copying them.
@@ -312,4 +344,75 @@ fn decode_next(
     };
     let valid_rows = valid_rows.saturating_sub(top).min(frame.heights[0]);
     Ok(Some((Concealed { frame, valid_rows }, check)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::heif::hevc::{
+        params::tests::small_sps,
+        slice::tests::{cra_slice, pps},
+        testutil::BitWriter,
+    };
+
+    /// A valid slice that ends before the last coding tree unit.
+    const SLICE_DATA: [[u8; 2]; 100] = [[0x01, 0x85]; 100];
+
+    fn unit(kind: u8, body: &[u8]) -> Vec<u8> {
+        [&[0, 0, 1, kind << 1, 1], body].concat()
+    }
+
+    /// The error for a picture whose second slice uses the picture parameter set `second`.
+    fn error_with(second: u32) -> Error {
+        let mut slice = BitWriter::default();
+        slice.bit(false).bit(false).ue(second).bit(false).bits(3, 2).ue(2);
+        slice.bits(5, 8).bit(true).bit(false).bit(false);
+        slice.se(0).se(0).se(0).bit(false).bit(false);
+        let stream = [
+            unit(33, &small_sps()),
+            unit(34, &pps(0)),
+            unit(34, &pps(1)),
+            unit(21, &[&cra_slice()[..], SLICE_DATA.as_flattened()].concat()),
+            unit(21, &[&slice.finish()[..], SLICE_DATA.as_flattened()].concat()),
+        ];
+        decode_picture(&stream.concat(), DecodeOptions::default()).unwrap_err()
+    }
+
+    /// A picture whose `pic_output_flag` is off.
+    fn hidden_picture() -> Vec<u8> {
+        const DATA: [[u8; 2]; 200] = [[0x01, 0x43]; 200];
+        let mut pps = BitWriter::default();
+        pps.ue(0).ue(0).bit(false).bit(true).bits(0, 3).bit(false).bit(false);
+        pps.ue(0).ue(0).se(0).bit(false).bit(false).bit(false);
+        pps.se(0).se(0).bit(false).bit(false).bit(false).bit(false);
+        pps.bit(false).bit(false);
+        pps.bit(false).bit(false);
+        pps.bit(false).bit(false).ue(0).bit(false).bit(false);
+        let mut slice = BitWriter::default();
+        slice.bit(true).bit(false).ue(0).ue(2).bit(false);
+        slice.bit(false).bit(false).se(0);
+        [
+            unit(33, &small_sps()),
+            unit(34, &pps.finish()),
+            unit(19, &[&slice.finish()[..], DATA.as_flattened()].concat()),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_stream_may_not_hide_pictures_for_ever() {
+        let picture = hidden_picture();
+        let mut decoder = StreamDecoder::sequence(DecodeOptions::default());
+        for _ in 0..MAX_HIDDEN {
+            assert!(decoder.decode(&picture).unwrap().is_none());
+        }
+        assert!(decoder.decode(&picture).is_err());
+    }
+
+    #[test]
+    fn slices_of_a_picture_share_its_parameter_set() {
+        let refused = Error::Invalid("slices of one picture with different parameter sets");
+        assert_ne!(error_with(0), refused);
+        assert_eq!(error_with(1), refused);
+    }
 }

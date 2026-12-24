@@ -85,6 +85,8 @@ pub struct HevcBackend {
     pub verify_hash: bool,
     /// Threads of the in-loop filters of one large picture; 0 uses all CPUs, 1 stays on the calling thread.
     pub threads: usize,
+    /// Largest coded picture, whose size need not be the one the container states; 0 and more than 2^27 mean 2^27.
+    pub max_pixels: u64,
 }
 
 impl HevcBackend {
@@ -92,6 +94,7 @@ impl HevcBackend {
         decoder::DecodeOptions {
             verify_hash: self.verify_hash,
             threads: self.threads,
+            max_pixels: self.max_pixels.min(decoder::DEFAULT_MAX_PIXELS),
             ..Default::default()
         }
     }

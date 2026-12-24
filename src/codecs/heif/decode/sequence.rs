@@ -1,5 +1,7 @@
 //! Pictures of an image sequence track, with its alpha track.
 
+use core::cmp::Ordering;
+
 use super::{CodecBackend, Decoder, SequenceDecoder, config_box, config_depth, unpremultiply, unpremultiply16};
 use crate::codecs::heif::{
     container::Sequence,
@@ -234,11 +236,19 @@ impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
         let (Some(pictures), Some(track)) = (self.alpha.as_mut(), self.sequence.alpha.as_ref()) else {
             return Ok(Some((yuv, None, duration)));
         };
-        let next = pictures.advance(|index| {
-            let extent = track.samples.get(index).ok_or(Error::Invalid("alpha sample"))?;
-            container.sample_bytes(*extent)
-        })?;
-        let (_, alpha) = next.ok_or(Error::Invalid("alpha track shorter than the colour track"))?;
+        let alpha = loop {
+            let next = pictures.advance(|index| {
+                let extent = track.samples.get(index).ok_or(Error::Invalid("alpha sample"))?;
+                container.sample_bytes(*extent)
+            })?;
+            let (_, alpha) = next.ok_or(Error::Invalid("alpha track shorter than the colour track"))?;
+            // either track may leave out leading pictures
+            match pictures.position.cmp(&self.colour.position) {
+                Ordering::Less => {}
+                Ordering::Equal => break alpha,
+                Ordering::Greater => return Err(Error::Invalid("missing alpha picture")),
+            }
+        };
         let alpha = self.decoder.checked_alpha(alpha, &yuv)?;
         Ok(Some((yuv, Some(alpha), duration)))
     }
@@ -282,5 +292,85 @@ impl<B: CodecBackend> Iterator for SequenceFrames<'_, '_, B> {
             let rgba = frames.decoder.frame_rgba(yuv, alpha, frames.is_premultiplied());
             (rgba, duration)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::heif::{Limits, container::FourCc};
+
+    const COLOUR: u8 = 100;
+    const ALPHA: u8 = 200;
+
+    /// Pictures filled with the number of their sample above `COLOUR` or `ALPHA`; the first `left_out` of each are not shown.
+    struct Numbered {
+        left_out: [u8; 2],
+    }
+
+    struct NumberedTrack {
+        first: u8,
+        left_out: u8,
+        count: u8,
+    }
+
+    impl CodecBackend for Numbered {
+        fn handles(&self, _: FourCc) -> bool {
+            true
+        }
+
+        fn decode(&self, _: &[u8], _: &[u8]) -> Result<YuvImage> {
+            Err(Error::Unsupported("still"))
+        }
+
+        fn sequence_decoder<'b>(&'b self, config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
+            const HVCC_CHROMA_FORMAT: usize = 16;
+            let alpha = config[HVCC_CHROMA_FORMAT].is_multiple_of(4);
+            Ok(Box::new(NumberedTrack {
+                first: if alpha { ALPHA } else { COLOUR },
+                left_out: self.left_out[usize::from(alpha)],
+                count: 0,
+            }))
+        }
+
+        fn alpha_honors_range(&self) -> bool {
+            true
+        }
+    }
+
+    impl SequenceDecoder for NumberedTrack {
+        fn decode(&mut self, _: &[u8]) -> Result<YuvImage> {
+            let mut picture = YuvImage::new(1, 1, 8, ChromaFormat::Monochrome)?;
+            picture.planes[0] = vec![u16::from(self.first + self.count)];
+            Ok(picture)
+        }
+
+        fn decode_shown(&mut self, payload: &[u8]) -> Result<Option<YuvImage>> {
+            let picture = self.decode(payload)?;
+            self.count += 1;
+            Ok((self.count > self.left_out).then_some(picture))
+        }
+    }
+
+    /// The colour and alpha of the pictures shown, and whether the sequence ended without an error.
+    fn shown(left_out: [u8; 2]) -> (Vec<(u16, u16)>, bool) {
+        let bytes = include_bytes!("../../../../tests/sequence_fixtures/alpha.heics");
+        let decoder = Decoder::new(bytes, Numbered { left_out }, Limits::default()).unwrap();
+        let mut frames = decoder.sequence_frames().unwrap().unwrap();
+        let mut out = Vec::new();
+        loop {
+            match frames.next_planes() {
+                Ok(Some((yuv, alpha, _))) => out.push((yuv.planes[0][0], alpha.unwrap().planes[0][0])),
+                end => return (out, end.is_ok()),
+            }
+        }
+    }
+
+    #[test]
+    fn pictures_left_out_of_one_track_do_not_shift_the_alpha() {
+        assert_eq!(shown([0, 0]), (vec![(100, 200), (101, 201), (102, 202)], true));
+        assert_eq!(shown([1, 1]), (vec![(101, 201), (102, 202)], true));
+        assert_eq!(shown([2, 0]), (vec![(102, 202)], true));
+        assert_eq!(shown([0, 1]), (vec![], false));
     }
 }

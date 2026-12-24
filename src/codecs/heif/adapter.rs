@@ -17,6 +17,7 @@ fn decoder<'a>(
     let backend = crate::codecs::heif::hevc::HevcBackend {
         verify_hash: options.strict,
         threads: options.threads,
+        max_pixels: options.limits.max_pixels,
     };
     crate::codecs::heif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))
 }

@@ -71,16 +71,20 @@ fn to_image(picture: SequencePicture, alpha: bool) -> Result<Image> {
 
 /// Every frame with its delay in milliseconds.
 pub(crate) fn decode_all(for_each: ForEachFrame, bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Frame>> {
-    let mut out = Vec::new();
+    let mut out: Vec<Frame> = Vec::new();
     let mut failure = None;
+    let mut largest = 0;
     for_each(
         bytes,
         options,
         &mut |count, frame_bytes| crate::animation::check_total(count, frame_bytes, options),
         &mut |item| match item {
             Ok(frame) => {
+                // the pictures may be larger than the track says
+                largest = largest.max(frame.image.native_len() as u64);
                 out.push(frame);
-                true
+                failure = crate::animation::check_total(out.len(), largest, options).err();
+                failure.is_none()
             }
             Err(e) => {
                 failure = Some(e);

@@ -477,12 +477,12 @@ pub(crate) mod tests {
     /// SPS from the params tests (2×2 CTBs of 32, one short-term RPS, SAO on) and a PPS with
     /// dependent slices, slice-level chroma QP offsets and deblocking override.
     pub(crate) fn sets() -> ParameterSets {
-        parameter_sets([(33, small_sps()), (34, pps())])
+        parameter_sets([(33, small_sps()), (34, pps(0))])
     }
 
-    fn pps() -> Vec<u8> {
+    pub(crate) fn pps(id: u32) -> Vec<u8> {
         let mut w = BitWriter::default();
-        w.ue(0).ue(0).bit(true).bit(false).bits(0, 3).bit(true).bit(true);
+        w.ue(id).ue(0).bit(true).bit(false).bits(0, 3).bit(true).bit(true);
         w.ue(0).ue(0).se(0).bit(false).bit(false).bit(false);
         w.se(0).se(0).bit(true).bit(false).bit(false).bit(false);
         w.bit(false).bit(false); // no tiles, no WPP
@@ -536,7 +536,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_pps_may_come_before_its_sps() {
-        let sets = parameter_sets([(34, pps()), (33, small_sps())]);
+        let sets = parameter_sets([(34, pps(0)), (33, small_sps())]);
         assert!(SliceHeader::parse(&cra_slice(), &cra(), &sets, None).is_ok());
     }
 

@@ -12,7 +12,8 @@ use crate::codecs::heif::{
     reader::Reader,
 };
 
-const MAX_SAMPLES: usize = 1 << 20;
+/// Of all tracks of a file: a sample table of a few bytes may stand for any number of samples.
+pub(super) const MAX_SAMPLES: usize = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SequenceSample {
@@ -71,7 +72,8 @@ struct Track {
     samples: Vec<SequenceSample>,
 }
 
-pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
+/// `samples_left` is what remains of [`MAX_SAMPLES`] for the tracks of this and later boxes.
+pub(super) fn parse_moov(body: &[u8], samples_left: &mut usize) -> Result<Option<Sequence>> {
     let mut r = Reader::new(body);
     let (mut colour, mut alpha) = (None, None);
     while !r.is_empty() {
@@ -79,7 +81,9 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         if &b.kind != b"trak" {
             continue;
         }
-        let Ok(Some(track)) = parse_trak(b.body) else { continue };
+        let Ok(Some(track)) = parse_trak(b.body, samples_left) else {
+            continue;
+        };
         match &track.handler {
             b"vide" | b"pict" if colour.is_none() => colour = Some(track),
             b"auxv" if alpha.is_none() => alpha = Some(track),
@@ -240,7 +244,7 @@ fn presentation_order(samples: &mut [SequenceSample], offsets: Option<&[i32]>) -
     shown
 }
 
-fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
+fn parse_trak(body: &[u8], samples_left: &mut usize) -> Result<Option<Track>> {
     let Some(mdia) = find_child(body, *b"mdia")? else {
         return Ok(None);
     };
@@ -290,7 +294,7 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
     };
     let (id, duration) = track_header(body).unwrap_or((0, None));
 
-    let sizes = sample_sizes(stbl)?;
+    let sizes = sample_sizes(stbl, samples_left)?;
     let offsets = sample_offsets(stbl, &sizes)?;
     let durations = sample_durations(stbl, sizes.len())?;
     let mut samples: Vec<SequenceSample> = offsets
@@ -326,7 +330,7 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
     }))
 }
 
-fn sample_sizes(stbl: &[u8]) -> Result<Vec<u32>> {
+fn sample_sizes(stbl: &[u8], samples_left: &mut usize) -> Result<Vec<u32>> {
     let stsz = find_child(stbl, *b"stsz")?.ok_or(Error::Invalid("missing stsz"))?;
     let (_, _, mut r) = full_box(stsz)?;
     let constant = r.u32()?;
@@ -334,9 +338,12 @@ fn sample_sizes(stbl: &[u8]) -> Result<Vec<u32>> {
     if count == 0 {
         return Err(Error::Invalid("empty stsz"));
     }
-    if count > MAX_SAMPLES || (constant == 0 && count > r.remaining() / 4) {
-        return Err(Error::LimitExceeded("sequence samples"));
+    if constant == 0 && count > r.remaining() / 4 {
+        return Err(Error::Invalid("stsz"));
     }
+    *samples_left = samples_left
+        .checked_sub(count)
+        .ok_or(Error::LimitExceeded("sequence samples"))?;
     (0..count)
         .map(|_| if constant != 0 { Ok(constant) } else { r.u32() })
         .collect()
@@ -452,6 +459,16 @@ mod tests {
         let offsets = composition_offsets(&offsets, 3).unwrap();
         assert_eq!(presentation_order(&mut samples, offsets.as_deref()), [0, 2, 1]);
         assert_eq!(samples.iter().map(|s| s.duration).collect::<Vec<_>>(), [10, 10, 20]);
+    }
+
+    #[test]
+    fn the_samples_of_all_tracks_count_together() {
+        // version and flags, a size of 1 for every sample, their number
+        let constant = |count: u8| [&[0, 0, 0, 20], b"stsz", &[0; 7][..], &[1, 0, 0, 0, count]].concat();
+        let mut left = 10;
+        assert_eq!(sample_sizes(&constant(6), &mut left).unwrap(), [1; 6]);
+        sample_sizes(&constant(5), &mut left).unwrap_err();
+        assert_eq!(sample_sizes(&constant(4), &mut left).unwrap(), [1; 4]);
     }
 
     #[test]

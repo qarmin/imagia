@@ -2,7 +2,7 @@
 #![cfg(all(feature = "avif", feature = "heif", feature = "png"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imagia::{ColorType, Decode, Frame, Image};
+use imagia::{ColorType, Decode, Error, Frame, Image, Limits};
 
 const FRAMES: usize = 3;
 const INTER_FRAMES: usize = 9;
@@ -173,6 +173,33 @@ fn the_edit_list_tells_how_often_a_sequence_plays() {
     ] {
         assert_eq!(imagia::animation_loops(&file(name)), Some(plays), "{name}");
     }
+}
+
+/// `inter.heics` (96x64) whose track says 16x16.
+fn sequence_larger_than_its_track() -> Vec<u8> {
+    const SIZE_IN_ENTRY: usize = 4 + 6 + 2 + 16;
+    let mut bytes = file("inter.heics");
+    let at = SIZE_IN_ENTRY + bytes.windows(4).position(|w| w == b"hvc1").unwrap();
+    let boxed = bytes[at..].windows(4).position(|w| w == [0, 96, 0, 64]);
+    assert_eq!(boxed, Some(0));
+    bytes[at..at + 4].copy_from_slice(&[0, 16, 0, 16]);
+    bytes
+}
+
+#[test]
+fn limits_hold_for_the_coded_size_of_hevc_pictures() {
+    let bytes = sequence_larger_than_its_track();
+    let with = |change: fn(&mut Limits)| {
+        let mut limits = Limits::default();
+        change(&mut limits);
+        Decode::new(&bytes).limits(limits)
+    };
+    assert_eq!(with(|_| ()).frames().unwrap().len(), INTER_FRAMES);
+    assert_eq!(with(|l| l.max_pixels = 96 * 64).frames().unwrap().len(), INTER_FRAMES);
+    with(|l| l.max_pixels = 96 * 64 - 1).frames().unwrap_err();
+    with(|l| l.max_pixels = 96 * 64 - 1).run().unwrap_err();
+    let error = with(|l| l.max_bytes = 5 * 96 * 64 * 3).frames().unwrap_err();
+    assert!(matches!(error, Error::LimitExceeded { .. }), "{error}");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use super::{
-    ConstructionMethod, Container, Extent, FourCc, Item, PropertyRef, Reference, mini, properties::parse_property,
-    sequence::parse_moov,
+    ConstructionMethod, Container, Extent, FourCc, Item, PropertyRef, Reference, mini,
+    properties::parse_property,
+    sequence::{MAX_SAMPLES, parse_moov},
 };
 use crate::{
     codecs::heif::{
@@ -58,6 +59,7 @@ pub(super) fn parse_file(data: &[u8], limits: Limits) -> Result<Container<'_>> {
     let mut r = Reader::new(data);
     let (mut saw_ftyp, mut saw_meta) = (false, false);
     let mut minor_brand = [0; 4];
+    let mut samples_left = MAX_SAMPLES;
     while !r.is_empty() {
         let b = match next_box(&mut r) {
             Ok(b) => b,
@@ -83,7 +85,7 @@ pub(super) fn parse_file(data: &[u8], limits: Limits) -> Result<Container<'_>> {
                 mini::expand(&mut c, b.body, minor_brand)?;
                 saw_meta = true;
             }
-            b"moov" if c.sequence.is_none() => c.sequence = parse_moov(b.body).ok().flatten(),
+            b"moov" if c.sequence.is_none() => c.sequence = parse_moov(b.body, &mut samples_left).ok().flatten(),
             _ => {}
         }
     }
