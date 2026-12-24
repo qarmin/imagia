@@ -255,7 +255,7 @@ fn repair_writes_a_cut_png_back_as_a_valid_png() {
 fn frames(loops: u16) -> Vec<u8> {
     let frames: Vec<_> = (0..3u8)
         .map(|n| imagia::Frame {
-            image: imagia::Image::from_u8(4, 2, imagia::ColorType::Rgb, vec![n * 80; 24]).unwrap(),
+            image: imagia::Image::from_u8(24, 16, imagia::ColorType::Rgb, vec![n * 80; 24 * 16 * 3]).unwrap(),
             delay_ms: 50,
         })
         .collect();
@@ -278,19 +278,24 @@ fn animations_keep_their_repeat_count_and_metadata() {
     let dir = out_dir("loops");
     let input = dir.join("in.png");
     std::fs::write(&input, turned(&frames(3))).unwrap();
-    let all = dir.join("all.webp");
-    ok(&["convert", path(&input), path(&all), "--all-frames", "--keep-metadata"]);
-    let bytes = std::fs::read(&all).unwrap();
-    assert_eq!(imagia::animation_loops(&bytes), Some(3));
-    let metadata = imagia::metadata(&bytes).unwrap();
-    assert_eq!(metadata.orientation, Some(imagia::ops::Orientation::Normal));
-    let info = ok(&["info", path(&all)]);
-    assert!(info.contains("2x4") && info.contains("frames:    3 (150 ms)"), "{info}");
+    for output in ["all.webp", "all.avif"] {
+        let all = dir.join(output);
+        ok(&["convert", path(&input), path(&all), "--all-frames", "--keep-metadata"]);
+        let bytes = std::fs::read(&all).unwrap();
+        assert_eq!(imagia::animation_loops(&bytes), Some(3), "{output}");
+        let metadata = imagia::metadata(&bytes).unwrap();
+        assert_eq!(metadata.orientation, Some(imagia::ops::Orientation::Normal));
+        let info = ok(&["info", path(&all)]);
+        assert!(
+            info.contains("16x24") && info.contains("frames:    3 (150 ms)"),
+            "{output}: {info}"
+        );
+    }
 
     let one = dir.join("one.png");
     ok(&["convert", path(&input), path(&one), "--frame", "2", "--no-orient"]);
     let image = imagia::decode(&std::fs::read(&one).unwrap()).unwrap();
-    assert_eq!((image.width(), image.height()), (4, 2));
+    assert_eq!((image.width(), image.height()), (24, 16));
     assert!(image.samples_u16().iter().all(|&v| v == 160 || v == 255));
     let missing = run(&["convert", path(&input), path(&one), "--frame", "3"]);
     assert!(String::from_utf8_lossy(&missing.stderr).contains("the file has 3"));
