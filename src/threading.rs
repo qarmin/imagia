@@ -13,9 +13,14 @@ use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result, prelude::*, 
 #[allow(dead_code, reason = "which codecs use it depends on the enabled features")]
 pub(crate) const MIN_PARALLEL_BYTES: usize = 1 << 20;
 
+/// False on WebAssembly without threads, where spawning one fails: any number of threads then means 1.
+pub(crate) const CAN_SPAWN: bool =
+    !cfg!(target_family = "wasm") || cfg!(all(target_feature = "atomics", not(target_os = "unknown")));
+
 /// The number of threads a call may use: 0 asks for the available parallelism.
 pub(crate) fn resolve(requested: usize) -> usize {
     match requested {
+        _ if !CAN_SPAWN => 1,
         #[cfg(feature = "rayon")]
         0 => rayon::current_num_threads(),
         #[cfg(all(feature = "std", not(feature = "rayon")))]

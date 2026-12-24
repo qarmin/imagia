@@ -68,6 +68,8 @@ for p in files:
     # features and assembly cfgs are all off; tests (need dev dependencies) are not part of the vendored tree
     s = re.sub(r'feature\s*=\s*"[A-Za-z0-9_-]+"', "any()", s)
     s = re.sub(r"\b(nasm_x86_64|asm_neon)\b", "any()", s)
+    # JavaScript bindings of v_frame, the only use of the crate wasm-bindgen
+    s = s.replace('all(target_arch = "wasm32", target_os = "unknown")', "any()")
     s = s.replace("cfg(test)", "cfg(any())").replace("cfg_attr(test,", "cfg_attr(any(),")
     # derives that need proc macro crates
     s = re.sub(r"^\s*#\[arg_enum\([^\]]*\)\]\n", "", s, flags=re.MULTILINE)

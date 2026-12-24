@@ -250,6 +250,11 @@ fuzz-seeds:
 check-no-std:
     bash scripts/check_no_std.sh
 
+# WebAssembly: every format alone for `wasm32-unknown-unknown`, then the test files decoded and encoded under Node (22 or later) with the results of the native build
+[group('test')]
+check-wasm:
+    bash scripts/check_wasm.sh
+
 # every feature alone and pairs of light features, with and without std (cargo-hack)
 [group('test')]
 check-features:

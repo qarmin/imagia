@@ -212,6 +212,11 @@ path = "examples/readme.rs"
 required-features = ["common", "professional", "raw", "metadata"]
 
 [[example]]
+name = "corpus_digest"
+path = "examples/corpus_digest.rs"
+required-features = ["common", "professional", "raw"]
+
+[[example]]
 name = "raw_inspect"
 path = "examples/raw_inspect.rs"
 required-features = ["raw"]

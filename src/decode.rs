@@ -547,7 +547,7 @@ impl<'a> Decode<'a> {
         Ok(vec![crate::Frame { image, delay_ms: 0 }])
     }
 
-    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF and HEIF sequences one frame ahead on a helper thread, other formats
+    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF and HEIF sequences one frame ahead on a helper thread (all of them up front on WebAssembly, which has no threads), other formats
     /// decode everything up front.
     pub fn frame_iter(self) -> Result<crate::FrameIter> {
         if let Some(frames) = self.custom_frames() {

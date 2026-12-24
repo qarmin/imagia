@@ -5,7 +5,7 @@ use super::{
     decode::{SequencePicture, SequenceSamples},
     rgba8_to_image, rgba16_to_image,
 };
-use crate::{Error, Frame, Image, Result, codecs::DecodeOptions};
+use crate::{Error, Frame, Image, Result, codecs::DecodeOptions, threading::CAN_SPAWN};
 
 /// Sees the frame count with the bytes of one frame and may refuse the file.
 type Start<'s> = &'s mut dyn FnMut(usize, u64) -> Result<()>;
@@ -97,7 +97,7 @@ pub(crate) fn decode_all(for_each: ForEachFrame, bytes: &[u8], options: &DecodeO
 
 const FRAMES_IN_FLIGHT: usize = 1;
 
-/// Frames decoded on a helper thread that stays at most [`FRAMES_IN_FLIGHT`] frames ahead (the decoder borrows the file, so it cannot live inside the iterator); dropping the iterator stops the thread.
+/// Frames decoded on a helper thread that stays at most [`FRAMES_IN_FLIGHT`] frames ahead (the decoder borrows the file, so it cannot live inside the iterator); dropping the iterator stops the thread. Where no thread can be started, all frames are decoded at the start.
 pub(crate) struct Frames {
     receiver: std::sync::mpsc::Receiver<Result<Frame>>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -110,6 +110,9 @@ impl Frames {
         bytes: &[u8],
         options: &DecodeOptions,
     ) -> Result<Self> {
+        if !CAN_SPAWN {
+            return Self::decoded(codec, for_each, bytes, options);
+        }
         let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<()>>();
         let (frame_tx, receiver) = std::sync::mpsc::sync_channel(FRAMES_IN_FLIGHT);
         let (owned, options) = (bytes.to_vec(), *options);
@@ -141,6 +144,19 @@ impl Frames {
             Ok(Err(e)) => Err(e),
             Err(_) => Err(Error::corrupt(codec, "the frame thread ended without a result")),
         }
+    }
+
+    fn decoded(codec: &'static str, for_each: ForEachFrame, bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        crate::error::guard(codec, || {
+            for_each(
+                bytes,
+                options,
+                &mut |count, frame_bytes| crate::animation::check_total(count, frame_bytes, options),
+                &mut |item| sender.send(item).is_ok(),
+            )
+        })?;
+        Ok(Self { receiver, worker: None })
     }
 }
 

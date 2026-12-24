@@ -114,6 +114,8 @@ Own decoders: implement `CustomDecoder` (`decode` returns `None` to ignore a fil
 
 Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
 
+All formats, decoders and encoders, also work on WebAssembly (`wasm32-unknown-unknown` and `wasm32-wasip1`, tested under Node), on one thread whatever `Decode::threads` says, without the fonts of the system in SVG (add them with `Decode::svg_fonts`) and without JavaScript bindings.
+
 Without any feature you still get `Image`, colour conversions, windowing from 16 to 8 bit, crop, rotation, mirroring, EXIF orientation and box scaling.
 
 ## Performance

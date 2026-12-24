@@ -8,6 +8,7 @@ use crate::{
         include::dav1d::headers::Rav1dPixelLayout,
         rust_api::{Decoder, Picture, PlanarImageComponent, Settings},
     },
+    threading::CAN_SPAWN,
 };
 
 /// AV1 still-picture backend on top of the vendored rav1d decoder.
@@ -37,6 +38,12 @@ fn map_err(e: Rav1dError) -> Error {
     }
 }
 
+impl Av1Backend {
+    fn worker_threads(self) -> u32 {
+        if CAN_SPAWN { self.threads } else { 1 }
+    }
+}
+
 impl CodecBackend for Av1Backend {
     fn handles(&self, item_type: FourCc) -> bool {
         &item_type == b"av01"
@@ -45,7 +52,7 @@ impl CodecBackend for Av1Backend {
     fn sequence_decoder<'b>(&'b self, config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
         let config = Av1Config::parse(config)?;
         let mut settings = Settings::new();
-        settings.set_n_threads(self.threads);
+        settings.set_n_threads(self.worker_threads());
         settings.set_max_frame_delay(1);
         settings.set_all_layers(false);
         settings.set_frame_size_limit(self.max_pixels);
@@ -61,7 +68,7 @@ impl CodecBackend for Av1Backend {
             return Err(Error::Invalid("empty AV1 item"));
         }
         let mut settings = Settings::new();
-        settings.set_n_threads(self.threads);
+        settings.set_n_threads(self.worker_threads());
         settings.set_all_layers(false);
         settings.set_frame_size_limit(self.max_pixels);
         let mut decoder = Decoder::with_settings(&settings).map_err(map_err)?;
@@ -73,7 +80,7 @@ impl CodecBackend for Av1Backend {
             Err(e) => Err(map_err(e)),
         };
         let picture = match picture {
-            Err(e) if self.threads > 1 => picture_before_damage(&mut decoder).ok_or(e),
+            Err(e) if self.worker_threads() > 1 => picture_before_damage(&mut decoder).ok_or(e),
             picture => picture,
         };
         picture_to_yuv(&picture?)
