@@ -10,7 +10,7 @@ pub(super) fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
     let is_codestream = bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(&[0xFF, 0x4F]);
     if is_codestream {
         return if format == Format::Jpeg2000 && bytes.starts_with(&[0xFF, 0x4F]) && !bytes.ends_with(&[0xFF, 0xD9]) {
-            Err(bad("codestream does not end with EOC"))
+            Err(bad("codestream does not end with EOC").with_kind(crate::ErrorKind::Truncated))
         } else {
             Ok(())
         };

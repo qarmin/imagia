@@ -44,7 +44,7 @@ impl FrameStream {
         let Preamble { header, icc } = read_preamble(&mut reader)?;
         options.limits.check(header.size.width, header.size.height, 4, 2)?;
         let compositor = Compositor::new(&header);
-        Ok(Self {
+        let stream = Self {
             at: reader.bit_position() / 8,
             body,
             header,
@@ -54,7 +54,11 @@ impl FrameStream {
             lf_frames: Default::default(),
             counts: FrameCounts::default(),
             finished: false,
-        })
+        };
+        if options.strict {
+            stream.check_frames()?;
+        }
+        Ok(stream)
     }
 
     pub(crate) fn header(&self) -> &ImageHeader {
@@ -86,6 +90,33 @@ impl FrameStream {
             }
         }
         count
+    }
+
+    /// `Decode::strict`: every frame up to the last one is in the file and nothing follows it. Frames that this decoder
+    /// does not support end the check.
+    fn check_frames(&self) -> Result<()> {
+        let truncated = || Error::corrupt(CODEC, "truncated frame").with_kind(crate::ErrorKind::Truncated);
+        let mut at = self.at;
+        loop {
+            let mut reader = BitReader::new(self.body.get(at..).ok_or_else(truncated)?);
+            let parsed = FrameHeader::parse(&mut reader, &self.header)
+                .and_then(|header| Ok((Toc::parse(&mut reader, &header)?, header.is_last)));
+            let (toc, is_last) = match parsed {
+                Err(Error::Unsupported { .. }) => return Ok(()),
+                parsed => parsed?,
+            };
+            at += reader.bit_position() / 8 + toc.total_size;
+            if at > self.body.len() {
+                return Err(truncated());
+            }
+            if is_last {
+                break;
+            }
+        }
+        if at < self.body.len() {
+            return Err(Error::corrupt(CODEC, "data after the last frame"));
+        }
+        Ok(())
     }
 
     /// The next visible canvas (colour planes, then extra channels) and its duration in ticks; `None` after the last frame.

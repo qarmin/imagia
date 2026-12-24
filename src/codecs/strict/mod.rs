@@ -62,6 +62,8 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Dpx => super::dpx::strict(bytes),
         #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
         Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes::boxes(format, bytes),
+        #[cfg(feature = "htj2k")]
+        Format::Htj2k => boxes::boxes(Format::Jpeg2000, bytes),
         _ => Ok(()),
     }
 }

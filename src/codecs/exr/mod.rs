@@ -10,6 +10,7 @@ mod b44;
 mod deep;
 mod dwa;
 mod dwa_enc;
+mod parts;
 mod piz;
 
 use super::DecodeOptions;
@@ -409,17 +410,7 @@ fn parse_file(bytes: &[u8]) -> Result<(Header, usize, bool)> {
     }
     let multipart = version & 0x1000 != 0;
     let header = if multipart {
-        let mut parts = Vec::new();
-        loop {
-            if r.b.get(r.at) == Some(&0) {
-                r.at += 1;
-                break;
-            }
-            parts.push(parse_header(&mut r, false, true)?);
-            if parts.len() > 4096 {
-                return Err(corrupt("too many parts"));
-            }
-        }
+        let parts = parts::headers(&mut r)?;
         let index = parts.iter().position(|p| !p.deep).unwrap_or(0);
         let mut skipped = 0usize;
         for part in &parts[..index.min(parts.len())] {
@@ -442,6 +433,9 @@ fn parse_file(bytes: &[u8]) -> Result<(Header, usize, bool)> {
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     let (header, table_at, multipart) = parse_file(bytes)?;
     let (width, height) = header.size()?;
+    if options.strict && multipart {
+        parts::check(bytes)?;
+    }
     let mut r = Reader { b: bytes, at: table_at };
     let deep = header.deep;
     let Header {

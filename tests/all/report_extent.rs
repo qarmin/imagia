@@ -190,3 +190,13 @@ fn jpeg2000_lossy() {
     };
     check_lossy("jpeg2000 tiles", Format::Jpeg2000, tiled);
 }
+
+/// `ImageMagick` pads the rows of 8-bit samples but declares the file size without the padding.
+#[cfg(feature = "dpx")]
+#[test]
+fn dpx_of_imagemagick() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/dpx/src00-61x37-rgb8.dpx");
+    let bytes = std::fs::read(path).unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    check_against("dpx", Format::Dpx, &bytes, &whole);
+}

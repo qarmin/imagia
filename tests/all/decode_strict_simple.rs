@@ -160,18 +160,21 @@ fn hdr_trailing_data_is_checked() {
 
 #[cfg(feature = "exr")]
 #[test]
-fn exr_trailing_data_is_checked() {
-    let mut checked = 0;
-    for (name, bytes) in corpus("exr", "exr") {
-        if name.contains("multipart") {
-            continue;
-        }
-        let mut longer = bytes;
-        longer.push(0);
-        assert!(!strict_ok(&longer), "{name} with a trailing byte");
-        checked += 1;
-    }
-    assert!(checked > 5);
+fn exr_chunks_of_all_parts_are_checked() {
+    check("exr", "exr", false);
+}
+
+#[cfg(feature = "htj2k")]
+#[test]
+fn htj2k_codestream_eoc_is_checked() {
+    check("htj2k", "j2c", true);
+}
+
+/// The animations among the files need all frames, although only the first one is decoded.
+#[cfg(feature = "jxl")]
+#[test]
+fn jpeg_xl_frames_are_checked() {
+    check("jxl", "jxl", false);
 }
 
 #[cfg(feature = "icns")]

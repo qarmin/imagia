@@ -9,6 +9,9 @@ const CODEC: &str = "dpx";
 const HEADER: usize = 2048;
 /// The packing field of samples that follow each other without padding bits.
 const PACKED: usize = 0;
+/// The header field that names the program which wrote the file.
+const CREATOR: core::ops::Range<usize> = 160..260;
+const IMAGE_MAGICK: &[u8] = b"https://imagemagick.org";
 
 struct Order(bool);
 
@@ -182,9 +185,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let samples_per_row = w * channels;
     // writers differ on padding rows to 32-bit words (ImageMagick does for 8-bit, not for 16-bit): take the padded layout when the file is long enough
     let declared_len = if options.partial { o.u32(bytes, 16) } else { 0 };
+    // ImageMagick pads rows of 8-bit samples but declares the size without the padding
+    let padded_by_writer = options.partial && depth == 8 && bytes[CREATOR].starts_with(IMAGE_MAGICK);
     let available = bytes.get(start..).unwrap_or_default();
     let row_stride = if available.len() != row_bytes.saturating_mul(h)
-        && available.len().max(declared_len.saturating_sub(start)) >= padded.saturating_mul(h)
+        && (padded_by_writer || available.len().max(declared_len.saturating_sub(start)) >= padded.saturating_mul(h))
     {
         padded
     } else {
