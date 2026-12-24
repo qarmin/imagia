@@ -17,7 +17,7 @@ use crate::codecs::heif::{
     error::{Error, Limits, Result},
     image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
     overlay,
-    transform::{apply_transformative_properties, clap_rect, clap_size},
+    transform::{apply_transformative_properties, clap_rect, clap_size, transform_extent},
     uncompressed::{ALPHA, Y as LUMA},
 };
 
@@ -220,11 +220,18 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Ok(wide)
     }
 
-    /// Tells [`crate::Decode::run_report`] about a damaged primary image, unless its rows are cropped or turned.
+    /// Tells [`crate::Decode::run_report`] about a damaged primary image, unless its rows become columns.
     fn record_rows(&self, item: &Item, depth: u8, planes: &Planes) {
         let primary = depth == 0 && self.container.primary_item == Some(item.id);
-        if self.limits.partial && primary && self.transforms(item).next().is_none() {
-            crate::report::record_rows(planes.valid_rows as usize, planes.yuv.height as usize);
+        if self.limits.partial && primary {
+            let extent = crate::Extent {
+                valid_rows: planes.valid_rows as usize,
+                total_rows: planes.yuv.height as usize,
+                bottom_up: false,
+            };
+            if let Some(extent) = transform_extent(extent, planes.yuv.width, self.transforms(item)) {
+                crate::report::record_extent(extent);
+            }
         }
     }
 

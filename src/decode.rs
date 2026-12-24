@@ -760,9 +760,9 @@ impl<'a> Decode<'a> {
             self.scale.apply(&image)?
         };
         let orientation = self.orientation(format);
-        if orientation.is_some_and(|o| !o.keeps_rows()) {
-            // the rows recorded are those of the file
-            crate::report::keep_extent(None);
+        #[cfg(any(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
+        if let Some(orientation) = orientation {
+            crate::report::change_extent(|extent| orientation.turn_extent(extent));
         }
         let icc = (self.srgb && !converted)
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.icc))

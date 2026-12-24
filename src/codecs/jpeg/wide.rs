@@ -31,7 +31,7 @@ struct Component {
     blocks_w: usize,
     blocks_h: usize,
     coefs: Vec<i32>,
-    /// Picture rows whose blocks of this component were read by a sequential scan.
+    /// Picture rows whose blocks of this component were read by its first scan.
     valid_rows: usize,
 }
 
@@ -39,7 +39,6 @@ pub(super) struct Frame {
     precision: u32,
     /// A differential frame of a hierarchical file (SOF5, SOF6, SOF13, SOF14).
     differential: bool,
-    progressive: bool,
     width: usize,
     height: usize,
     comps: Vec<Component>,
@@ -48,12 +47,8 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    /// Reports the readable rows of a picture decoded at `size`/8; the scans of a progressive frame each cover the whole
-    /// picture, so nothing is known there.
+    /// Reports the readable rows of a picture decoded at `size`/8.
     fn record_rows(&self, size: usize) {
-        if self.progressive {
-            return;
-        }
         let rows = self.comps.iter().map(|c| c.valid_rows).min().unwrap_or(0);
         let total = (self.height * size).div_ceil(8);
         let valid = if rows >= self.height {
@@ -201,7 +196,6 @@ fn parse_frame(data: &[u8], limits: &Limits, mode: Mode) -> Result<(Frame, [[u16
                     let mut frame_ = Frame {
                         precision,
                         differential,
-                        progressive,
                         width,
                         height,
                         comps,

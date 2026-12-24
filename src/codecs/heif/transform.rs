@@ -20,6 +20,30 @@ pub fn apply_transformative_properties<'a>(
     Ok(img)
 }
 
+/// Quarter turns of an `irot` property.
+const HALF_TURN: u8 = 2;
+
+/// The rows read of a picture of `width` pixels after its cropping and turning; `None` when they become columns.
+pub fn transform_extent<'a>(
+    mut extent: crate::Extent,
+    mut width: u32,
+    props: impl Iterator<Item = &'a Property>,
+) -> Option<crate::Extent> {
+    for p in props {
+        match *p {
+            Property::Clap(ref c) => {
+                let (_, top, w, h) = clap_rect(width, extent.total_rows as u32, c).ok()?;
+                extent = extent.cropped(top as usize, h as usize);
+                width = w;
+            }
+            Property::Irot(steps) if steps & 1 == 1 => return None,
+            Property::Irot(HALF_TURN) | Property::Imir(0) => extent = extent.upside_down(),
+            _ => {}
+        }
+    }
+    Some(extent)
+}
+
 fn ratio(n: u32, d: u32) -> Result<f64> {
     if d == 0 {
         return Err(Error::Invalid("clap with zero denominator"));
@@ -268,5 +292,30 @@ mod tests {
         let rotate_then_crop = [Property::Irot(1), Property::Clap(clap(2, 4, (0, 1), (0, 1)))];
         let b = apply_transformative_properties(img, rotate_then_crop.iter()).unwrap();
         assert_eq!((b.width, b.height), (2, 4));
+    }
+
+    #[test]
+    fn rows_read_follow_the_picture_when_it_is_cropped_or_turned() {
+        let read = crate::Extent {
+            valid_rows: 3,
+            total_rows: 10,
+            bottom_up: false,
+        };
+        let after = |props: &[Property]| transform_extent(read, 8, props.iter());
+        // rows 2 to 7 are kept, of which row 2 was read
+        let crop = || Property::Clap(clap(8, 6, (0, 1), (0, 1)));
+        let extent = |valid_rows, total_rows, bottom_up| {
+            Some(crate::Extent {
+                valid_rows,
+                total_rows,
+                bottom_up,
+            })
+        };
+        assert_eq!(after(&[crop()]), extent(1, 6, false));
+        assert_eq!(after(&[Property::Irot(2)]), extent(3, 10, true));
+        assert_eq!(after(&[Property::Imir(0)]), extent(3, 10, true));
+        assert_eq!(after(&[Property::Imir(1)]), extent(3, 10, false));
+        assert_eq!(after(&[Property::Irot(2), crop()]), extent(1, 6, true));
+        assert_eq!(after(&[Property::Irot(1)]), None);
     }
 }

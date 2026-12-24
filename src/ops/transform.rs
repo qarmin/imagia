@@ -22,9 +22,14 @@ impl Orientation {
         )
     }
 
-    /// True when every row of the stored picture is the same row of the displayed one.
-    pub(crate) const fn keeps_rows(self) -> bool {
-        matches!(self, Self::Normal | Self::FlipHorizontal)
+    /// The rows read of the displayed picture; `None` when they are columns there.
+    #[cfg(any(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
+    pub(crate) fn turn_extent(self, extent: crate::Extent) -> Option<crate::Extent> {
+        match self {
+            Self::Normal | Self::FlipHorizontal => Some(extent),
+            Self::Rotate180 | Self::FlipVertical => Some(extent.upside_down()),
+            Self::Transpose | Self::Rotate90 | Self::Transverse | Self::Rotate270 => None,
+        }
     }
 
     pub fn from_exif(value: u16) -> Option<Self> {

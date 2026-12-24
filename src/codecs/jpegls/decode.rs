@@ -232,7 +232,7 @@ fn decode_scan(
     restart_rows: usize,
     partial: bool,
     planes: &mut [Vec<u16>],
-) -> Result<usize> {
+) -> Result<ScanEnd> {
     let maxval = (1i32 << (frame.bits - shift)) - 1;
     let preset = preset.unwrap_or_else(|| Preset::default_for(maxval, near));
     let params = Params::new(preset, near)?;
@@ -246,14 +246,19 @@ fn decode_scan(
     let mut prev = vec![vec![0i32; w + 2]; scan.len()];
     let mut cur = vec![vec![0i32; w + 2]; scan.len()];
     let mut interval_start = start;
+    let mut first_failed_row = None;
     let mut y = 0;
+    let end = |position: usize, first_failed_row: Option<usize>| ScanEnd {
+        position,
+        valid_rows: first_failed_row.unwrap_or(h),
+    };
     while y < h {
         if restart_rows != 0 && y > 0 && y % restart_rows == 0 {
             let marker = next_marker(bytes, interval_start);
             let marked = matches!(bytes.get(marker..marker + 2), Some([0xFF, 0xD0..=0xD7]));
             if !marked || (dec.r.overrun() && !partial) {
                 if partial {
-                    return Ok(interval_start);
+                    return Ok(end(interval_start, first_failed_row.or(Some(y))));
                 }
                 return Err(corrupt(if marked {
                     "restart interval ended early"
@@ -274,8 +279,9 @@ fn decode_scan(
             if !partial {
                 return Err(row.err().unwrap_or_else(|| corrupt("scan ended early")));
             }
+            first_failed_row.get_or_insert(y);
             if restart_rows == 0 {
-                return Ok(interval_start);
+                return Ok(end(interval_start, first_failed_row));
             }
             y = (y / restart_rows + 1) * restart_rows;
             continue;
@@ -291,7 +297,14 @@ fn decode_scan(
     if dec.r.overrun() && !partial {
         return Err(corrupt("scan ended early"));
     }
-    Ok(interval_start)
+    Ok(end(interval_start, first_failed_row))
+}
+
+struct ScanEnd {
+    /// Where the entropy-coded data of the last restart interval starts.
+    position: usize,
+    /// Rows above the first damaged one.
+    valid_rows: usize,
 }
 
 /// A mapping table (LSE type 2): `width` is 1 or 2 bytes per entry.
@@ -341,6 +354,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (mut at, mut frame, mut preset) = (2, None::<Frame>, None::<Preset>);
     let mut planes: Vec<Vec<u16>> = Vec::new();
     let mut done: Vec<bool> = Vec::new();
+    let mut valid_rows: Vec<usize> = Vec::new();
     let mut restart_rows = 0usize;
     let mut hp_transform = 0u8;
     let mut tables: Vec<Option<MapTable>> = (0..256).map(|_| None).collect();
@@ -383,6 +397,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     ids.push(comp[0]);
                 }
                 done = vec![false; nc];
+                valid_rows = vec![0; nc];
                 maps = vec![None; nc];
                 frame = Some(Frame {
                     bits,
@@ -516,8 +531,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 };
                 for &c in &scan {
                     done[c] = true;
+                    valid_rows[c] = last.valid_rows;
                 }
-                at = next_marker(bytes, last);
+                at = next_marker(bytes, last.position);
                 continue;
             }
             _ => {}
@@ -527,6 +543,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let frame = frame.ok_or_else(|| corrupt("no frame header").with_kind(crate::ErrorKind::BadHeader))?;
     if planes.is_empty() || (!options.partial && done.iter().any(|d| !d)) {
         return Err(corrupt("missing scan"));
+    }
+    if options.partial {
+        crate::report::record_rows(valid_rows.into_iter().min().unwrap_or(0), frame.height);
     }
     let nc = planes.len();
     if hp_transform != 0 {

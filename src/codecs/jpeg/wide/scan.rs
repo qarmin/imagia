@@ -544,7 +544,8 @@ pub(super) fn decode_scan(
         }
     }
     let rows = first_failed_row.map_or(f.height, |uy| (uy * unit_rows).min(f.height));
-    if !pass.progressive {
+    // the scans after the first one only refine what it gave
+    if pass.ss == 0 && pass.ah == 0 {
         for m in &members {
             f.comps[m.component].valid_rows = rows;
         }

@@ -4,6 +4,7 @@
 
 use crate::prelude::*;
 
+mod adam7;
 mod animation;
 mod deflate;
 mod huffman;
@@ -15,6 +16,7 @@ pub(super) mod placed;
 pub(crate) mod raw;
 mod stream;
 pub(crate) mod text;
+use adam7::{Pass, passes};
 #[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
 #[cfg(feature = "fuzzing")]
@@ -569,50 +571,6 @@ fn guess_header(idat: &[u8], indexed: bool, max_bytes: u64) -> Option<Info> {
     })
 }
 
-const ADAM7: [(usize, usize, usize, usize); 7] = [
-    (0, 0, 8, 8),
-    (4, 0, 8, 8),
-    (0, 4, 4, 8),
-    (2, 0, 4, 4),
-    (0, 2, 2, 4),
-    (1, 0, 2, 2),
-    (0, 1, 1, 2),
-];
-
-struct Pass {
-    x0: usize,
-    y0: usize,
-    dx: usize,
-    dy: usize,
-    width: usize,
-    height: usize,
-}
-
-fn passes(interlaced: bool, w: usize, h: usize) -> Vec<Pass> {
-    if !interlaced {
-        return vec![Pass {
-            x0: 0,
-            y0: 0,
-            dx: 1,
-            dy: 1,
-            width: w,
-            height: h,
-        }];
-    }
-    ADAM7
-        .iter()
-        .map(|&(x0, y0, dx, dy)| Pass {
-            x0,
-            y0,
-            dx,
-            dy,
-            width: (w + dx - 1 - x0.min(w + dx - 1)) / dx,
-            height: (h + dy - 1 - y0.min(h + dy - 1)) / dy,
-        })
-        .filter(|p| p.width > 0 && p.height > 0)
-        .collect()
-}
-
 fn read_samples(row: &[u8], depth: u8, out: &mut Vec<u16>, count: usize) {
     out.clear();
     match depth {
@@ -1020,13 +978,15 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
             return Err(corrupt(format!("zlib: {:?}", e.status)).with_kind(crate::codecs::zlib_error_kind(e.status)));
         }
     };
+    let mut cut = None;
+    let mut valid_rows = hu;
     if raw.len() < expected {
         if !options.partial {
             return Err(corrupt("image data is truncated").with_kind(crate::ErrorKind::Truncated));
         }
-        if plan.len() == 1 {
-            crate::report::record_rows(raw.len() / (1 + stride_of(wu)), hu);
-        }
+        let read = adam7::Cut::new(&plan, raw.len(), |width| 1 + stride_of(width));
+        valid_rows = read.valid_rows(&plan, hu);
+        cut = Some(read);
         raw.resize(expected, 0);
     }
     raw.truncate(expected);
@@ -1073,11 +1033,14 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 &head[start - stride..start]
             };
             let cur = &mut tail[..stride];
-            if !filter::unfilter(kind, bpp, cur, prev) && !options.partial {
-                return Err(corrupt(format!("unknown filter {kind}")));
-            }
-            // The row stays as stored (filter None) and the rows below are decoded from it.
             let y = pass.y0 + j * pass.dy;
+            if !filter::unfilter(kind, bpp, cur, prev) {
+                if !options.partial {
+                    return Err(corrupt(format!("unknown filter {kind}")));
+                }
+                // The row stays as stored (filter None) and the rows below are decoded from it.
+                valid_rows = valid_rows.min(y);
+            }
             let row_base = y * wu;
             if direct && pass.dx == 1 {
                 let dst = (row_base + pass.x0) * oc;
@@ -1110,6 +1073,16 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
             }
         }
         offset += pass.height * (1 + stride);
+    }
+    if let Some(cut) = cut {
+        if wide {
+            cut.conceal(&plan, &mut out16, wu, oc);
+        } else {
+            cut.conceal(&plan, &mut out8, wu, oc);
+        }
+    }
+    if options.partial {
+        crate::report::record_rows(valid_rows, hu);
     }
     Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }))
 }

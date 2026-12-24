@@ -8,7 +8,7 @@
 //! (one interleaved scan streamed, several scans through a coefficient buffer) and progressive, 8-bit, gray or
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
 //! caller needs another decoder.
-use core::num::Wrapping;
+use core::{cell::Cell, num::Wrapping};
 
 use crate::prelude::*;
 
@@ -1155,7 +1155,12 @@ pub(super) fn read_coefficients_with(data: &[u8], limits: &Limits, damage: Damag
         mcus_y,
     };
     let zigzag = frame.process == Process::Progressive;
-    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, damage)?;
+    let Collected {
+        planes,
+        quant: latched,
+        widths,
+        ..
+    } = collect_coefficients(&frame, &geo, &mut parser, first, limits, damage)?;
     let comps = frame
         .comps
         .iter()
@@ -1380,16 +1385,21 @@ fn decode_sequential<const AVX2: bool>(
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
     if partial {
-        let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
-        let upsampling_reach = usize::from(frame.comps.iter().any(|c| c.v < max_v));
-        let valid = first_failed_row.map_or(out.height, |row| {
-            (row * frame.comps[0].strip_rows)
-                .saturating_sub(upsampling_reach)
-                .min(out.height)
-        });
-        crate::report::record_rows(valid, out.height);
+        record_extent(frame, first_failed_row, out.height);
     }
     Ok(())
+}
+
+/// Reports the output rows above the first MCU row that was not read.
+fn record_extent(frame: &Frame, first_failed_row: Option<usize>, height: usize) {
+    let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
+    let upsampling_reach = usize::from(frame.comps.iter().any(|c| c.v < max_v));
+    let valid = first_failed_row.map_or(height, |row| {
+        (row * frame.comps[0].strip_rows)
+            .saturating_sub(upsampling_reach)
+            .min(height)
+    });
+    crate::report::record_rows(valid, height);
 }
 
 fn gcd(a: usize, b: usize) -> usize {
@@ -1552,6 +1562,17 @@ fn gray_mcu(frame: &mut Frame, geo: &Geometry, (mx, my): (usize, usize)) {
 
 /// Runs every scan into whole-image coefficient planes (progressive ones in zigzag order); also returns the
 /// quantisation table each component had when its first scan started and the blocks per row of every plane.
+/// The coefficients of a whole file.
+struct Collected {
+    planes: Vec<Plane>,
+    /// The quantisation table each component had at its first scan.
+    quant: Vec<Option<[u16; 64]>>,
+    /// Blocks per row of every plane.
+    widths: Vec<usize>,
+    /// Leading MCU rows of which the first scan of every component was read.
+    valid_mcu_rows: usize,
+}
+
 fn collect_coefficients(
     frame: &Frame,
     geo: &Geometry,
@@ -1559,7 +1580,7 @@ fn collect_coefficients(
     first: Scan,
     limits: &Limits,
     damage: Damage,
-) -> Result<(Vec<Plane>, Vec<Option<[u16; 64]>>, Vec<usize>)> {
+) -> Result<Collected> {
     let partial = damage.keeps();
     let widths: Vec<usize> = frame.comps.iter().map(|c| geo.mcus_x * geo.mcu_blocks(c).0).collect();
     let blocks: u64 = frame
@@ -1592,6 +1613,7 @@ fn collect_coefficients(
     let mut scan = Some(first);
     let mut scans = 0;
     let mut broken = vec![false; frame.comps.len()];
+    let mut valid_mcu_rows = vec![0; frame.comps.len()];
     while let Some(s) = scan {
         scans += 1;
         if scans > MAX_SCANS {
@@ -1612,7 +1634,27 @@ fn collect_coefficients(
                 marker: None,
                 padded: 0,
             };
-            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits, partial);
+            let failed_row = Cell::new(None);
+            let decoded = decode_scan(
+                frame,
+                geo,
+                &parser.stream,
+                &s,
+                &widths,
+                &mut coefs,
+                &mut bits,
+                partial.then_some(&failed_row),
+            );
+            if s.ss == 0 && s.ah == 0 {
+                let rows = match (failed_row.get(), &decoded) {
+                    (Some(row), _) => row,
+                    (None, Ok(())) => geo.mcus_y,
+                    (None, Err(_)) => 0,
+                };
+                for &ci in &s.comps {
+                    valid_mcu_rows[ci] = rows;
+                }
+            }
             if partial && (decoded.is_err() || bits.overrun()) {
                 for &ci in &s.comps {
                     broken[ci] = true;
@@ -1636,7 +1678,12 @@ fn collect_coefficients(
             }
         };
     }
-    Ok((coefs, latched, widths))
+    Ok(Collected {
+        planes: coefs,
+        quant: latched,
+        widths,
+        valid_mcu_rows: valid_mcu_rows.into_iter().min().unwrap_or(0),
+    })
 }
 
 /// Every scan into a whole-image coefficient buffer (progressive in zigzag order, sequential with several scans in
@@ -1653,10 +1700,14 @@ fn decode_buffered<const AVX2: bool>(
     damage: Damage,
     threads: usize,
 ) -> Result<()> {
-    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, damage)?;
+    let read = collect_coefficients(&*frame, geo, parser, first, limits, damage)?;
     let zigzag = frame.process == Process::Progressive;
-    let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
-    emit_buffered::<AVX2>(frame, geo, &coefs, &quants, &widths, zigzag, out, threads);
+    let quants: Vec<Quant> = read.quant.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
+    emit_buffered::<AVX2>(frame, geo, &read.planes, &quants, &read.widths, zigzag, out, threads);
+    if damage.keeps() {
+        let failed_row = (read.valid_mcu_rows < geo.mcus_y).then_some(read.valid_mcu_rows);
+        record_extent(frame, failed_row, out.height);
+    }
     Ok(())
 }
 
@@ -1986,7 +2037,7 @@ fn decode_scan(
     widths: &[usize],
     coefs: &mut [Plane],
     bits: &mut Bits<'_>,
-    partial: bool,
+    failed_row: Option<&Cell<Option<usize>>>,
 ) -> Result<()> {
     let ns = scan.comps.len();
     let table =
@@ -1997,7 +2048,7 @@ fn decode_scan(
         geo,
         scan,
         widths,
-        partial,
+        failed_row,
     };
     if frame.process == Process::Sequential {
         let mut d = SequentialBlocks {
@@ -2064,14 +2115,27 @@ struct Walk<'s> {
     geo: &'s Geometry,
     scan: &'s Scan,
     widths: &'s [usize],
-    /// A damaged stretch is skipped up to the next restart marker instead of ending the scan.
-    partial: bool,
+    /// A partial decode: a damaged stretch is skipped up to the next restart marker instead of ending the scan, and the
+    /// first MCU row that was not read completely is stored here.
+    failed_row: Option<&'s Cell<Option<usize>>>,
 }
 
 impl Walk<'_> {
+    fn partial(&self) -> bool {
+        self.failed_row.is_some()
+    }
+
+    fn fail(&self, mcu_row: usize) {
+        if let Some(row) = self.failed_row
+            && row.get().is_none()
+        {
+            row.set(Some(mcu_row));
+        }
+    }
+
     /// A partial decode does not take blocks that were read from the zero padding after the end of the data.
     fn check_overrun(&self, bits: &Bits<'_>) -> Result<()> {
-        if self.partial && bits.overrun() {
+        if self.partial() && bits.overrun() {
             return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
         }
         Ok(())
@@ -2118,7 +2182,7 @@ impl Walk<'_> {
             }
             Ok(Some(index))
         };
-        let partial = self.partial;
+        let partial = self.partial();
         let damaged = |bits: &mut Bits<'_>, resync: &mut Resync, error: Error, index: usize| -> Result<()> {
             if !partial || interval == 0 {
                 return Err(error);
@@ -2137,19 +2201,22 @@ impl Walk<'_> {
             let bw = (frame.width * c.h).div_ceil(geo.max_h * 8);
             let bh = (frame.height * c.v).div_ceil(geo.max_v * 8);
             let stride = self.widths[ci];
+            let (_, v) = geo.mcu_blocks(c);
             let plane = &mut coefs[ci];
             for by in 0..bh {
                 let row = by * stride..by * stride + bw;
                 for (block, nz) in plane.blocks[row.clone()].iter_mut().zip(&mut plane.ac_nonzero[row]) {
-                    let Some(index) = enter(bits, d, &mut resync)? else {
+                    let entered = enter(bits, d, &mut resync).inspect_err(|_| self.fail(by / v));
+                    let Some(index) = entered? else {
                         continue;
                     };
                     let step = d.block(bits, block, nz, 0).and_then(|()| self.check_overrun(bits));
                     if let Err(e) = step {
-                        if self.partial && bits.overrun() {
+                        if partial && bits.overrun() {
                             *block = [0; 64];
                             *nz = 0;
                         }
+                        self.fail(by / v);
                         damaged(bits, &mut resync, e, index)?;
                     }
                 }
@@ -2158,7 +2225,7 @@ impl Walk<'_> {
         }
         for my in 0..geo.mcus_y {
             for mx in 0..geo.mcus_x {
-                let Some(index) = enter(bits, d, &mut resync)? else {
+                let Some(index) = enter(bits, d, &mut resync).inspect_err(|_| self.fail(my))? else {
                     continue;
                 };
                 let mcu = (|| -> Result<()> {
@@ -2179,9 +2246,10 @@ impl Walk<'_> {
                     self.check_overrun(bits)
                 })();
                 if let Err(e) = mcu {
-                    if self.partial && bits.overrun() {
+                    if partial && bits.overrun() {
                         self.clear_mcu(coefs, mx, my);
                     }
+                    self.fail(my);
                     damaged(bits, &mut resync, e, index)?;
                 }
             }

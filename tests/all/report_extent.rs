@@ -49,6 +49,7 @@ fn check_lossy(name: &str, format: Format, encode: Encode) {
 fn check_against(name: &str, format: Format, bytes: &[u8], source: &Image) {
     let row_len = WIDTH as usize * 3;
     let mut previous = 0;
+    let mut partly_read = 0;
     for k in 1..CUTS {
         let cut = &bytes[..bytes.len() * k / CUTS];
         let report = Decode::new(cut).format(format).run_report();
@@ -63,6 +64,7 @@ fn check_against(name: &str, format: Format, bytes: &[u8], source: &Image) {
             "{name} {k}/{CUTS}: {extent:?} after {previous}"
         );
         previous = extent.valid_rows;
+        partly_read += usize::from((1..extent.total_rows).contains(&extent.valid_rows));
         let image = report.image.unwrap();
         let (a, b) = (image.as_u8().unwrap(), source.as_u8().unwrap());
         let rows = a.chunks(row_len).zip(b.chunks(row_len));
@@ -76,6 +78,7 @@ fn check_against(name: &str, format: Format, bytes: &[u8], source: &Image) {
             "{name} {k}/{CUTS}: {extent:?} but only {equal} rows equal"
         );
     }
+    assert!(partly_read > 0, "{name}: no cut gave a part of the rows");
 }
 
 #[cfg(feature = "png")]
@@ -161,6 +164,18 @@ fn jpeg_lossy() {
 #[test]
 fn webp_lossy() {
     check_lossy("webp lossy", Format::Webp, Encode::WebpLossy { quality: 80 });
+}
+
+#[cfg(feature = "jpeg-ls")]
+#[test]
+fn jpeg_ls() {
+    check("jpeg-ls", Format::JpegLs, Encode::JpegLs);
+}
+
+#[cfg(feature = "jpeg-lossless")]
+#[test]
+fn jpeg_lossless() {
+    check("jpeg lossless", Format::JpegLossless, Encode::JPEG_LOSSLESS_SV1);
 }
 
 #[cfg(feature = "jpeg2000")]

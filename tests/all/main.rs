@@ -201,6 +201,8 @@ mod raw_makers;
 mod raw_own;
 mod repair;
 mod report_extent;
+#[cfg(all(feature = "png", feature = "gif", feature = "jpeg"))]
+mod report_extent_coarse;
 #[cfg(all(
     all(feature = "common", feature = "professional", feature = "raw"),
     feature = "slow-tests"
