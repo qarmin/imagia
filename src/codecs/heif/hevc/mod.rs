@@ -13,6 +13,8 @@ pub(crate) mod contexts;
 pub(crate) mod decoder;
 pub(crate) mod filters;
 pub(crate) mod inter;
+#[cfg(target_arch = "x86_64")]
+mod inter_avx2;
 pub(crate) mod motion;
 pub(crate) mod nal;
 pub(crate) mod params;

@@ -10,9 +10,11 @@ use crate::codecs::heif::hevc::{
 const MAX_SIDE: usize = 64;
 /// Bits of the samples between interpolation and weighting.
 const INTERMEDIATE_BITS: u32 = 14;
+/// Taken off these samples while they are stored: filtered in both directions they reach 33150, more than 16 bits hold.
+const INTERMEDIATE_BIAS: i32 = 1 << (INTERMEDIATE_BITS - 1);
 
 /// Luma filters by quarter sample position (Table 8-11).
-const LUMA: [[i32; 8]; 4] = [
+const LUMA: [[i16; 8]; 4] = [
     [0, 0, 0, 64, 0, 0, 0, 0],
     [-1, 4, -10, 58, 17, -5, 1, 0],
     [-1, 4, -11, 40, 40, -11, 4, -1],
@@ -20,7 +22,7 @@ const LUMA: [[i32; 8]; 4] = [
 ];
 
 /// Chroma filters by eighth sample position (Table 8-12).
-const CHROMA: [[i32; 4]; 8] = [
+const CHROMA: [[i16; 4]; 8] = [
     [0, 64, 0, 0],
     [-2, 58, 10, -2],
     [-4, 54, 16, -2],
@@ -38,6 +40,7 @@ pub struct Scratch {
     padded: Vec<u16>,
     /// Rows filtered horizontally, before the vertical filter.
     rows: Vec<i16>,
+    /// Without `INTERMEDIATE_BIAS`.
     predictions: [Vec<i16>; 2],
 }
 
@@ -64,6 +67,42 @@ struct Area {
 
 /// Predicts the luma area (`x`, `y`, `w`, `h`) of the first `planes` planes of `frame` from the pictures `motion` refers to.
 pub fn predict(
+    frame: &mut Frame,
+    slice: &InterSlice,
+    motion: &Motion,
+    area: (u32, u32, u32, u32),
+    layout: (usize, u32, u32),
+    scratch: &mut Scratch,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::cpu::cpu_has!("avx2") {
+        // SAFETY: AVX2 support was checked just above.
+        unsafe { predict_avx2(frame, slice, motion, area, layout, scratch) };
+        return;
+    }
+    predict_body(frame, slice, motion, area, layout, scratch);
+}
+
+/// The same code compiled with AVX2 enabled so the sample loops use 256-bit registers.
+///
+/// # Safety
+///
+/// The CPU must support AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn predict_avx2(
+    frame: &mut Frame,
+    slice: &InterSlice,
+    motion: &Motion,
+    area: (u32, u32, u32, u32),
+    layout: (usize, u32, u32),
+    scratch: &mut Scratch,
+) {
+    predict_body(frame, slice, motion, area, layout, scratch);
+}
+
+#[inline(always)]
+fn predict_body(
     frame: &mut Frame,
     slice: &InterSlice,
     motion: &Motion,
@@ -104,6 +143,7 @@ pub fn predict(
     }
 }
 
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn interpolate(
     source: &Frame,
@@ -142,14 +182,15 @@ fn interpolate(
     }
 }
 
-/// Filters the block of `area`'s size at `at` in plane `c` into `out` (rows of `area.w` samples, 14 bits).
+/// Filters the block of `area`'s size at `at` in plane `c` into `out` (rows of `area.w` samples, 14 bits without `INTERMEDIATE_BIAS`).
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn filter_block<const N: usize>(
     source: &Frame,
     c: usize,
     area: Area,
     at: (i32, i32),
-    (horizontal, vertical): (&[i32; N], &[i32; N]),
+    (horizontal, vertical): (&[i16; N], &[i16; N]),
     bit_depth: u32,
     padded: &mut [u16],
     rows: &mut [i16],
@@ -175,65 +216,123 @@ fn filter_block<const N: usize>(
         (&*padded, need_w)
     };
 
-    let whole = |filter: &[i32; N]| filter[before] == 64;
+    let whole = |filter: &[i16; N]| filter[before] == 64;
     let first_shift = bit_depth - 8;
+    let out = &mut out[..w * h];
+    let from = |row: usize, column: usize, tap_step: usize| Lines {
+        samples: &src[row * stride + column..],
+        stride,
+        tap_step,
+    };
     match (whole(horizontal), whole(vertical)) {
         (true, true) => {
             let shift = INTERMEDIATE_BITS - bit_depth;
-            for (row, line) in out.chunks_exact_mut(w).take(h).enumerate() {
+            for (row, line) in out.chunks_exact_mut(w).enumerate() {
                 let from = &src[(row + before) * stride + before..][..w];
                 for (o, &v) in line.iter_mut().zip(from) {
-                    *o = (v << shift) as i16;
+                    *o = ((i32::from(v) << shift) - INTERMEDIATE_BIAS) as i16;
                 }
             }
         }
-        (false, true) => {
-            for (row, line) in out.chunks_exact_mut(w).take(h).enumerate() {
-                let from = &src[(row + before) * stride..][..need_w];
-                filter_line(line, horizontal, first_shift, |tap| &from[tap..tap + w]);
-            }
-        }
-        (true, false) => {
-            for (row, line) in out.chunks_exact_mut(w).take(h).enumerate() {
-                filter_line(line, vertical, first_shift, |tap| {
-                    &src[(row + tap) * stride + before..][..w]
-                });
-            }
-        }
+        (false, true) => filter_lines(out, w, horizontal, from(before, 0, 1), first_shift, INTERMEDIATE_BIAS),
+        (true, false) => filter_lines(
+            out,
+            w,
+            vertical,
+            from(0, before, stride),
+            first_shift,
+            INTERMEDIATE_BIAS,
+        ),
         (false, false) => {
-            for (row, line) in rows.chunks_exact_mut(w).take(need_h).enumerate() {
-                let from = &src[row * stride..][..need_w];
-                filter_line(line, horizontal, first_shift, |tap| &from[tap..tap + w]);
-            }
-            for (row, line) in out.chunks_exact_mut(w).take(h).enumerate() {
-                filter_line(line, vertical, 6, |tap| &rows[(row + tap) * w..][..w]);
-            }
+            filter_lines(&mut rows[..w * need_h], w, horizontal, from(0, 0, 1), first_shift, 0);
+            let rows = Lines {
+                samples: rows,
+                stride: w,
+                tap_step: w,
+            };
+            filter_lines(out, w, vertical, rows, 6, INTERMEDIATE_BIAS);
         }
     }
 }
 
-/// `line[i] = sum(filter[tap] * samples(tap)[i]) >> shift`.
-#[inline(always)]
-fn filter_line<'s, T: Copy + Into<i32> + 's, const N: usize>(
-    line: &mut [i16],
-    filter: &[i32; N],
+/// A 16-bit input of the filters whose value fits into an `i16`.
+pub(super) trait Sample: Copy {
+    fn signed(self) -> i16;
+}
+
+/// A sum of the first filter.
+impl Sample for i16 {
+    #[inline(always)]
+    fn signed(self) -> i16 {
+        self
+    }
+}
+
+/// A picture sample, of at most 12 bits in pictures with inter prediction.
+impl Sample for u16 {
+    #[inline(always)]
+    fn signed(self) -> i16 {
+        self as i16
+    }
+}
+
+/// Where a filter reads: the sample of a tap for a column of a row is `samples[row * stride + tap * tap_step + column]`.
+#[derive(Clone, Copy)]
+pub(super) struct Lines<'a, T> {
+    pub samples: &'a [T],
+    pub stride: usize,
+    pub tap_step: usize,
+}
+
+/// Fills the `width` wide lines of `out` with `(sum(filter[tap] * sample) >> shift) - bias`.
+fn filter_lines<T: Sample, const N: usize>(
+    out: &mut [i16],
+    width: usize,
+    filter: &[i16; N],
+    lines: Lines<T>,
     shift: u32,
-    samples: impl Fn(usize) -> &'s [T],
+    bias: i32,
 ) {
-    let mut sums = [0i32; MAX_SIDE];
-    let sums = &mut sums[..line.len()];
-    for (tap, &factor) in filter.iter().enumerate() {
-        if factor != 0 {
-            for (sum, &v) in sums.iter_mut().zip(samples(tap)) {
-                *sum += factor * v.into();
-            }
-        }
-    }
-    for (o, &sum) in line.iter_mut().zip(&*sums) {
-        *o = (sum >> shift) as i16;
+    #[cfg(target_arch = "x86_64")]
+    let done = if crate::cpu::cpu_has!("avx2") {
+        // SAFETY: AVX2 support was checked just above.
+        unsafe { super::inter_avx2::filter_columns(out, width, filter, lines, shift, bias) }
+    } else {
+        0
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let done = 0;
+    if done < width {
+        filter_columns_from(done, out, width, filter, lines, shift, bias);
     }
 }
 
+fn filter_columns_from<T: Sample, const N: usize>(
+    first: usize,
+    out: &mut [i16],
+    width: usize,
+    filter: &[i16; N],
+    lines: Lines<T>,
+    shift: u32,
+    bias: i32,
+) {
+    for (row, line) in out.chunks_exact_mut(width).enumerate() {
+        let line = &mut line[first..];
+        let mut sums = [0i32; MAX_SIDE];
+        let sums = &mut sums[..line.len()];
+        for (tap, &factor) in filter.iter().enumerate().filter(|(_, factor)| **factor != 0) {
+            let samples = &lines.samples[row * lines.stride + tap * lines.tap_step + first..][..line.len()];
+            for (sum, &v) in sums.iter_mut().zip(samples) {
+                *sum += i32::from(factor) * i32::from(v.signed());
+            }
+        }
+        for (o, &sum) in line.iter_mut().zip(&*sums) {
+            *o = ((sum >> shift) - bias) as i16;
+        }
+    }
+}
+
+#[inline(always)]
 fn write_uni(
     plane: &mut [u16],
     stride: usize,
@@ -253,11 +352,12 @@ fn write_uni(
     for (row, line) in prediction.chunks_exact(area.w).take(area.h).enumerate() {
         let out = &mut plane[(area.y + row) * stride + area.x..][..area.w];
         for (o, &p) in out.iter_mut().zip(line) {
-            *o = (((i32::from(p) * factor + round) >> shift) + offset).clamp(0, max) as u16;
+            *o = ((((i32::from(p) + INTERMEDIATE_BIAS) * factor + round) >> shift) + offset).clamp(0, max) as u16;
         }
     }
 }
 
+#[inline(always)]
 fn write_bi(
     plane: &mut [u16],
     stride: usize,
@@ -276,12 +376,85 @@ fn write_bi(
         }
         _ => ((1, 1), 1 << shift, shift + 1),
     };
+    let round = round + INTERMEDIATE_BIAS * (factors.0 + factors.1);
     let lines = first.chunks_exact(area.w).zip(second.chunks_exact(area.w));
     for (row, (a, b)) in lines.take(area.h).enumerate() {
         let out = &mut plane[(area.y + row) * stride + area.x..][..area.w];
         for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
             let sum = i32::from(a) * factors.0 + i32::from(b) * factors.1 + round;
             *o = (sum >> shift).clamp(0, max) as u16;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The samples a filter multiplies with factors of one sign are 255, so the sum before the last shift passes 16 bits.
+    #[test]
+    fn the_largest_sum_of_both_filters_is_white() {
+        let half = &LUMA[2];
+        let plane: Vec<i16> = (0..64)
+            .map(|i| if half[i / 8] * half[i % 8] > 0 { 255 } else { 0 })
+            .collect();
+        for side in [1, 4] {
+            let mut picture = vec![0; 16 * 16];
+            for (i, &v) in plane.iter().enumerate() {
+                picture[i / 8 * 16 + i % 8] = v;
+            }
+            let mut rows = vec![0; side * 8];
+            let mut out = vec![0; side];
+            let from_picture = Lines {
+                samples: &picture,
+                stride: 16,
+                tap_step: 1,
+            };
+            filter_lines(&mut rows, side, half, from_picture, 0, 0);
+            let from_rows = Lines {
+                samples: &rows,
+                stride: side,
+                tap_step: side,
+            };
+            filter_lines(&mut out, side, half, from_rows, 6, INTERMEDIATE_BIAS);
+            assert_eq!(i32::from(out[0]) + INTERMEDIATE_BIAS, 255 * (88 * 88 + 24 * 24) / 64);
+            let area = Area {
+                x: 0,
+                y: 0,
+                w: side,
+                h: 1,
+            };
+            let mut shown = vec![0; side];
+            write_uni(&mut shown, side, area, &out, None, 0, 8);
+            assert_eq!(shown[0], 255);
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_filters_like_the_plain_code() {
+        if !crate::cpu::cpu_has!("avx2") {
+            return;
+        }
+        let mut seed = 5u32;
+        let samples: Vec<i16> = (0..80 * 80)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (seed >> 20) as i16
+            })
+            .collect();
+        for (width, height) in [(2, 8), (4, 4), (6, 8), (12, 16), (16, 3), (24, 32), (64, 64)] {
+            for (filter, tap_step) in LUMA.iter().flat_map(|f| [(f, 1), (f, 80)]) {
+                let lines = Lines {
+                    samples: &samples,
+                    stride: 80,
+                    tap_step,
+                };
+                let (mut fast, mut plain) = (vec![0; width * height], vec![0; width * height]);
+                filter_lines(&mut fast, width, filter, lines, 4, INTERMEDIATE_BIAS);
+                filter_columns_from(0, &mut plain, width, filter, lines, 4, INTERMEDIATE_BIAS);
+                assert_eq!(fast, plain, "{width}x{height}, step {tap_step}");
+            }
         }
     }
 }
