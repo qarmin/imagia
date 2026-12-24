@@ -24,7 +24,7 @@ mod bmp;
 #[cfg(any(
     feature = "jxl",
     feature = "svg",
-    all(feature = "unci-compression", feature = "pipeline")
+    all(feature = "unci-compression", any(feature = "heif", feature = "avif"))
 ))]
 pub(crate) mod brotli;
 #[cfg(feature = "dds")]
