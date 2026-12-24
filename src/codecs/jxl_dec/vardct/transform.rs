@@ -214,7 +214,7 @@ const EMPTY_TWIDDLES: OnceLock<Vec<f32>> = OnceLock::new();
 static TWIDDLES: [OnceLock<Vec<f32>>; TWIDDLE_SLOTS] = [EMPTY_TWIDDLES; TWIDDLE_SLOTS];
 
 /// `1 / (sqrt(2) cos(pi (2i + 1) / (2n)))` for `i < n / 2`, the weights that turn the odd half of an inverse DCT of size `n` into one of size `n / 2`.
-fn twiddles(n: usize) -> &'static [f32] {
+pub(crate) fn twiddles(n: usize) -> &'static [f32] {
     TWIDDLES[n.trailing_zeros() as usize].get_or_init(|| {
         (0..n / 2)
             .map(|i| {

@@ -1,30 +1,54 @@
-//! Block layout (8x8, 16x16 and 32x32 DCTs chosen by a rate distortion estimate), quantised coefficients and their entropy coding tokens.
+//! Block layout (8x8, 16x16 and 32x32 DCTs and the transforms of a single block, chosen by a rate distortion estimate), quantised coefficients and their entropy coding tokens.
 
 use super::{
-    COEFF_FREQ_CONTEXT, COEFF_NUM_NONZERO_CONTEXT, GROUP_BLOCKS, Planes, Quantiser, dequantise, entropy::pack_signed,
+    COEFF_FREQ_CONTEXT, COEFF_NUM_NONZERO_CONTEXT, GROUP_BLOCKS, Planes, Quantiser,
+    dct::{BLOCK, forward_dct, product},
+    dequantise,
+    entropy::pack_signed,
     quantise,
 };
 use crate::{
     codecs::jxl_dec::vardct::{
         hf_pass::natural_order,
-        transform::{TransformType, fdct_2d, lf_from_llf},
+        transform::{TransformType, idct_2d, inverse_transform, lf_from_llf},
     },
     prelude::*,
+    sync::OnceLock,
 };
 
 /// Weight of one bit against the squared error in quantiser steps (about the slope of the rate distortion curve of a uniform quantiser) when a block size is chosen.
-const LAMBDA: f32 = 0.08;
+const LAMBDA: f32 = 0.05;
 /// Estimated bits of a zero coefficient.
 const ZERO_BITS: f32 = 0.1;
 const NONZERO_BITS: f32 = 2.5;
+/// Estimated bits of a block below which it has no coefficients, so that no other transform can be better.
+const EMPTY_BLOCK_BITS: f32 = 20.0;
+/// How much cheaper another transform has to be than the 8x8 DCT, whose neighbours can still be merged.
+const SMALL_TRANSFORM_PENALTY: f32 = 1.1;
+/// Blocks are not merged when that makes the squared error of the samples this many times larger: the steps of the large transforms are made for smooth content.
+const MAX_ERROR_GROWTH: f32 = 3.0;
 
-pub(super) const SUPPORTED: [TransformType; 3] = [TransformType::Dct8, TransformType::Dct16, TransformType::Dct32];
+const SMALL: [TransformType; 9] = [
+    TransformType::Dct4,
+    TransformType::Dct4x8,
+    TransformType::Dct8x4,
+    TransformType::Dct2,
+    TransformType::Hornuss,
+    TransformType::Afv0,
+    TransformType::Afv1,
+    TransformType::Afv2,
+    TransformType::Afv3,
+];
+const LARGE: [TransformType; 3] = [TransformType::Dct8, TransformType::Dct16, TransformType::Dct32];
+
+pub(super) fn supported() -> impl Iterator<Item = TransformType> {
+    LARGE.into_iter().chain(SMALL)
+}
 
 pub(super) struct VarBlock {
     pub x: usize,
     pub y: usize,
     pub kind: TransformType,
-    pub mul: u32,
     /// Quantised coefficients per channel in the layout of the transform (row-major, `8 * width` per row); the low frequency corner is left zero.
     pub ac: [Vec<i32>; 3],
 }
@@ -41,18 +65,92 @@ fn side(kind: TransformType) -> usize {
     8 * kind.size_in_blocks().0
 }
 
-/// Forward transform of the region of `kind` at cell (`x`, `y`), per channel, in the layout the decoder expects.
-fn forward(xyb: &Planes, kind: TransformType, x: usize, y: usize) -> [Vec<f32>; 3] {
-    let n = side(kind);
-    core::array::from_fn(|c| {
-        let mut buf = vec![0f32; n * n];
-        for row in 0..n {
-            let start = (y * 8 + row) * xyb.stride + x * 8;
-            buf[row * n..(row + 1) * n].copy_from_slice(&xyb.data[c][start..start + n]);
+type Matrix = [[f32; BLOCK]; BLOCK];
+
+/// A transform of one 8x8 block as products of a row vector with a matrix.
+struct SmallTransform {
+    kind: TransformType,
+    /// One row of coefficients per sample.
+    forward: Matrix,
+    /// One row of samples per coefficient.
+    inverse: Matrix,
+}
+
+/// Gauss-Jordan elimination with row pivots.
+fn invert(matrix: &Matrix) -> Matrix {
+    let mut rows: Vec<Vec<f64>> = matrix
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let identity = (0..BLOCK).map(|j| f64::from(u8::from(i == j)));
+            row.iter().map(|&v| f64::from(v)).chain(identity).collect()
+        })
+        .collect();
+    for column in 0..BLOCK {
+        let pivot = (column..BLOCK)
+            .max_by(|&a, &b| rows[a][column].abs().total_cmp(&rows[b][column].abs()))
+            .unwrap_or(column);
+        rows.swap(column, pivot);
+        let scale = 1.0 / rows[column][column];
+        for v in &mut rows[column] {
+            *v *= scale;
         }
-        fdct_2d(&mut buf, n, n, n);
-        buf
+        let source = rows[column].clone();
+        for (_, row) in rows.iter_mut().enumerate().filter(|(i, _)| *i != column) {
+            let factor = row[column];
+            for (v, s) in row.iter_mut().zip(&source) {
+                *v -= factor * s;
+            }
+        }
+    }
+    core::array::from_fn(|i| core::array::from_fn(|j| rows[i][BLOCK + j] as f32))
+}
+
+fn small_transforms() -> &'static [SmallTransform] {
+    static TRANSFORMS: OnceLock<Vec<SmallTransform>> = OnceLock::new();
+    TRANSFORMS.get_or_init(|| {
+        SMALL
+            .iter()
+            .map(|&kind| {
+                let inverse = core::array::from_fn(|i| {
+                    let mut samples = [0f32; BLOCK];
+                    samples[i] = 1.0;
+                    inverse_transform(kind, &mut samples, 8);
+                    samples
+                });
+                SmallTransform {
+                    kind,
+                    forward: invert(&inverse),
+                    inverse,
+                }
+            })
+            .collect()
     })
+}
+
+type Samples = [Vec<f32>; 3];
+
+/// The samples of the region of `side` by `side` samples at cell (`x`, `y`), per channel.
+fn region(xyb: &Planes, side: usize, x: usize, y: usize) -> Samples {
+    xyb.data.each_ref().map(|plane| {
+        let mut out = Vec::with_capacity(side * side);
+        for row in y * 8..y * 8 + side {
+            out.extend_from_slice(&plane[row * xyb.stride + x * 8..][..side]);
+        }
+        out
+    })
+}
+
+/// Forward transform of the samples of a block, in the layout the decoder expects.
+fn forward(mut samples: Samples, kind: TransformType) -> Samples {
+    if let Some(small) = small_transforms().iter().find(|t| t.kind == kind) {
+        samples.map(|plane| product(&plane.as_chunks().0[0], &small.forward).to_vec())
+    } else {
+        for plane in &mut samples {
+            forward_dct(plane, side(kind));
+        }
+        samples
+    }
 }
 
 fn in_corner(kind: TransformType, index: usize) -> bool {
@@ -60,80 +158,161 @@ fn in_corner(kind: TransformType, index: usize) -> bool {
     index / n < blocks && index % n < blocks
 }
 
-/// Rate and distortion (in units of the quantiser step) of the coefficients outside the low frequency corner.
-fn cost_of(coefficients: &[Vec<f32>; 3], kind: TransformType, steps: &[Vec<f32>; 3], mul: f32) -> f32 {
-    let mut cost = 0.0;
-    for c in 0..3 {
-        for (i, (&v, &step)) in coefficients[c].iter().zip(&steps[c]).enumerate() {
-            if in_corner(kind, i) {
-                continue;
-            }
-            let step = step / mul;
-            let q = quantise(v, step, c);
-            let a = v.abs() / step;
-            if q == 0 {
-                cost += a.powi(2) + LAMBDA * ZERO_BITS;
-            } else {
-                let error = a - dequantise(q, c).abs();
-                cost += error * error + LAMBDA * (NONZERO_BITS + 2.0 * (q.abs() as f32).log2());
-            }
-        }
+/// Of the coefficients outside the low frequency corner.
+struct Cost {
+    /// In bits.
+    rate: f32,
+    /// Squared error in quantiser steps of the transform, weighted with the visibility of the cells it falls into.
+    distortion: f32,
+    /// The same for the samples, in steps of the 8x8 DCT.
+    error: f32,
+}
+
+impl Cost {
+    fn total(&self) -> f32 {
+        self.distortion + LAMBDA * self.rate
     }
-    cost
+}
+
+/// Cost and sample error of a region.
+#[derive(Clone, Copy)]
+struct Choice {
+    cost: f32,
+    error: f32,
 }
 
 struct Chooser<'a> {
     xyb: &'a Planes,
     q: &'a Quantiser,
-    mul: &'a [u32],
+    visibility: &'a [f32],
     cells: (usize, usize),
 }
 
 impl Chooser<'_> {
-    fn mean_mul(&self, x: usize, y: usize, size: usize) -> f32 {
-        let mut sum = 0.0;
-        for dy in 0..size {
-            for dx in 0..size {
-                sum += self.mul[(y + dy) * self.cells.0 + x + dx] as f32;
+    fn cost(&self, samples: &Samples, kind: TransformType, x: usize, y: usize) -> Cost {
+        let n = side(kind);
+        let size = n / 8;
+        let steps = self.q.steps(kind);
+        let coefficients = forward(samples.clone(), kind);
+        let visible = |i: usize| self.visibility[(y + i / size) * self.cells.0 + x + i % size];
+        let mut cost = Cost {
+            rate: 0.0,
+            distortion: 0.0,
+            error: 0.0,
+        };
+        let mut luma = vec![0f32; n * n];
+        for c in [1, 0, 2] {
+            let mut errors = vec![0f32; n * n];
+            let mut total = 0f32;
+            for (i, (&v, &step)) in coefficients[c].iter().zip(&steps[c]).enumerate() {
+                if in_corner(kind, i) {
+                    continue;
+                }
+                let v = if c == 2 { v - luma[i] } else { v };
+                let q = quantise(v, step, c);
+                let a = v / step;
+                cost.rate += if q == 0 {
+                    ZERO_BITS
+                } else {
+                    NONZERO_BITS + 2.0 * (q.abs() as f32).log2()
+                };
+                let decoded = if q == 0 { 0.0 } else { dequantise(q, c) };
+                if c == 1 {
+                    luma[i] = decoded * step;
+                }
+                errors[i] = a - decoded;
+                total += errors[i] * errors[i];
             }
+            if total == 0.0 {
+                continue;
+            }
+            if size == 1 {
+                cost.distortion += total * visible(0);
+                for (e, step) in errors.iter_mut().zip(&steps[c]) {
+                    *e *= step;
+                }
+                let squared = |values: &[f32]| values.iter().map(|e| e * e).sum::<f32>();
+                let squared = match small_transforms().iter().find(|t| t.kind == kind) {
+                    Some(small) => squared(&product(&errors.as_chunks().0[0], &small.inverse)) / BLOCK as f32,
+                    None => squared(&errors),
+                };
+                cost.error += squared * visible(0) / self.q.reference[c];
+                continue;
+            }
+            let squared = errors.iter().zip(&steps[c]).map(|(e, s)| (e * s).powi(2)).sum::<f32>();
+            let squared = squared * (size * size) as f32 / self.q.reference[c];
+            idct_2d(&mut errors, n, n, n);
+            let energy = |cell: usize| {
+                let (x, y) = (cell % size * 8, cell / size * 8);
+                let rows = (y..y + 8).map(|row| errors[row * n + x..][..8].iter().map(|v| v * v).sum::<f32>());
+                rows.sum::<f32>()
+            };
+            let (mut seen, mut all) = (0f32, 0f32);
+            for cell in 0..size * size {
+                let energy = energy(cell);
+                all += energy;
+                seen += energy * visible(cell);
+            }
+            cost.distortion += total * seen / all;
+            cost.error += squared * seen / all;
         }
-        sum / (size * size) as f32
+        cost
     }
 
-    fn cost(&self, kind: TransformType, x: usize, y: usize) -> f32 {
-        let size = kind.size_in_blocks().0;
-        cost_of(
-            &forward(self.xyb, kind, x, y),
-            kind,
-            self.q.steps(kind),
-            self.mean_mul(x, y, size),
-        )
+    /// The best transform of a single block. The transforms are compared by the error of the samples, because their quantiser steps have no common scale.
+    fn best_small(&self, x: usize, y: usize) -> (TransformType, Choice) {
+        let samples = region(self.xyb, 8, x, y);
+        let dct = self.cost(&samples, TransformType::Dct8, x, y);
+        let choice = |factor: f32, error: f32| Choice {
+            cost: dct.total() * factor,
+            error,
+        };
+        let mut best = (TransformType::Dct8, choice(1.0, dct.error));
+        if dct.rate < EMPTY_BLOCK_BITS {
+            return best;
+        }
+        let by_samples = |cost: &Cost| cost.error + LAMBDA * cost.rate;
+        for kind in SMALL {
+            let cost = self.cost(&samples, kind, x, y);
+            let choice = choice(
+                SMALL_TRANSFORM_PENALTY * by_samples(&cost) / by_samples(&dct),
+                cost.error,
+            );
+            if choice.cost < best.1.cost {
+                best = (kind, choice);
+            }
+        }
+        best
     }
 
     /// Cheapest tiling of the `size` by `size` cell region at (`x`, `y`).
-    fn best(&self, x: usize, y: usize, size: usize, out: &mut Vec<(usize, usize, TransformType)>) -> f32 {
+    fn best(&self, x: usize, y: usize, size: usize, out: &mut Vec<(usize, usize, TransformType)>) -> Choice {
         let kind = match size {
             1 => {
-                return {
-                    out.push((x, y, TransformType::Dct8));
-                    self.cost(TransformType::Dct8, x, y)
-                };
+                let (kind, choice) = self.best_small(x, y);
+                out.push((x, y, kind));
+                return choice;
             }
             2 => TransformType::Dct16,
             _ => TransformType::Dct32,
         };
         let half = size / 2;
         let mark = out.len();
-        let mut split = 0.0;
+        let mut split = Choice { cost: 0.0, error: 0.0 };
         for (dx, dy) in [(0, 0), (half, 0), (0, half), (half, half)] {
-            split += self.best(x + dx, y + dy, half, out);
+            let part = self.best(x + dx, y + dy, half, out);
+            split.cost += part.cost;
+            split.error += part.error;
         }
         if x + size <= self.cells.0 && y + size <= self.cells.1 {
-            let whole = self.cost(kind, x, y);
-            if whole < split {
+            let whole = self.cost(&region(self.xyb, size * 8, x, y), kind, x, y);
+            if whole.total() < split.cost && whole.error <= MAX_ERROR_GROWTH * split.error {
                 out.truncate(mark);
                 out.push((x, y, kind));
-                return whole;
+                return Choice {
+                    cost: whole.total(),
+                    error: whole.error,
+                };
             }
         }
         split
@@ -164,10 +343,15 @@ fn choose_layout(
     xyb: &Planes,
     cells: (usize, usize),
     q: &Quantiser,
-    mul: &[u32],
+    visibility: &[f32],
     threads: usize,
 ) -> Vec<(usize, usize, TransformType)> {
-    let chooser = Chooser { xyb, q, mul, cells };
+    let chooser = Chooser {
+        xyb,
+        q,
+        visibility,
+        cells,
+    };
     let rows: Vec<usize> = (0..cells.1).step_by(4).collect();
     let mut layout: Vec<(usize, usize, TransformType)> = crate::threading::map_parallel(&rows, threads, |&ry| {
         let mut part = Vec::new();
@@ -187,26 +371,23 @@ pub(super) fn transform_blocks(
     xyb: &Planes,
     cells: (usize, usize),
     q: &Quantiser,
-    mul: &[u32],
+    visibility: &[f32],
     threads: usize,
 ) -> Coefficients {
     let (bw, bh) = cells;
-    let layout = choose_layout(xyb, cells, q, mul, threads);
+    let layout = choose_layout(xyb, cells, q, visibility, threads);
     let mut dc = [vec![0i32; bw * bh], vec![0i32; bw * bh], vec![0i32; bw * bh]];
     let mut owner = vec![0usize; bw * bh];
     let mut blocks = Vec::with_capacity(layout.len());
     for (index, &(x, y, kind)) in layout.iter().enumerate() {
         let size = kind.size_in_blocks().0;
         let n = side(kind);
-        let mut coefficients = forward(xyb, kind, x, y);
-        let mut mean = 0.0;
+        let mut coefficients = forward(region(xyb, n, x, y), kind);
         for dy in 0..size {
             for dx in 0..size {
                 owner[(y + dy) * bw + x + dx] = index;
-                mean += mul[(y + dy) * bw + x + dx] as f32;
             }
         }
-        let block_mul = ((mean / (size * size) as f32).round() as u32).max(1);
 
         let lf: [Vec<f32>; 3] = core::array::from_fn(|c| {
             let mut corner = vec![0f32; size * size];
@@ -234,7 +415,7 @@ pub(super) fn transform_blocks(
             if in_corner(kind, pos) {
                 continue;
             }
-            let step = |c: usize| steps[c][pos] / block_mul as f32;
+            let step = |c: usize| steps[c][pos];
             let qy = quantise(coefficients[1][pos], step(1), 1);
             let qx = quantise(coefficients[0][pos], step(0), 0);
             let y_deq = dequantise(qy, 1) * step(1);
@@ -244,13 +425,7 @@ pub(super) fn transform_blocks(
             ac[1][pos] = qy;
             ac[2][pos] = qb;
         }
-        blocks.push(VarBlock {
-            x,
-            y,
-            kind,
-            mul: block_mul,
-            ac,
-        });
+        blocks.push(VarBlock { x, y, kind, ac });
     }
     Coefficients { dc, blocks, owner }
 }

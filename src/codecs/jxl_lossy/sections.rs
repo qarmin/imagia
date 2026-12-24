@@ -102,7 +102,13 @@ fn dc_tree() -> modular::Tree {
     split_channel(1, by_error(), split_channel(0, by_error(), by_error()))
 }
 
-pub(super) fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize) -> BitSink {
+pub(super) fn lf_group(
+    coeffs: &Coefficients,
+    blocks: (usize, usize),
+    block_mul: u32,
+    index: usize,
+    per_row: usize,
+) -> BitSink {
     let (bw, bh) = blocks;
     let (x0, y0) = ((index % per_row) * LF_GROUP_BLOCKS, (index / per_row) * LF_GROUP_BLOCKS);
     let (w, h) = (LF_GROUP_BLOCKS.min(bw - x0), LF_GROUP_BLOCKS.min(bh - y0));
@@ -137,7 +143,7 @@ pub(super) fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usi
             let block = &coeffs.blocks[coeffs.owner[(y0 + y) * bw + x0 + x]];
             if (block.x, block.y) == (x0 + x, y0 + y) {
                 kinds.push(block.kind.type_id());
-                multipliers.push(block.mul as i32 - 1);
+                multipliers.push(block_mul as i32 - 1);
             }
         }
     }

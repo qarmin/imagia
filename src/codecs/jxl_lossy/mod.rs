@@ -1,9 +1,10 @@
-//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 transforms, XYB colour, a global quantiser with a multiplier per block, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
+//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 DCTs and the small transforms of 8x8 blocks, XYB colour, one quantiser for all blocks, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
 
 use crate::prelude::*;
 mod ans_enc;
 mod bits;
 mod blocks;
+mod dct;
 mod entropy;
 pub(crate) mod icc;
 pub(crate) mod lossless;
@@ -21,10 +22,7 @@ use crate::{
     codecs::{
         jxl_dec::{
             headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES},
-            vardct::{
-                dequant::DequantMatrices,
-                transform::{TransformType, fdct_2d},
-            },
+            vardct::{dequant::DequantMatrices, transform::TransformType},
         },
         jxl_sequence::FramePlace,
     },
@@ -47,14 +45,13 @@ const COEFF_NUM_NONZERO_CONTEXT: [u32; 63] = [
 ];
 const QUANT_SCALE: f32 = 50000.0;
 const MAX_GLOBAL_SCALE: u32 = 60000;
-const X_QM_SCALE: u32 = 1;
-const B_QM_SCALE: u32 = 1;
-const AQ_STRENGTH: f32 = 0.4;
-const AQ_LEVEL: f32 = 0.12;
+/// Quantiser scales of the X and B channels, each step 25 percent finer; 2 is neutral.
+const X_QM_SCALE: u32 = 2;
+const B_QM_SCALE: u32 = 3;
+const MASKING_STRENGTH: f32 = 1.5;
 const DC_QUANT_FACTOR: u32 = 4;
 const EPF_SHARPNESS: i32 = 4;
-const LUMA_ZERO_THRESHOLD: f32 = 0.62;
-const CHROMA_ZERO_THRESHOLD: f32 = 0.9;
+const ZERO_THRESHOLD: f32 = 0.58;
 
 /// Distance (butteraugli style, 1 is visually lossless) for a quality from 0 to 100, as cjxl maps it.
 fn distance(quality: u8) -> f32 {
@@ -182,21 +179,22 @@ fn inverse_gaborish(target: &[f32], stride: usize, rows: usize) -> Vec<f32> {
 
 struct Quantiser {
     lf_step: [f32; 3],
-    /// Quantiser step of every coefficient of the supported transforms per channel (before the block multiplier), in the layout of the transform.
+    /// Quantiser step of every coefficient of the supported transforms per channel (with the multiplier of the blocks), in the layout of the transform.
     ac_steps: Vec<(TransformType, [Vec<f32>; 3])>,
+    /// Mean square step of the 8x8 DCT per channel.
+    reference: [f32; 3],
 }
 
 impl Quantiser {
-    fn new(global_scale: u32, dc_quant: u32) -> Result<Self> {
+    fn new(global_scale: u32, block_mul: u32, dc_quant: u32) -> Result<Self> {
         let matrices = DequantMatrices::defaults()?;
         let qm = [
             0.8f32.powi(X_QM_SCALE as i32 - 2),
             1.0,
             0.8f32.powi(B_QM_SCALE as i32 - 2),
         ];
-        let ac_steps = blocks::SUPPORTED
-            .iter()
-            .map(|&kind| {
+        let ac_steps = blocks::supported()
+            .map(|kind| {
                 let steps = core::array::from_fn(|c| {
                     let weights = if kind.need_transpose() {
                         matrices.get_transposed(c, kind)
@@ -205,7 +203,7 @@ impl Quantiser {
                     };
                     weights
                         .iter()
-                        .map(|w| w * 65536.0 / global_scale as f32 * qm[c])
+                        .map(|w| w * 65536.0 / global_scale as f32 / block_mul as f32 * qm[c])
                         .collect()
                 });
                 (kind, steps)
@@ -214,7 +212,14 @@ impl Quantiser {
         let m_lf = [1.0f32 / 32.0, 1.0 / 4.0, 1.0 / 2.0];
         let lf_step =
             m_lf.map(|m| (f64::from(m) * 512.0 / (u64::from(global_scale) * u64::from(dc_quant)) as f64) as f32);
-        Ok(Self { lf_step, ac_steps })
+        let mut quantiser = Self {
+            lf_step,
+            ac_steps,
+            reference: [0.0; 3],
+        };
+        let steps = quantiser.steps(TransformType::Dct8);
+        quantiser.reference = core::array::from_fn(|c| steps[c][1..].iter().map(|s| s * s).sum::<f32>() / 63.0);
+        Ok(quantiser)
     }
 
     fn steps(&self, kind: TransformType) -> &[Vec<f32>; 3] {
@@ -228,7 +233,6 @@ impl Quantiser {
 }
 
 const BASE_BLOCK_MUL: u32 = 32;
-const MAX_BLOCK_MUL: u32 = 255;
 
 fn dequantise(q: i32, c: usize) -> f32 {
     let bias = DEFAULT_QUANT_BIASES[c];
@@ -242,11 +246,7 @@ fn dequantise(q: i32, c: usize) -> f32 {
 
 fn quantise(value: f32, step: f32, c: usize) -> i32 {
     let a = value.abs() / step;
-    if a < if c == 1 {
-        LUMA_ZERO_THRESHOLD
-    } else {
-        CHROMA_ZERO_THRESHOLD
-    } {
+    if a < ZERO_THRESHOLD {
         return 0;
     }
     let base = a.round() as i32;
@@ -261,10 +261,9 @@ fn quantise(value: f32, step: f32, c: usize) -> i32 {
     if value < 0.0 { -best } else { best }
 }
 
-/// Quantisation multiplier per block: busy blocks (large AC energy in Y) are quantised coarser, flat ones finer.
-fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32> {
+/// Mean magnitude of the AC coefficients of the Y channel per 8x8 block.
+fn block_activity(xyb: &Planes, blocks: (usize, usize)) -> Vec<f32> {
     let (bw, bh) = blocks;
-    let alpha = AQ_STRENGTH;
     let mut activity = Vec::with_capacity(bw * bh);
     let mut buf = [0f32; 64];
     for by in 0..bh {
@@ -273,33 +272,26 @@ fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32
                 let row = (by * 8 + y) * xyb.stride + bx * 8;
                 buf[y * 8..y * 8 + 8].copy_from_slice(&xyb.data[1][row..row + 8]);
             }
-            fdct_2d(&mut buf, 8, 8, 8);
+            dct::forward_dct(&mut buf, 8);
             activity.push(buf[1..].iter().map(|v| v.abs()).sum::<f32>() / 63.0 + 1e-3);
         }
     }
-    let smooth: Vec<f32> = (0..bw * bh)
-        .map(|i| {
-            let (x, y) = (i % bw, i / bw);
-            let (mut sum, mut n) = (0.0, 0.0);
-            for yy in y.saturating_sub(1)..(y + 2).min(bh) {
-                for xx in x.saturating_sub(1)..(x + 2).min(bw) {
-                    sum += activity[yy * bw + xx];
-                    n += 1.0;
-                }
+    activity
+}
+
+/// How visible an error is in each cell, relative to the geometric mean of its 4 by 4 cell region.
+fn masking(activity: &[f32], (bw, bh): (usize, usize)) -> Vec<f32> {
+    let mut weights = vec![1f32; activity.len()];
+    for ry in (0..bh).step_by(4) {
+        for rx in (0..bw).step_by(4) {
+            let cells = || (ry..(ry + 4).min(bh)).flat_map(|y| (rx..(rx + 4).min(bw)).map(move |x| y * bw + x));
+            let mean = cells().map(|i| activity[i].ln()).sum::<f32>() / cells().count() as f32;
+            for i in cells() {
+                weights[i] = ((mean - activity[i].ln()) * MASKING_STRENGTH).exp();
             }
-            sum / n
-        })
-        .collect();
-    let mean_log = smooth.iter().map(|a| a.ln()).sum::<f32>() / smooth.len() as f32;
-    let level = AQ_LEVEL;
-    smooth
-        .iter()
-        .map(|a| {
-            let log_factor = (mean_log - a.ln()) * alpha;
-            let log_factor = (log_factor / level).round() * level;
-            ((base as f32 * log_factor.exp()).round() as u32).clamp(1, MAX_BLOCK_MUL)
-        })
-        .collect()
+        }
+    }
+    weights
 }
 
 fn quantise_dc(value: f32, step: f32) -> i32 {
@@ -359,10 +351,10 @@ pub(crate) fn encode_frame(
     let base_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(BASE_BLOCK_MUL as f32) as u32;
     let global_scale = (scale / base_mul as f32).round() as u32;
     let dc_quant = DC_QUANT_FACTOR * base_mul;
-    let quantiser = Quantiser::new(global_scale, dc_quant)?;
+    let quantiser = Quantiser::new(global_scale, base_mul, dc_quant)?;
     let xyb = to_xyb(planes, w, h, bits, blocks, threads);
-    let mul = block_multipliers(&xyb, blocks, base_mul);
-    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &mul, threads);
+    let activity = block_activity(&xyb, blocks);
+    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &masking(&activity, blocks), threads);
 
     let groups = (w.div_ceil(256), h.div_ceil(256));
     let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));
@@ -396,7 +388,7 @@ pub(crate) fn encode_frame(
 
     let global = lf_global(global_scale, dc_quant, alpha.as_ref());
     let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
-        .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0))
+        .map(|i| lf_group(&coeffs, blocks, base_mul, i, lf_groups.0))
         .collect();
 
     if groups.0 * groups.1 == 1 {

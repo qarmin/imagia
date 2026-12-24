@@ -36,6 +36,45 @@ fn smooth_picture(w: usize, h: usize) -> Image {
     Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap()
 }
 
+/// Every sample is a ramp that wraps around, so there are hard edges in every block.
+fn sawtooth(side: u32) -> Image {
+    let pixels = (0..side * side).flat_map(|i| {
+        let (x, y) = (i % side, i / side);
+        [x * 17 + y * 5, x * 9 + y * 13, x * 3 + y * 31].map(|v| v as u8)
+    });
+    Image::from_u8(side, side, ColorType::Rgb, pixels.collect()).unwrap()
+}
+
+/// Thin lines, small squares and corners on a flat ground, which the transforms of a single block are made for.
+fn drawing(side: u32) -> Image {
+    let pixels = (0..side * side).flat_map(|i| {
+        let (x, y) = (i % side, i / side);
+        if (x + 2 * y).is_multiple_of(37) || x == 45 || y == 90 {
+            [20, 20, 30]
+        } else if x % 29 < 3 && y % 23 < 3 {
+            [200, 30, 40]
+        } else if x > 100 && y > 100 {
+            [40, 120, 200]
+        } else {
+            [245, 245, 240]
+        }
+    });
+    Image::from_u8(side, side, ColorType::Rgb, pixels.collect()).unwrap()
+}
+
+/// `cjxl -d 0.3 -e 3` 0.11.1 writes this picture with 27.8 dB in 7756 bytes.
+#[test]
+fn hard_edges_are_not_blurred() {
+    let image = sawtooth(67);
+    let bytes = image.encode(Encode::JxlLossy { quality: 95 }).unwrap();
+    let quality = psnr(&image, &Decode::new(&bytes).run().unwrap());
+    assert!(
+        quality > 28.0 && bytes.len() < 8000,
+        "{quality} dB in {} bytes",
+        bytes.len()
+    );
+}
+
 fn psnr(a: &Image, b: &Image) -> f64 {
     let (a, b) = (a.samples_u16(), b.samples_u16());
     assert_eq!(a.len(), b.len());
@@ -78,14 +117,16 @@ fn djxl_agrees_with_our_decoder() {
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/jxl_lossy");
     std::fs::create_dir_all(&dir).unwrap();
-    for (w, h, smooth) in [
-        (203usize, 141usize, false),
-        (300, 20, false),
-        (17, 300, false),
-        (300, 270, true),
-        (131, 77, true),
+    for (image, smooth) in [
+        (picture(203, 141), false),
+        (picture(300, 20), false),
+        (picture(17, 300), false),
+        (sawtooth(67), false),
+        (drawing(160), false),
+        (smooth_picture(300, 270), true),
+        (smooth_picture(131, 77), true),
     ] {
-        let image = if smooth { smooth_picture(w, h) } else { picture(w, h) };
+        let (w, h) = (image.width(), image.height());
         let bytes = image.encode(Encode::JxlLossy { quality: 75 }).unwrap();
         let (jxl, png) = (dir.join(format!("{w}x{h}.jxl")), dir.join(format!("{w}x{h}.png")));
         std::fs::write(&jxl, &bytes).unwrap();
