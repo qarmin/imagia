@@ -1205,9 +1205,7 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
 fn old_jpeg_stream<'a>(ifd: &Ifd, bytes: &'a [u8]) -> Option<Result<&'a [u8]>> {
     let start = usize::try_from(ifd.int(513)?).ok()?;
     let end = match ifd.int(514).and_then(|v| usize::try_from(v).ok()) {
-        Some(len) => start
-            .checked_add(len)
-            .ok_or_else(|| corrupt("bad JPEG length")),
+        Some(len) => start.checked_add(len).ok_or_else(|| corrupt("bad JPEG length")),
         None => Ok(bytes.len()),
     };
     Some(end.and_then(|end| {

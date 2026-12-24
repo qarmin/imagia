@@ -69,7 +69,11 @@ fn without_data_offsets(bytes: &[u8]) -> Option<Vec<u8>> {
     }
     let short = |at: usize| {
         let b = [bytes[at], bytes[at + 1]];
-        if little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }
+        if little {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        }
     };
     let long = |at: usize| {
         let (a, b) = (usize::from(short(at)), usize::from(short(at + 2)));
@@ -80,7 +84,11 @@ fn without_data_offsets(bytes: &[u8]) -> Option<Vec<u8>> {
     for entry in 0..usize::from(short(directory)) {
         let at = directory + 2 + entry * 12;
         if matches!(short(at), 273 | 324) {
-            out[at..at + 2].copy_from_slice(&if little { UNKNOWN_TAG.to_le_bytes() } else { UNKNOWN_TAG.to_be_bytes() });
+            out[at..at + 2].copy_from_slice(&if little {
+                UNKNOWN_TAG.to_le_bytes()
+            } else {
+                UNKNOWN_TAG.to_be_bytes()
+            });
         }
     }
     Some(out)
