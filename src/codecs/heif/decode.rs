@@ -5,6 +5,10 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(not(feature = "rayon"))]
 use std::sync::mpsc;
 
+mod alpha;
+
+use alpha::transform16;
+
 use crate::codecs::heif::{
     container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample, UncC},
     convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
@@ -176,55 +180,36 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     }
 
     fn decode_rgba16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
-        let wide = if let Some(source) = self.transformed_source(item, depth) {
-            self.decode_rgba16(source, depth + 1)?
+        let detached = self.detached_alpha(item, depth);
+        let (wide, has_alpha) = if let Some(source) = self.rgba_source(item, depth) {
+            (self.decode_rgba16(source, depth + 1)?, false)
         } else if &item.item_type == b"iovl" {
-            self.decode_overlay16(item, depth)?
+            (self.decode_overlay16(item, depth)?, false)
         } else {
-            let planes = self.decode_item(item, depth)?;
-            let mut wide = yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref());
-            if planes.alpha.is_some() && self.container.references_from(item.id, *b"prem").next().is_some() {
-                unpremultiply16(&mut wide.data);
-            }
-            wide
+            let planes = self.decode_planes(item, depth, detached.is_none())?;
+            (
+                yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref()),
+                planes.alpha.is_some(),
+            )
         };
-        let split = |shift: u32| RgbaImage {
-            width: wide.width,
-            height: wide.height,
-            data: wide.data.iter().map(|&v| (v >> shift) as u8).collect(),
-        };
-        let props: Vec<&Property> = self.container.item_properties(item).map(|(p, _)| p).collect();
-        let high = apply_transformative_properties(split(8), props.iter().copied())?;
-        let low = apply_transformative_properties(split(0), props.iter().copied())?;
-        let data = high
-            .data
-            .iter()
-            .zip(&low.data)
-            .map(|(&h, &l)| u16::from(h) << 8 | u16::from(l))
-            .collect();
-        Ok(RgbaImage16 {
-            width: high.width,
-            height: high.height,
-            data,
-        })
+        let mut wide = transform16(wide, self.transforms(item))?;
+        if let Some(alpha) = detached {
+            self.attach_alpha16(&mut wide, item, alpha, depth)?;
+        }
+        if (has_alpha || detached.is_some()) && self.is_premultiplied(item) {
+            unpremultiply16(&mut wide.data);
+        }
+        Ok(wide)
+    }
+
+    fn is_premultiplied(&self, item: &Item) -> bool {
+        self.container.references_from(item.id, *b"prem").next().is_some()
     }
 
     fn decode_overlay16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
-        if depth > 0 {
-            return Err(Error::Invalid("nested derived images"));
-        }
-        let ids: Vec<u32> = self.container.references_from(item.id, *b"dimg").collect();
-        if ids.len() > self.limits.max_grid_tiles {
-            return Err(Error::LimitExceeded("overlay layers"));
-        }
-        let info = OverlayInfo::parse(&self.container.item_data(item)?, ids.len())?;
-        self.check_size(info.width, info.height)?;
+        let (info, layers) = self.overlay_layers(item, depth)?;
         let mut canvas = overlay::canvas16(&info);
-        for (id, &offset) in ids.into_iter().zip(&info.offsets) {
-            let layer = self
-                .container
-                .item(id)
-                .ok_or(Error::Invalid("missing overlay layer item"))?;
+        for (layer, &offset) in layers.into_iter().zip(&info.offsets) {
             overlay::paint16(&mut canvas, &self.decode_rgba16(layer, depth + 1)?, offset);
         }
         Ok(canvas)
@@ -271,34 +256,38 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// Full RGBA picture of an item: derived overlays are composed in RGBA, coded and grid items go through YUV.
     fn decode_rgba(&self, item: &Item, depth: u8) -> Result<RgbaImage> {
-        let rgba = if let Some(source) = self.transformed_source(item, depth) {
-            self.decode_rgba(source, depth + 1)?
+        let detached = self.detached_alpha(item, depth);
+        let (rgba, has_alpha) = if let Some(source) = self.rgba_source(item, depth) {
+            (self.decode_rgba(source, depth + 1)?, false)
         } else if &item.item_type == b"iovl" {
-            self.decode_overlay(item, depth)?
+            (self.decode_overlay(item, depth)?, false)
         } else {
-            let planes = self.decode_item(item, depth)?;
-            let mut rgba = yuv_to_rgba_threaded(&planes.yuv, planes.alpha.as_ref(), self.worker_threads());
-            if planes.alpha.is_some() && self.container.references_from(item.id, *b"prem").next().is_some() {
-                unpremultiply(&mut rgba.data);
-            }
-            rgba
+            let planes = self.decode_planes(item, depth, detached.is_none())?;
+            let rgba = yuv_to_rgba_threaded(&planes.yuv, planes.alpha.as_ref(), self.worker_threads());
+            (rgba, planes.alpha.is_some())
         };
-        let props = self.container.item_properties(item).map(|(p, _)| p);
-        apply_transformative_properties(rgba, props)
+        let mut rgba = apply_transformative_properties(rgba, self.transforms(item))?;
+        if let Some(alpha) = detached {
+            self.attach_alpha(&mut rgba, item, alpha, depth)?;
+        }
+        if (has_alpha || detached.is_some()) && self.is_premultiplied(item) {
+            unpremultiply(&mut rgba.data);
+        }
+        Ok(rgba)
     }
 
-    /// The source of an identity derivation (`iden`) when that source is cropped, turned or mirrored itself: those
-    /// steps come before the ones of `item` and need RGBA. Other `iden` items are read as the planes of their source.
-    fn transformed_source(&self, item: &Item, depth: u8) -> Option<&Item> {
-        if &item.item_type != b"iden" || depth > MAX_DERIVATION_DEPTH || self.has_alpha_item(item) {
+    /// The source of an identity derivation (`iden`) whose finished picture is needed: it is cropped, turned or mirrored
+    /// itself, which comes before the steps of `item`, or it has no planes that could be read in place of `item`.
+    fn rgba_source(&self, item: &Item, depth: u8) -> Option<&Item> {
+        if &item.item_type != b"iden" || depth > MAX_DERIVATION_DEPTH {
             return None;
         }
         let source = self.derivation_source(item)?;
-        let transformed = self
-            .container
-            .item_properties(source)
-            .any(|(p, _)| matches!(p, Property::Clap(_) | Property::Irot(_) | Property::Imir(_)));
-        (transformed || self.transformed_source(source, depth + 1).is_some()).then_some(source)
+        let finished = &source.item_type == b"iovl"
+            || self.transforms(source).next().is_some()
+            || self.detached_alpha(source, depth + 1).is_some()
+            || self.rgba_source(source, depth + 1).is_some();
+        finished.then_some(source)
     }
 
     /// The first image `item` is derived from.
@@ -308,24 +297,42 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     }
 
     fn decode_overlay(&self, item: &Item, depth: u8) -> Result<RgbaImage> {
-        if depth > 0 {
-            return Err(Error::Invalid("nested derived images"));
+        let (info, layers) = self.overlay_layers(item, depth)?;
+        let mut canvas = overlay::canvas(&info);
+        for (layer, &offset) in layers.into_iter().zip(&info.offsets) {
+            overlay::paint(&mut canvas, &self.decode_rgba(layer, depth + 1)?, offset);
         }
+        Ok(canvas)
+    }
+
+    /// The description of the overlay `item` and its layers, none of which may lead to another overlay: every level
+    /// would multiply the pictures to decode by [`Limits::max_grid_tiles`].
+    fn overlay_layers(&self, item: &Item, depth: u8) -> Result<(OverlayInfo, Vec<&Item>)> {
         let ids: Vec<u32> = self.container.references_from(item.id, *b"dimg").collect();
         if ids.len() > self.limits.max_grid_tiles {
             return Err(Error::LimitExceeded("overlay layers"));
         }
         let info = OverlayInfo::parse(&self.container.item_data(item)?, ids.len())?;
         self.check_size(info.width, info.height)?;
-        let mut canvas = overlay::canvas(&info);
-        for (id, &offset) in ids.into_iter().zip(&info.offsets) {
+        let mut layers = Vec::with_capacity(ids.len());
+        for id in ids {
             let layer = self
                 .container
                 .item(id)
                 .ok_or(Error::Invalid("missing overlay layer item"))?;
-            overlay::paint(&mut canvas, &self.decode_rgba(layer, depth + 1)?, offset);
+            let mut source = Some(layer);
+            for _ in depth..=MAX_DERIVATION_DEPTH {
+                source = source
+                    .filter(|s| &s.item_type == b"iden")
+                    .and_then(|s| self.derivation_source(s))
+                    .or(source);
+            }
+            if source.is_some_and(|s| &s.item_type == b"iovl") {
+                return Err(Error::Invalid("nested derived images"));
+            }
+            layers.push(layer);
         }
-        Ok(canvas)
+        Ok((info, layers))
     }
 
     /// Size and format of the primary image without decoding any pixels.
@@ -367,11 +374,10 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 _ => None,
             })
             .or_else(|| self.configured_depth(first_tile.unwrap_or(item)));
-        let has_alpha = self.has_alpha_item(item) || first_tile.is_some_and(|tile| self.has_alpha_item(tile));
         Ok(ImageInfo {
             width,
             height,
-            has_alpha: has_alpha || self.unci_has_alpha(item),
+            has_alpha: self.has_alpha(item, 0),
             bit_depth,
             is_sequence: false,
             monochrome: self.is_monochrome(item),
@@ -424,16 +430,6 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             .unwrap_or(false)
     }
 
-    fn has_alpha_item(&self, item: &Item) -> bool {
-        self.container.referrers(item.id, *b"auxl").into_iter().any(|id| {
-            self.container.item(id).is_some_and(|aux| {
-                self.container
-                    .item_properties(aux)
-                    .any(|(p, _)| matches!(p, Property::AuxC { aux_type } if is_alpha_urn(aux_type)))
-            })
-        })
-    }
-
     /// An `unci` item with an alpha component of its own.
     fn unci_has_alpha(&self, item: &Item) -> bool {
         &item.item_type == b"unci" && self.unci_types(item).iter().any(|&(t, _)| t == ALPHA)
@@ -477,6 +473,11 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// Decodes a coded or grid item to YUV plus its alpha plane, if any.
     fn decode_item(&self, item: &Item, depth: u8) -> Result<Planes> {
+        self.decode_planes(item, depth, true)
+    }
+
+    /// [`Self::decode_item`], without looking for an alpha item unless `with_alpha`.
+    fn decode_planes(&self, item: &Item, depth: u8, with_alpha: bool) -> Result<Planes> {
         if depth > MAX_DERIVATION_DEPTH {
             return Err(Error::Invalid("nested derived images"));
         }
@@ -531,10 +532,12 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 full_range,
             };
         }
-        let alpha = match self.decode_alpha(item, depth)? {
-            Some(a) => Some(a),
-            None => tile_alpha,
+        let own_alpha = if with_alpha {
+            self.decode_alpha(item, depth)?
+        } else {
+            None
         };
+        let alpha = own_alpha.or(tile_alpha);
         Ok(Planes { yuv, alpha })
     }
 
@@ -810,26 +813,24 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     }
 
     fn decode_alpha(&self, item: &Item, depth: u8) -> Result<Option<YuvImage>> {
-        for id in self.container.referrers(item.id, *b"auxl") {
-            let Some(aux) = self.container.item(id) else { continue };
-            let is_alpha = self
-                .container
-                .item_properties(aux)
-                .any(|(p, _)| matches!(p, Property::AuxC { aux_type } if is_alpha_urn(aux_type)));
-            if !is_alpha {
-                continue;
-            }
-            let mut alpha = self.decode_item(aux, depth + 1)?.yuv;
-            if !self.backend.alpha_honors_range() {
-                alpha.color.full_range = true;
-            }
-            let (w, h) = self.ispe(item).unwrap_or((alpha.width, alpha.height));
-            if (alpha.width, alpha.height) != (w, h) {
-                return Err(Error::Unsupported("alpha plane with a different size than the image"));
-            }
-            return Ok(Some(alpha));
+        let Some(aux) = self.alpha_item(item) else {
+            return Ok(None);
+        };
+        let alpha = self.alpha_samples(aux, depth + 1)?;
+        let (w, h) = self.ispe(item).unwrap_or((alpha.width, alpha.height));
+        if (alpha.width, alpha.height) != (w, h) {
+            return Err(Error::Unsupported("alpha plane with a different size than the image"));
         }
-        Ok(None)
+        Ok(Some(alpha))
+    }
+
+    /// The planes of the alpha image `item`, of which the first counts.
+    fn alpha_samples(&self, item: &Item, depth: u8) -> Result<YuvImage> {
+        let mut alpha = self.decode_item(item, depth)?.yuv;
+        if !self.backend.alpha_honors_range() {
+            alpha.color.full_range = true;
+        }
+        Ok(alpha)
     }
 }
 

@@ -61,6 +61,8 @@ mod gif_local_palettes;
 mod hdr_layouts;
 mod hdr_xyze;
 #[cfg(feature = "heif")]
+mod heif_alpha;
+#[cfg(feature = "heif")]
 mod heif_common;
 mod heif_encode;
 #[cfg(feature = "heif")]

@@ -140,8 +140,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### AVIF / HEIF
 - TODO decision: an overlay or a grid may name one large item up to `max_grid_tiles` (4096) times. Memory is bounded, the time is not (40 layers of 8000x8000 take 20 s or more). A budget for the pixels of all layers would refuse valid files of callers with a tight `max_pixels`.
-- `info` reports an `iovl` picture without alpha, so `decode` loses a transparent canvas. Compare with libheif first.
-- An `iden` item with its own alpha plane ignores the transforms of its source.
 - HEVC inter prediction (P/B slices), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an HEVC encoder for HEIC.
 - Corpus: gain maps (tool), phone files (strip metadata first), `avif/svtav1-420` (needs height >= 64, bench set only), `avif/libaom-gray` (ffmpeg fails on the gray master).
 
