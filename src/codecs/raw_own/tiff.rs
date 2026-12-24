@@ -243,8 +243,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn bytes(&self, entry: &Entry) -> &'a [u8] {
-        let size = usize::try_from(entry.count).unwrap_or(0) * unit_size(entry.kind).unwrap_or(1);
-        self.data.get(entry.at..entry.at + size).unwrap_or(&[])
+        let size = usize::try_from(entry.count)
+            .unwrap_or(0)
+            .saturating_mul(unit_size(entry.kind).unwrap_or(1));
+        crate::slices::part(self.data, entry.at, size).unwrap_or(&[])
     }
 
     /// Unsigned integer values (BYTE, SHORT, LONG, LONG8, IFD, UNDEFINED); signed and floating types give nothing.
@@ -318,6 +320,17 @@ impl<'a> Tiff<'a> {
         let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         String::from_utf8_lossy(&raw[..end]).trim().to_owned()
     }
+}
+
+/// `ImageWidth` times `ImageLength`, 0 when one is missing.
+pub(super) fn pixel_count(tiff: &Tiff<'_>, ifd: &Ifd) -> u64 {
+    let size = |tag| first_uint(tiff, ifd, tag).unwrap_or(0);
+    size(256).saturating_mul(size(257))
+}
+
+/// The sum of `StripByteCounts`.
+pub(super) fn strip_bytes_total(tiff: &Tiff<'_>, ifd: &Ifd) -> u64 {
+    uints(tiff, ifd, 279).into_iter().fold(0, u64::saturating_add)
 }
 
 pub(super) fn first_uint(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {

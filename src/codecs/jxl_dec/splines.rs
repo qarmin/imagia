@@ -5,7 +5,7 @@ use super::{
     entropy::Decoder,
     vardct::hf_dequant::SamplePlane,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 const MAX_NUM_SPLINES: usize = 1 << 24;

@@ -207,10 +207,10 @@ pub fn frame_count(bytes: &[u8]) -> Result<usize> {
     Ok(Decode::new(bytes).frames()?.len())
 }
 
-/// What [`decode`] would return (format, size, bits, channels). JPEG, PNG (the chunks before the first `IDAT`), TIFF
-/// (the tags of the first directory) and SVG are read without decoding pixels, so a file cut inside its image data
-/// still answers; other formats, and TIFF layouts whose output only the decode settles (JPEG or `SGILog` compression,
-/// CMYK, `CIELab`), are decoded.
+/// What [`decode`] would return (format, size, bits, channels). Most formats are answered from their headers without
+/// decoding pixels, so a file cut inside its image data still answers. Decoded are camera raw, ICO and ICNS files, AVIF
+/// and HEIF sequences or files that do not state their bit depth, DDS files with BC1 blocks (which decide whether there is
+/// alpha) and TIFF layouts whose output only the decode settles (JPEG or `SGILog` compression, CMYK, `CIELab`).
 pub fn info(bytes: &[u8]) -> Result<Info> {
     if let Some(info) = crate::custom::registered_info(bytes) {
         return info;
@@ -274,13 +274,17 @@ impl<'a> Decode<'a> {
         }
     }
 
+    fn is_strict(&self) -> bool {
+        self.strict && !self.partial
+    }
+
     fn options(&self) -> codecs::DecodeOptions {
         codecs::DecodeOptions {
             scale: self.scale,
             limits: self.limits,
             threads: self.threads,
             partial: self.partial,
-            strict: self.strict,
+            strict: self.is_strict(),
             raw_preview: self.raw_preview,
             raw_preview_min_long_edge: self.raw_preview_min_long_edge,
             orient: self.orient,
@@ -298,8 +302,7 @@ impl<'a> Decode<'a> {
     }
 
     /// Adds a decoder for this call only; it is asked before the ones of [`crate::register_decoder`] and before the
-    /// built-in formats, and applies to [`Decode::run`], [`Decode::run_with_metadata`] and [`Decode::frames`] (one
-    /// frame) unless [`Decode::format`] is set.
+    /// built-in formats, and applies to every way to decode except [`Decode::run_yuv`] unless [`Decode::format`] is set.
     pub fn decoder(mut self, decoder: alloc::sync::Arc<dyn crate::CustomDecoder>) -> Self {
         self.custom.push(decoder);
         self
@@ -309,7 +312,7 @@ impl<'a> Decode<'a> {
         crate::CustomContext {
             limits: self.limits,
             threads: self.threads,
-            strict: self.strict,
+            strict: self.is_strict(),
             partial: self.partial,
         }
     }
@@ -333,6 +336,16 @@ impl<'a> Decode<'a> {
                 self.scale.apply(&image)
             }
         }))
+    }
+
+    fn custom_frames(&self) -> Option<Result<Vec<crate::Frame>>> {
+        if self.format.is_some() {
+            return None;
+        }
+        self.custom.frames(self.bytes, &self.custom_context()).or_else(|| {
+            let image = self.clone().scale(Scale::Full).custom_decode()?;
+            Some(image.map(|image| vec![crate::Frame { image, delay_ms: 0 }]))
+        })
     }
 
     /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`](crate::ColorType::Cmyk) ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
@@ -367,7 +380,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data. Other formats still fail.
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data; HEIF (the coding tree units before the damage of an HEVC slice, grid tiles, overlay layers, raw samples; a lost alpha plane leaves the picture opaque) and AVIF (grid tiles and overlay layers). Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self
@@ -463,7 +476,7 @@ impl<'a> Decode<'a> {
         self.run().map(drop)
     }
 
-    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. DPX: a file size field beyond the end of the file. HDR: data after the last scanline. EXR (single-part): data after the last chunk. ICNS: a length field or chunk that disagrees with the file size. ICO/CUR: an image outside the file. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. DPX: a file size field beyond the end of the file. HDR: data after the last scanline. EXR: a chunk outside the file, also of the parts that are not decoded, or data after the last one. JPEG XL: a frame outside the file, also after the first picture of an animation, or data after the last one. HEIC: a picture that does not match the hash (MD5, CRC or checksum) in its stream, when there is one. ICNS: a length field or chunk that disagrees with the file size. ICO/CUR: an image outside the file. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. HEIF, AVIF, JPEG XL and JPEG 2000: a box that is cut or leaves the file; HEIF and AVIF: an item outside the file, item ids that do not match, a decoded size other than the declared one; JPEG 2000 and HTJ2K, bare or in a JP2 file: a tile or tile-part that is missing or cut, a missing end of the codestream or data after it, an image header that differs from it. QOI: a missing end marker. PNM, DDS, PSD and TGA: pixel data of another length than the header asks for. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
@@ -507,45 +520,47 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
-    /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
+    /// All frames of an animated GIF, APNG, WebP, AVIF, HEIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
+    /// give their image as the only frame. The total size is bound by `Limits::max_bytes`. [`Decode::orient`] and [`Decode::to_srgb`] apply to every frame, for TIFF with the tags of each page.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
-        if self.format.is_none()
-            && let Some(frames) = self.custom.frames(self.bytes, &self.custom_context())
-        {
+        if let Some(frames) = self.custom_frames() {
             return frames;
         }
-        if let Some(result) = self.clone().scale(Scale::Full).custom_decode() {
-            return Ok(vec![crate::Frame {
-                image: result?,
-                delay_ms: 0,
-            }]);
+        let format = self.frames_format()?;
+        if !crate::animation::holds_frames(format) {
+            return self.only_frame();
         }
-        let format = match self.format {
-            Some(f) => f,
-            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
-        };
-        let options = codecs::DecodeOptions {
-            scale: Scale::Full,
-            ..self.options()
-        };
-        crate::animation::decode_frames(format, self.bytes, &options)
+        crate::animation::decode_frames(format, self.bytes, &self.options())
     }
 
-    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF sequences one frame ahead on a helper thread, other formats
+    /// The format of a file whose frames are asked for, after its strict checks.
+    fn frames_format(&self) -> Result<Format> {
+        let format = self.detected()?;
+        if self.is_strict() {
+            codecs::strict::check(format, self.bytes)?;
+        }
+        Ok(format)
+    }
+
+    fn only_frame(self) -> Result<Vec<crate::Frame>> {
+        let image = self.scale(Scale::Full).run()?;
+        Ok(vec![crate::Frame { image, delay_ms: 0 }])
+    }
+
+    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, AVIF and HEIF sequences one frame ahead on a helper thread, other formats
     /// decode everything up front.
     pub fn frame_iter(self) -> Result<crate::FrameIter> {
-        let format = match self.format {
-            Some(f) => f,
-            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
-        };
-        let options = codecs::DecodeOptions {
-            scale: Scale::Full,
-            ..self.options()
-        };
-        crate::animation::frame_iter(format, self.bytes, &options)
+        if let Some(frames) = self.custom_frames() {
+            return Ok(crate::FrameIter::decoded(frames?));
+        }
+        let format = self.frames_format()?;
+        if !crate::animation::holds_frames(format) {
+            return Ok(crate::FrameIter::decoded(self.only_frame()?));
+        }
+        crate::animation::frame_iter(format, self.bytes, &self.options())
     }
 
+    /// The picture as `f32` samples: those of the file for float formats (not clamped, unlike [`Decode::run`]), the integer samples divided by their maximum for the others. Always at full size. [`Decode::to_srgb`] is ignored for formats that can hold float samples (`OpenEXR`, HDR, PNM, TIFF, DDS, PSD, JPEG XL).
     pub fn run_float(self) -> Result<crate::FloatImage> {
         if self.format.is_none()
             && let Some(result) = self.custom.decode_float(self.bytes, &self.custom_context())
@@ -556,11 +571,21 @@ impl<'a> Decode<'a> {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
         };
+        if !codecs::holds_float(format) {
+            return self
+                .scale(Scale::Full)
+                .run()
+                .map(|image| crate::FloatImage::from_image(&image));
+        }
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
             ..self.options()
         };
-        codecs::decode_float(format, self.bytes, &options)
+        let image = codecs::decode_float(format, self.bytes, &options)?;
+        Ok(match self.orientation(format) {
+            Some(orientation) => image.apply_orientation(orientation),
+            None => image,
+        })
     }
 
     /// The image together with the EXIF, ICC and XMP bytes of the file (empty for formats that carry none).
@@ -576,11 +601,10 @@ impl<'a> Decode<'a> {
     /// may be left empty. Unlike `run`, a file whose format is not detected fails even with `partial` (no search for
     /// a later image signature).
     pub fn run_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
-        let format = self.detected()?;
-        if let Some(info) = self.direct_into(format, false, buffer)? {
-            return Ok(info);
-        }
-        let image = self.run()?;
+        let (format, image) = match self.run_or_write(false, buffer)? {
+            Written::Direct(info) => return Ok(info),
+            Written::Image(format, image) => (format, image),
+        };
         buffer.clear();
         match image.pixels() {
             crate::Pixels::U8(samples) => buffer.extend_from_slice(samples),
@@ -601,11 +625,10 @@ impl<'a> Decode<'a> {
     /// 8 bits. Baseline and progressive JPEG are decoded straight into it under the conditions of [`Decode::run_into`];
     /// other formats are decoded as usual and converted in one pass. On an error `buffer` may be left empty.
     pub fn run_rgba_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
-        let format = self.detected()?;
-        if let Some(info) = self.direct_into(format, true, buffer)? {
-            return Ok(info);
-        }
-        let image = self.run()?;
+        let (format, image) = match self.run_or_write(true, buffer)? {
+            Written::Direct(info) => return Ok(info),
+            Written::Image(format, image) => (format, image),
+        };
         buffer.clear();
         buffer.resize(image.pixel_count() * 4, 0);
         image.write_rgba8(buffer)?;
@@ -616,6 +639,18 @@ impl<'a> Decode<'a> {
             bits: 8,
             channels: 4,
         })
+    }
+
+    /// The picture decoded into `buffer` where a decoder can do that, else as an image to copy from.
+    fn run_or_write(self, rgba: bool, buffer: &mut Vec<u8>) -> Result<Written> {
+        if let Some(image) = self.custom_decode() {
+            return Ok(Written::Image(Format::Custom, image?));
+        }
+        let format = self.detected()?;
+        if let Some(info) = self.direct_into(format, rgba, buffer)? {
+            return Ok(Written::Direct(info));
+        }
+        Ok(Written::Image(format, self.run()?))
     }
 
     fn detected(&self) -> Result<Format> {
@@ -675,17 +710,27 @@ impl<'a> Decode<'a> {
     /// Partial mode with an unknown or failing start: the largest picture decoded from a later image signature.
     fn carve(self, error: Error) -> Result<Image> {
         let mut best: Option<Image> = None;
+        crate::report::keep_extent(None);
         for at in carve_offsets(self.bytes) {
             let mut attempt = self.clone();
             attempt.bytes = &self.bytes[at..];
-            if let Ok(image) = attempt.run_at_start() {
+            let (result, extent) = crate::report::separately(|| attempt.run_at_start());
+            if let Ok(image) = result {
                 let area = |i: &Image| u64::from(i.width()) * u64::from(i.height());
                 if best.as_ref().is_none_or(|b| area(&image) > area(b)) {
                     best = Some(image);
+                    crate::report::keep_extent(extent);
                 }
             }
         }
         best.ok_or(error)
+    }
+
+    /// The orientation still to be applied to decoded pixels.
+    fn orientation(&self, format: Format) -> Option<crate::ops::Orientation> {
+        (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
+            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
+            .flatten()
     }
 
     fn run_at_start(self) -> Result<Image> {
@@ -700,6 +745,10 @@ impl<'a> Decode<'a> {
         let inks = self.cmyk_inks(format);
         let cmyk = if inks.is_some() { None } else { self.cmyk_srgb(format) };
         let converted = cmyk.is_some() || inks.is_some();
+        if converted && self.is_strict() {
+            // the ink decoders tolerate damage
+            codecs::decode(format, self.bytes, &options)?;
+        }
         let (image, scaled) = match (inks, cmyk) {
             (Some(image), _) => (image, false),
             (None, Some(image)) => (image, true),
@@ -710,21 +759,32 @@ impl<'a> Decode<'a> {
         } else {
             self.scale.apply(&image)?
         };
-        let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
-            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
-            .flatten();
-        let image = match orientation {
-            Some(o) => image.apply_orientation(o),
-            None => image,
-        };
-        if !self.srgb || converted {
-            return Ok(image);
+        let orientation = self.orientation(format);
+        #[cfg(any(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
+        if let Some(orientation) = orientation {
+            crate::report::change_extent(|extent| orientation.turn_extent(extent));
         }
-        let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
-        Ok(match icc.map(|icc| crate::to_srgb_with(&image, &icc, self.intent)) {
-            Some(Ok(converted)) => converted,
-            _ => image,
-        })
+        let icc = (self.srgb && !converted)
+            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.icc))
+            .flatten();
+        Ok(finish(image, orientation, icc.as_deref(), self.intent))
+    }
+}
+
+/// The picture turned upright and converted to sRGB, each when the file says how.
+pub(crate) fn finish(
+    image: Image,
+    orientation: Option<crate::ops::Orientation>,
+    icc: Option<&[u8]>,
+    intent: crate::RenderingIntent,
+) -> Image {
+    let image = match orientation {
+        Some(o) => image.apply_orientation(o),
+        None => image,
+    };
+    match icc.map(|icc| crate::to_srgb_with(&image, icc, intent)) {
+        Some(Ok(converted)) => converted,
+        _ => image,
     }
 }
 
@@ -735,8 +795,14 @@ impl Decode<'_> {
         if !self.keep_cmyk || format != Format::Jpeg {
             return None;
         }
-        let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
+        let (width, height, bits, inks) = self.full_size_inks()?;
         Image::from_samples(width, height, bits, crate::ColorType::Cmyk, inks).ok()
+    }
+
+    #[cfg(feature = "jpeg")]
+    fn full_size_inks(&self) -> Option<(u32, u32, u8, Vec<u16>)> {
+        let (width, height, bits, inks) = codecs::jpeg::decode_cmyk16(self.bytes, &self.limits, self.partial).ok()?;
+        Some((width as u32, height as u32, bits as u8, inks))
     }
 
     #[cfg(not(feature = "jpeg"))]
@@ -760,9 +826,10 @@ impl Decode<'_> {
         }
         let icc = crate::metadata(self.bytes).ok()?.icc?;
         let (width, height, bits, inks) = if self.scale == Scale::Full {
-            crate::decode_jpeg_cmyk16(self.bytes).ok()?
+            self.full_size_inks()?
         } else {
-            let (width, height, inks) = codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits).ok()?;
+            let (width, height, inks) =
+                codecs::jpeg::decode_cmyk_scaled(self.bytes, self.scale, &self.limits, self.partial).ok()?;
             (
                 width as u32,
                 height as u32,
@@ -778,6 +845,11 @@ impl Decode<'_> {
     fn cmyk_srgb(&self, _format: Format) -> Option<Image> {
         None
     }
+}
+
+enum Written {
+    Direct(Info),
+    Image(Format, Image),
 }
 
 const CARVE_SIGNATURES: [&[u8]; 7] = [

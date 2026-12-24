@@ -60,10 +60,10 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
         return Err(unsupported(CODEC, format!("colour map type {map_type}")));
     }
     options.limits.check(w as u32, h as u32, 4, 1)?;
-    let map = bytes
-        .get(HEADER..HEADER + map_len)
+    let (map, data) = bytes
+        .get(HEADER..)
+        .and_then(|rest| rest.split_at_checked(map_len))
         .ok_or_else(|| corrupt(CODEC, "truncated colour map"))?;
-    let data = &bytes[HEADER + map_len..];
     let stride = (w * depth).div_ceil(16) * 2;
     let rows: std::borrow::Cow<[u8]> = if kind == 2 {
         rle_decode(data, stride * h)?.into()

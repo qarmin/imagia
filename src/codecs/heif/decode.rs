@@ -5,14 +5,24 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(not(feature = "rayon"))]
 use std::sync::mpsc;
 
+mod alpha;
+mod sequence;
+
+use alpha::transform16;
+pub use sequence::{SequenceFrames, SequencePicture, SequenceSamples};
+
 use crate::codecs::heif::{
-    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample},
+    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, UncC},
     convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
     error::{Error, Limits, Result},
     image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
     overlay,
-    transform::{apply_transformative_properties, clap_rect},
+    transform::{apply_transformative_properties, clap_rect, clap_size, transform_extent},
+    uncompressed::{ALPHA, Y as LUMA},
 };
+
+/// How many derivations (`grid`, `iden`, alpha) may stand between a picture and its coded items.
+const MAX_DERIVATION_DEPTH: u8 = 2;
 
 /// A still-picture codec (HEVC for HEIC, AV1 for AVIF) plugged into the shared pipeline.
 pub trait CodecBackend: Sync {
@@ -21,8 +31,14 @@ pub trait CodecBackend: Sync {
     /// `config` is the body of the `hvcC`/`av1C` property, `payload` the item data.
     fn decode(&self, config: &[u8], payload: &[u8]) -> Result<YuvImage>;
 
-    /// A decoder for the samples of an image sequence; it keeps the reference pictures between samples. Codecs
-    /// without inter prediction support in this crate return `Unsupported`.
+    /// What a damaged item still gives and how many of its leading rows are undamaged. The default is all or nothing.
+    fn decode_partial(&self, config: &[u8], payload: &[u8]) -> Result<(YuvImage, u32)> {
+        let picture = self.decode(config, payload)?;
+        let rows = picture.height;
+        Ok((picture, rows))
+    }
+
+    /// A decoder for the samples of an image sequence; it keeps the reference pictures between samples.
     fn sequence_decoder<'b>(&'b self, _config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
         Err(Error::Unsupported("image sequences"))
     }
@@ -37,6 +53,11 @@ pub trait CodecBackend: Sync {
 /// Decodes the samples of one track of an image sequence in file order.
 pub trait SequenceDecoder {
     fn decode(&mut self, payload: &[u8]) -> Result<YuvImage>;
+
+    /// Like [`Self::decode`], `None` for a sample whose picture is not to be shown.
+    fn decode_shown(&mut self, payload: &[u8]) -> Result<Option<YuvImage>> {
+        self.decode(payload).map(Some)
+    }
 }
 
 /// Basic facts about the primary image, available without decoding.
@@ -46,7 +67,7 @@ pub struct ImageInfo {
     pub width: u32,
     pub height: u32,
     pub has_alpha: bool,
-    /// Bits per channel from `pixi`, when present.
+    /// Bits per channel from `pixi`, otherwise from the codec configuration of the item (or of the first grid tile).
     pub bit_depth: Option<u8>,
     /// The file is an image sequence without a primary item; only the first frame is decoded.
     pub is_sequence: bool,
@@ -76,10 +97,10 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// Decodes the primary image. A panic inside a codec (a bug triggered by hostile input) becomes an error.
     pub fn decode_primary(&self) -> Result<RgbaImage> {
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            match (self.container.primary_item, &self.container.sequence) {
-                (None, Some(frame)) => self.decode_sequence_frame(frame),
-                _ => self.decode_rgba(self.container.primary()?, 0),
+            if self.starts_with_sequence() {
+                return self.decode_first_frame();
             }
+            self.decode_rgba(self.container.primary()?, 0)
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
@@ -114,14 +135,25 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     pub fn decode_thumbnails(&self) -> Result<Vec<RgbaImage>> {
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let primary = self.container.primary()?;
+            let mut pixels = 0;
             self.container
                 .referrers(primary.id, *b"thmb")
                 .into_iter()
                 .filter_map(|id| self.container.item(id))
-                .map(|item| self.decode_rgba(item, 0))
+                .map(|item| self.decode_related(item, &mut pixels))
                 .collect()
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+    }
+
+    /// One of several pictures that belong to the primary one; together they may have `Limits::max_pixels`.
+    fn decode_related(&self, item: &Item, pixels: &mut u64) -> Result<RgbaImage> {
+        let image = self.decode_rgba(item, 0)?;
+        *pixels += u64::from(image.width) * u64::from(image.height);
+        if *pixels > self.limits.max_pixels {
+            return Err(Error::LimitExceeded("pixels of all thumbnails or auxiliary images"));
+        }
+        Ok(image)
     }
 
     /// The auxiliary images of the primary image other than its alpha plane (items with an `auxl` reference to it),
@@ -129,7 +161,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     pub fn decode_auxiliary_images(&self) -> Result<Vec<(String, RgbaImage)>> {
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let primary = self.container.primary()?;
-            let mut out = Vec::new();
+            let (mut out, mut pixels) = (Vec::new(), 0);
             for id in self.container.referrers(primary.id, *b"auxl") {
                 let Some(item) = self.container.item(id) else { continue };
                 let urn = self
@@ -142,136 +174,154 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 if is_alpha_urn(&urn) {
                     continue;
                 }
-                out.push((urn, self.decode_rgba(item, 0)?));
+                out.push((urn, self.decode_related(item, &mut pixels)?));
             }
             Ok(out)
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
 
-    /// The primary image at 16 bits for coded, grid and overlay items; `Unsupported` for sequences, where the caller
-    /// falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are applied exactly as for the
+    /// The primary image at 16 bits. Cropping, rotation and mirroring are applied exactly as for the
     /// 8-bit picture (to its high and low bytes, which are pure permutations).
     pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
         std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            let item = self.container.primary()?;
-            self.decode_rgba16(item, 0)
+            if self.starts_with_sequence() {
+                return self.decode_first_frame16();
+            }
+            self.decode_rgba16(self.container.primary()?, 0)
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
 
     fn decode_rgba16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
-        let wide = if &item.item_type == b"iovl" {
-            self.decode_overlay16(item, depth)?
+        let detached = self.detached_alpha(item, depth);
+        let (wide, has_alpha) = if let Some(source) = self.rgba_source(item, depth) {
+            (self.decode_rgba16(source, depth + 1)?, false)
+        } else if &item.item_type == b"iovl" {
+            (self.decode_overlay16(item, depth)?, false)
         } else {
-            let planes = self.decode_item(item, depth)?;
-            let mut wide = yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref());
-            if planes.alpha.is_some() && self.container.references_from(item.id, *b"prem").next().is_some() {
-                unpremultiply16(&mut wide.data);
+            let planes = self.decode_planes(item, depth, detached.is_none())?;
+            self.record_rows(item, depth, &planes);
+            (
+                yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref()),
+                planes.alpha.is_some(),
+            )
+        };
+        let mut wide = transform16(wide, self.transforms(item))?;
+        if let Some(alpha) = detached {
+            match self.attach_alpha16(&mut wide, item, alpha, depth) {
+                Err(_) if self.limits.partial => {}
+                attached => attached?,
             }
-            wide
-        };
-        let split = |shift: u32| RgbaImage {
-            width: wide.width,
-            height: wide.height,
-            data: wide.data.iter().map(|&v| (v >> shift) as u8).collect(),
-        };
-        let props: Vec<&Property> = self.container.item_properties(item).map(|(p, _)| p).collect();
-        let high = apply_transformative_properties(split(8), props.iter().copied())?;
-        let low = apply_transformative_properties(split(0), props.iter().copied())?;
-        let data = high
-            .data
-            .iter()
-            .zip(&low.data)
-            .map(|(&h, &l)| u16::from(h) << 8 | u16::from(l))
-            .collect();
-        Ok(RgbaImage16 {
-            width: high.width,
-            height: high.height,
-            data,
-        })
+        }
+        if (has_alpha || detached.is_some()) && self.is_premultiplied(item) {
+            unpremultiply16(&mut wide.data);
+        }
+        Ok(wide)
+    }
+
+    /// Tells [`crate::Decode::run_report`] about a damaged primary image, unless its rows become columns.
+    fn record_rows(&self, item: &Item, depth: u8, planes: &Planes) {
+        let primary = depth == 0 && self.container.primary_item == Some(item.id);
+        if self.limits.partial && primary {
+            let extent = crate::Extent {
+                valid_rows: planes.valid_rows as usize,
+                total_rows: planes.yuv.height as usize,
+                bottom_up: false,
+            };
+            if let Some(extent) = transform_extent(extent, planes.yuv.width, self.transforms(item)) {
+                crate::report::record_extent(extent);
+            }
+        }
+    }
+
+    fn is_premultiplied(&self, item: &Item) -> bool {
+        self.container.references_from(item.id, *b"prem").next().is_some()
     }
 
     fn decode_overlay16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
-        if depth > 0 {
-            return Err(Error::Invalid("nested derived images"));
+        let (info, layers) = self.overlay_layers(item, depth)?;
+        let mut canvas = overlay::canvas16(&info);
+        let (mut painted, mut failure) = (layers.is_empty(), None);
+        for (layer, &offset) in layers.into_iter().zip(&info.offsets) {
+            match self.decode_rgba16(layer, depth + 1) {
+                Ok(layer) => {
+                    overlay::paint16(&mut canvas, &layer, offset);
+                    painted = true;
+                }
+                Err(e) if self.limits.partial => failure = Some(e),
+                Err(e) => return Err(e),
+            }
         }
-        let ids: Vec<u32> = self.container.references_from(item.id, *b"dimg").collect();
-        if ids.len() > self.limits.max_grid_tiles {
-            return Err(Error::LimitExceeded("overlay layers"));
-        }
-        let info = OverlayInfo::parse(&self.container.item_data(item)?, ids.len())?;
-        self.check_size(info.width, info.height)?;
-        let mut layers = Vec::with_capacity(ids.len());
-        for id in ids {
-            let layer = self
-                .container
-                .item(id)
-                .ok_or(Error::Invalid("missing overlay layer item"))?;
-            layers.push(self.decode_rgba16(layer, depth + 1)?);
-        }
-        Ok(overlay::compose16(&info, &layers))
-    }
-
-    /// The frames of an image sequence one at a time, as RGBA with their duration in units of `timescale`; `None` for
-    /// files without a sequence track the backend can decode.
-    pub fn sequence_frames(&self) -> Result<Option<SequenceFrames<'_, 'a, B>>> {
-        let Some(sequence) = self
-            .container
-            .sequence
-            .as_ref()
-            .filter(|s| self.backend.handles(s.codec))
-        else {
-            return Ok(None);
-        };
-        self.check_size(sequence.width, sequence.height)?;
-        let colour = self.backend.sequence_decoder(&sequence.config)?;
-        let alpha = sequence
-            .alpha
-            .as_ref()
-            .map(|a| self.backend.sequence_decoder(&a.config))
-            .transpose()?;
-        Ok(Some(SequenceFrames {
-            decoder: self,
-            sequence,
-            colour,
-            alpha,
-            index: 0,
-        }))
-    }
-
-    /// First frame of an image sequence (files without a primary item), converted without alpha.
-    fn decode_sequence_frame(&self, frame: &Sequence) -> Result<RgbaImage> {
-        if !self.backend.handles(frame.codec) {
-            return Err(Error::Unsupported("sequence codec"));
-        }
-        self.check_size(frame.width, frame.height)?;
-        let yuv = self
-            .backend
-            .decode(&frame.config, self.container.sequence_sample(frame)?)?;
-        Ok(yuv_to_rgba_threaded(&yuv, None, self.worker_threads()))
+        failure.filter(|_| !painted).map_or(Ok(canvas), Err)
     }
 
     /// Full RGBA picture of an item: derived overlays are composed in RGBA, coded and grid items go through YUV.
     fn decode_rgba(&self, item: &Item, depth: u8) -> Result<RgbaImage> {
-        let rgba = if &item.item_type == b"iovl" {
-            self.decode_overlay(item, depth)?
+        let detached = self.detached_alpha(item, depth);
+        let (rgba, has_alpha) = if let Some(source) = self.rgba_source(item, depth) {
+            (self.decode_rgba(source, depth + 1)?, false)
+        } else if &item.item_type == b"iovl" {
+            (self.decode_overlay(item, depth)?, false)
         } else {
-            let planes = self.decode_item(item, depth)?;
-            let mut rgba = yuv_to_rgba_threaded(&planes.yuv, planes.alpha.as_ref(), self.worker_threads());
-            if planes.alpha.is_some() && self.container.references_from(item.id, *b"prem").next().is_some() {
-                unpremultiply(&mut rgba.data);
-            }
-            rgba
+            let planes = self.decode_planes(item, depth, detached.is_none())?;
+            self.record_rows(item, depth, &planes);
+            let rgba = yuv_to_rgba_threaded(&planes.yuv, planes.alpha.as_ref(), self.worker_threads());
+            (rgba, planes.alpha.is_some())
         };
-        let props = self.container.item_properties(item).map(|(p, _)| p);
-        apply_transformative_properties(rgba, props)
+        let mut rgba = apply_transformative_properties(rgba, self.transforms(item))?;
+        if let Some(alpha) = detached {
+            match self.attach_alpha(&mut rgba, item, alpha, depth) {
+                Err(_) if self.limits.partial => {}
+                attached => attached?,
+            }
+        }
+        if (has_alpha || detached.is_some()) && self.is_premultiplied(item) {
+            unpremultiply(&mut rgba.data);
+        }
+        Ok(rgba)
+    }
+
+    /// The source of an identity derivation (`iden`) whose finished picture is needed: it is cropped, turned or mirrored
+    /// itself, which comes before the steps of `item`, or it has no planes that could be read in place of `item`.
+    fn rgba_source(&self, item: &Item, depth: u8) -> Option<&Item> {
+        if &item.item_type != b"iden" || depth > MAX_DERIVATION_DEPTH {
+            return None;
+        }
+        let source = self.derivation_source(item)?;
+        let finished = &source.item_type == b"iovl"
+            || self.transforms(source).next().is_some()
+            || self.detached_alpha(source, depth + 1).is_some()
+            || self.rgba_source(source, depth + 1).is_some();
+        finished.then_some(source)
+    }
+
+    /// The first image `item` is derived from.
+    fn derivation_source(&self, item: &Item) -> Option<&Item> {
+        let id = self.container.references_from(item.id, *b"dimg").next()?;
+        self.container.item(id)
     }
 
     fn decode_overlay(&self, item: &Item, depth: u8) -> Result<RgbaImage> {
-        if depth > 0 {
-            return Err(Error::Invalid("nested derived images"));
+        let (info, layers) = self.overlay_layers(item, depth)?;
+        let mut canvas = overlay::canvas(&info);
+        let (mut painted, mut failure) = (layers.is_empty(), None);
+        for (layer, &offset) in layers.into_iter().zip(&info.offsets) {
+            match self.decode_rgba(layer, depth + 1) {
+                Ok(layer) => {
+                    overlay::paint(&mut canvas, &layer, offset);
+                    painted = true;
+                }
+                Err(e) if self.limits.partial => failure = Some(e),
+                Err(e) => return Err(e),
+            }
         }
+        failure.filter(|_| !painted).map_or(Ok(canvas), Err)
+    }
+
+    /// The description of the overlay `item` and its layers, none of which may lead to another overlay: every level
+    /// would multiply the pictures to decode by [`Limits::max_grid_tiles`].
+    fn overlay_layers(&self, item: &Item, depth: u8) -> Result<(OverlayInfo, Vec<&Item>)> {
         let ids: Vec<u32> = self.container.references_from(item.id, *b"dimg").collect();
         if ids.len() > self.limits.max_grid_tiles {
             return Err(Error::LimitExceeded("overlay layers"));
@@ -284,9 +334,19 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 .container
                 .item(id)
                 .ok_or(Error::Invalid("missing overlay layer item"))?;
-            layers.push(self.decode_rgba(layer, depth + 1)?);
+            let mut source = Some(layer);
+            for _ in depth..=MAX_DERIVATION_DEPTH {
+                source = source
+                    .filter(|s| &s.item_type == b"iden")
+                    .and_then(|s| self.derivation_source(s))
+                    .or(source);
+            }
+            if source.is_some_and(|s| &s.item_type == b"iovl") {
+                return Err(Error::Invalid("nested derived images"));
+            }
+            layers.push(layer);
         }
-        Ok(overlay::compose(&info, &layers))
+        Ok((info, layers))
     }
 
     /// Size and format of the primary image without decoding any pixels.
@@ -300,90 +360,111 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             return Ok(ImageInfo {
                 width: frame.width,
                 height: frame.height,
-                has_alpha: false,
-                bit_depth: None,
+                has_alpha: frame.alpha.is_some(),
+                bit_depth: sequence::track_depth(frame),
                 is_sequence: true,
-                monochrome: false,
+                monochrome: config_is_monochrome(config_box(frame.codec), &frame.config).unwrap_or(false),
             });
         };
         let (mut width, mut height) = self.ispe(item).ok_or(Error::Invalid("missing ispe"))?;
         for (p, _) in self.container.item_properties(item) {
             match p {
-                Property::Clap(c) if c.width.1 != 0 && c.height.1 != 0 => {
-                    width = c.width.0 / c.width.1;
-                    height = c.height.0 / c.height.1;
+                Property::Clap(c) => {
+                    if let Ok(size) = clap_size(c) {
+                        (width, height) = size;
+                    }
                 }
                 Property::Irot(a) if a & 1 == 1 => core::mem::swap(&mut width, &mut height),
                 _ => {}
             }
         }
-        let bit_depth = self.container.find_property(item, |p| match p {
-            Property::Pixi { bits_per_channel } => bits_per_channel.first().copied(),
-            _ => None,
-        });
-        let has_alpha = self.has_alpha_item(item)
-            || (&item.item_type == b"grid"
-                && self
-                    .container
-                    .references_from(item.id, *b"dimg")
-                    .next()
-                    .and_then(|tile| self.container.item(tile))
-                    .is_some_and(|tile| self.has_alpha_item(tile)));
+        let first_tile = matches!(&item.item_type, b"grid" | b"iden")
+            .then(|| self.derivation_source(item))
+            .flatten();
+        let bit_depth = self
+            .container
+            .find_property(item, |p| match p {
+                Property::Pixi { bits_per_channel } => bits_per_channel.first().copied(),
+                _ => None,
+            })
+            .or_else(|| self.configured_depth(first_tile.unwrap_or(item)));
         Ok(ImageInfo {
             width,
             height,
-            has_alpha: has_alpha || self.unci_has_alpha(item),
+            has_alpha: self.has_alpha(item, 0),
             bit_depth,
             is_sequence: false,
-            monochrome: self.is_monochrome(item),
+            monochrome: self.is_monochrome(item, 0),
         })
     }
 
-    /// 4:0:0 according to the `av1C` monochrome flag or the `hvcC` chroma format.
-    fn is_monochrome(&self, item: &Item) -> bool {
+    /// Bits per sample stated by `av1C`, `hvcC` or `uncC`.
+    fn configured_depth(&self, item: &Item) -> Option<u8> {
+        self.container.find_property(item, |p| match p {
+            Property::CodecConfig { kind, data } => config_depth(*kind, data),
+            Property::UncC(_) => self
+                .unci_types(item)
+                .iter()
+                .filter(|&&(t, _)| t < ALPHA)
+                .map(|&(_, depth)| depth)
+                .max(),
+            _ => None,
+        })
+    }
+
+    /// 4:0:0 according to the `av1C` monochrome flag, the `hvcC` chroma format or the components of an `unci` item; a
+    /// grid, whose tiles all have one format, and an identity derivation follow their first source.
+    fn is_monochrome(&self, item: &Item, depth: u8) -> bool {
+        if matches!(&item.item_type, b"grid" | b"iden") {
+            return depth < MAX_DERIVATION_DEPTH
+                && self
+                    .derivation_source(item)
+                    .is_some_and(|source| self.is_monochrome(source, depth + 1));
+        }
+        if &item.item_type == b"unci" {
+            let types = self.unci_types(item);
+            return types.iter().any(|&(t, _)| t <= LUMA) && types.iter().all(|&(t, _)| t <= LUMA || t >= ALPHA);
+        }
         self.container
             .find_property(item, |p| match p {
-                Property::CodecConfig {
-                    kind: [b'a', b'v', b'1', b'C'],
-                    data,
-                } => Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1)),
-                Property::CodecConfig {
-                    kind: [b'h', b'v', b'c', b'C'],
-                    data,
-                } => Some(data.get(16).is_some_and(|b| b.trailing_zeros() >= 2)),
+                Property::CodecConfig { kind, data } => config_is_monochrome(*kind, data),
                 _ => None,
             })
             .unwrap_or(false)
     }
 
-    fn has_alpha_item(&self, item: &Item) -> bool {
-        self.container.referrers(item.id, *b"auxl").into_iter().any(|id| {
-            self.container.item(id).is_some_and(|aux| {
-                self.container
-                    .item_properties(aux)
-                    .any(|(p, _)| matches!(p, Property::AuxC { aux_type } if is_alpha_urn(aux_type)))
-            })
-        })
+    /// An `unci` item with an alpha component of its own.
+    fn unci_has_alpha(&self, item: &Item) -> bool {
+        &item.item_type == b"unci" && self.unci_types(item).iter().any(|&(t, _)| t == ALPHA)
     }
 
-    /// An `unci` item with an alpha component of its own (component type 7).
-    fn unci_has_alpha(&self, item: &Item) -> bool {
-        if &item.item_type != b"unci" {
-            return false;
-        }
-        let unc = self.container.find_property(item, |p| match p {
+    /// Component type and bit depth of every stored component of an `unci` item.
+    fn unci_types(&self, item: &Item) -> Vec<(u16, u8)> {
+        let Some(unc) = self.container.find_property(item, |p| match p {
             Property::UncC(u) => Some(u),
             _ => None,
-        });
+        }) else {
+            return Vec::new();
+        };
+        let types = self.unci_definition(item, unc).unwrap_or_default();
+        unc.components
+            .iter()
+            .filter_map(|c| Some((*types.get(usize::from(c.index))?, c.bit_depth)))
+            .collect()
+    }
+
+    /// The component types of `cmpd`, or those a profile of a minimal `uncC` stands for.
+    fn unci_definition(&self, item: &Item, unc: &UncC) -> Option<Vec<u16>> {
         let cmpd = self.container.find_property(item, |p| match p {
-            Property::Cmpd(t) => Some(t),
+            Property::Cmpd(t) => Some(t.clone()),
             _ => None,
         });
-        match (unc, cmpd) {
-            (Some(u), Some(types)) => u.components.iter().any(|c| types.get(usize::from(c.index)) == Some(&7)),
-            (Some(u), None) => matches!(u.profile.as_ref(), Some(p) if p == b"rgba" || p == b"abgr"),
-            _ => false,
-        }
+        cmpd.or(match unc.profile.as_ref() {
+            Some(b"rgb3") => Some(vec![4, 5, 6]),
+            Some(b"rgba") => Some(vec![4, 5, 6, 7]),
+            Some(b"abgr") => Some(vec![7, 6, 5, 4]),
+            _ => None,
+        })
     }
 
     fn check_size(&self, w: u32, h: u32) -> Result<()> {
@@ -395,9 +476,15 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// Decodes a coded or grid item to YUV plus its alpha plane, if any.
     fn decode_item(&self, item: &Item, depth: u8) -> Result<Planes> {
-        if depth > 2 {
+        self.decode_planes(item, depth, true)
+    }
+
+    /// [`Self::decode_item`], without looking for an alpha item unless `with_alpha`.
+    fn decode_planes(&self, item: &Item, depth: u8, with_alpha: bool) -> Result<Planes> {
+        if depth > MAX_DERIVATION_DEPTH {
             return Err(Error::Invalid("nested derived images"));
         }
+        let mut valid_rows = None;
         let (mut yuv, tile_alpha) = if self.backend.handles(item.item_type) {
             let config = self
                 .container
@@ -409,26 +496,34 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             if let Some((w, h)) = self.ispe(item) {
                 self.check_size(w, h)?;
             }
-            (self.backend.decode(config, &self.container.item_data(item)?)?, None)
+            let payload = self.container.item_data(item)?;
+            let yuv = match self.backend.decode(config, &payload) {
+                Err(_) if self.limits.partial => {
+                    let (yuv, rows) = self.backend.decode_partial(config, &payload)?;
+                    valid_rows = Some(rows);
+                    yuv
+                }
+                decoded => decoded?,
+            };
+            (yuv, None)
         } else if &item.item_type == b"grid" {
-            self.decode_grid(item, depth)?
+            let (yuv, alpha, rows) = self.decode_grid(item, depth)?;
+            valid_rows = Some(rows);
+            (yuv, alpha)
         } else if cfg!(feature = "jpeg") && &item.item_type == b"jpeg" {
             self.decode_jpeg(item)?
         } else if cfg!(feature = "jpeg2000") && &item.item_type == b"j2k1" {
             self.decode_j2k(item)?
         } else if &item.item_type == b"unci" {
-            self.decode_uncompressed(item)?
+            let (yuv, alpha, rows) = self.decode_uncompressed(item)?;
+            valid_rows = Some(rows);
+            (yuv, alpha)
         } else if &item.item_type == b"iden" {
             let source = self
-                .container
-                .references_from(item.id, *b"dimg")
-                .next()
+                .derivation_source(item)
                 .ok_or(Error::Invalid("iden without a source image"))?;
-            let source = self
-                .container
-                .item(source)
-                .ok_or(Error::Invalid("missing iden source item"))?;
             let planes = self.decode_item(source, depth + 1)?;
+            valid_rows = Some(planes.valid_rows);
             (planes.yuv, planes.alpha)
         } else {
             return Err(Error::Unsupported("primary item type"));
@@ -455,11 +550,16 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 full_range,
             };
         }
-        let alpha = match self.decode_alpha(item, depth)? {
-            Some(a) => Some(a),
-            None => tile_alpha,
+        let own_alpha = match with_alpha.then(|| self.decode_alpha(item, depth)) {
+            Some(Err(_)) if self.limits.partial => None,
+            decoded => decoded.transpose()?.flatten(),
         };
-        Ok(Planes { yuv, alpha })
+        let alpha = own_alpha.or(tile_alpha);
+        Ok(Planes {
+            valid_rows: valid_rows.unwrap_or(yuv.height),
+            yuv,
+            alpha,
+        })
     }
 
     fn worker_threads(&self) -> usize {
@@ -617,8 +717,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Err(Error::Unsupported("JPEG items (feature `jpeg`)"))
     }
 
-    /// Raw samples described by the `cmpd` and `uncC` properties; returns the planes and an optional alpha plane.
-    fn decode_uncompressed(&self, item: &Item) -> Result<(YuvImage, Option<YuvImage>)> {
+    /// Raw samples described by the `cmpd` and `uncC` properties; returns the planes, an optional alpha plane and the
+    /// number of leading rows that were read.
+    fn decode_uncompressed(&self, item: &Item) -> Result<(YuvImage, Option<YuvImage>, u32)> {
         let (w, h) = self.ispe(item).ok_or(Error::Invalid("unci without ispe"))?;
         self.check_size(w, h)?;
         let unc = self
@@ -628,19 +729,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 _ => None,
             })
             .ok_or(Error::Invalid("unci without uncC"))?;
-        let cmpd: Vec<u16> = match (
-            self.container.find_property(item, |p| match p {
-                Property::Cmpd(t) => Some(t.clone()),
-                _ => None,
-            }),
-            unc.profile,
-        ) {
-            (Some(t), _) => t,
-            (None, Some(p)) if &p == b"rgb3" => vec![4, 5, 6],
-            (None, Some(p)) if &p == b"rgba" => vec![4, 5, 6, 7],
-            (None, Some(p)) if &p == b"abgr" => vec![7, 6, 5, 4],
-            _ => return Err(Error::Invalid("unci without cmpd")),
-        };
+        let cmpd = self
+            .unci_definition(item, unc)
+            .ok_or(Error::Invalid("unci without cmpd"))?;
         let raw = self.container.item_data(item)?;
         let data = match self.container.find_property(item, |p| match p {
             Property::CmpC(kind) => Some(*kind),
@@ -666,7 +757,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 )?)
             }
         };
-        crate::codecs::heif::uncompressed::decode(unc, &cmpd, w, h, &data)
+        crate::codecs::heif::uncompressed::decode(unc, &cmpd, (w, h), &data, self.limits.partial)
     }
 
     fn ispe(&self, item: &Item) -> Option<(u32, u32)> {
@@ -676,8 +767,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         })
     }
 
-    /// Returns the grid canvas and, when every tile carries its own alpha item, the composed alpha canvas.
-    fn decode_grid(&self, item: &Item, depth: u8) -> Result<(YuvImage, Option<YuvImage>)> {
+    /// Returns the grid canvas, the composed alpha canvas when every tile carries its own alpha item, and the number of
+    /// leading rows without damage.
+    fn decode_grid(&self, item: &Item, depth: u8) -> Result<(YuvImage, Option<YuvImage>, u32)> {
         let grid = GridInfo::parse(&self.container.item_data(item)?)?;
         self.check_size(grid.width, grid.height)?;
         let count = grid.rows as usize * grid.columns as usize;
@@ -693,6 +785,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         let mut all_alpha = true;
         let mut missing = Vec::new();
         let mut tile_size = (0, 0);
+        let mut valid_rows = grid.height;
         self.for_each_tile(&tiles, depth + 1, |n, tile| {
             let Some(tile) = tile else {
                 missing.push(n);
@@ -711,6 +804,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             }
             let (col, row) = (n % grid.columns as usize, n / grid.columns as usize);
             let (x0, y0) = (col * tile.yuv.width as usize, row * tile.yuv.height as usize);
+            if tile.valid_rows < tile.yuv.height {
+                valid_rows = valid_rows.min(y0 as u32 + tile.valid_rows);
+            }
             blit(dst, &tile.yuv, x0, y0);
             match tile.alpha {
                 Some(a) if all_alpha => {
@@ -735,106 +831,77 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         for &n in &missing {
             let (col, row) = (n % grid.columns as usize, n / grid.columns as usize);
             let (x0, y0) = (col * tile_size.0, row * tile_size.1);
+            valid_rows = valid_rows.min(y0 as u32);
             fill_gray(&mut image, x0, y0, tile_size);
             if let Some(a) = alpha_out.as_mut() {
                 fill_rect(a, 0, x0, y0, tile_size, (1 << a.bit_depth) - 1);
             }
         }
-        Ok((image, if all_alpha { alpha_out } else { None }))
+        Ok((image, if all_alpha { alpha_out } else { None }, valid_rows))
     }
 
     fn decode_alpha(&self, item: &Item, depth: u8) -> Result<Option<YuvImage>> {
-        for id in self.container.referrers(item.id, *b"auxl") {
-            let Some(aux) = self.container.item(id) else { continue };
-            let is_alpha = self
-                .container
-                .item_properties(aux)
-                .any(|(p, _)| matches!(p, Property::AuxC { aux_type } if is_alpha_urn(aux_type)));
-            if !is_alpha {
-                continue;
-            }
-            let mut alpha = self.decode_item(aux, depth + 1)?.yuv;
-            if !self.backend.alpha_honors_range() {
-                alpha.color.full_range = true;
-            }
-            let (w, h) = self.ispe(item).unwrap_or((alpha.width, alpha.height));
-            if (alpha.width, alpha.height) != (w, h) {
-                return Err(Error::Unsupported("alpha plane with a different size than the image"));
-            }
-            return Ok(Some(alpha));
-        }
-        Ok(None)
-    }
-}
-
-/// Frames of an image sequence, see [`Decoder::sequence_frames`].
-pub struct SequenceFrames<'d, 'a, B> {
-    decoder: &'d Decoder<'a, B>,
-    sequence: &'d Sequence,
-    colour: Box<dyn SequenceDecoder + 'd>,
-    alpha: Option<Box<dyn SequenceDecoder + 'd>>,
-    index: usize,
-}
-
-impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
-    pub fn timescale(&self) -> u32 {
-        self.sequence.timescale
-    }
-
-    pub fn len(&self) -> usize {
-        self.sequence.samples.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sequence.samples.is_empty()
-    }
-
-    /// Whether the sequence has an alpha track.
-    pub fn has_alpha(&self) -> bool {
-        self.alpha.is_some()
-    }
-
-    fn decode_next(&mut self, sample: &SequenceSample) -> Result<RgbaImage> {
-        let container = &self.decoder.container;
-        let yuv = self.colour.decode(container.sample_bytes(sample.extent)?)?;
-        let alpha = match (self.alpha.as_mut(), self.sequence.alpha.as_ref()) {
-            (Some(decoder), Some(track)) => {
-                let extent = *track.samples.get(self.index).ok_or(Error::Invalid("alpha sample"))?;
-                let mut alpha = decoder.decode(container.sample_bytes(extent)?)?;
-                if !self.decoder.backend.alpha_honors_range() {
-                    alpha.color.full_range = true;
-                }
-                if (alpha.width, alpha.height) != (yuv.width, yuv.height) {
-                    return Err(Error::Unsupported("alpha plane with a different size than the image"));
-                }
-                Some(alpha)
-            }
-            _ => None,
+        let Some(aux) = self.alpha_item(item) else {
+            return Ok(None);
         };
-        Ok(yuv_to_rgba_threaded(
-            &yuv,
-            alpha.as_ref(),
-            self.decoder.worker_threads(),
-        ))
+        let alpha = self.alpha_samples(aux, depth + 1)?;
+        let (w, h) = self.ispe(item).unwrap_or((alpha.width, alpha.height));
+        if (alpha.width, alpha.height) != (w, h) {
+            return Err(Error::Unsupported("alpha plane with a different size than the image"));
+        }
+        Ok(Some(alpha))
+    }
+
+    /// The planes of the alpha image `item`, of which the first counts.
+    fn alpha_samples(&self, item: &Item, depth: u8) -> Result<YuvImage> {
+        let Planes {
+            yuv: mut alpha,
+            valid_rows,
+            ..
+        } = self.decode_item(item, depth)?;
+        if !self.backend.alpha_honors_range() {
+            alpha.color.full_range = true;
+        }
+        if valid_rows < alpha.height {
+            let missing = (alpha.width as usize, (alpha.height - valid_rows) as usize);
+            let opaque = (1 << alpha.bit_depth) - 1;
+            fill_rect(&mut alpha, 0, 0, valid_rows as usize, missing, opaque);
+        }
+        Ok(alpha)
     }
 }
 
-impl<B: CodecBackend> Iterator for SequenceFrames<'_, '_, B> {
-    type Item = Result<(RgbaImage, u32)>;
+/// The box that holds the codec configuration of a sample entry.
+fn config_box(codec: FourCc) -> FourCc {
+    if &codec == b"av01" { *b"av1C" } else { *b"hvcC" }
+}
 
-    fn next(&mut self) -> Option<Self::Item> {
-        let sample = self.sequence.samples.get(self.index)?;
-        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| self.decode_next(sample)))
-            .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
-            .map(|rgba| (rgba, sample.duration));
-        self.index = if result.is_err() { usize::MAX } else { self.index + 1 };
-        Some(result)
+/// Bits per sample stated by the body of an `av1C` or `hvcC` box.
+fn config_depth(kind: FourCc, data: &[u8]) -> Option<u8> {
+    match &kind {
+        b"av1C" => data.get(2).map(|b| match (b >> 6 & 1, b >> 5 & 1) {
+            (0, _) => 8,
+            (_, 0) => 10,
+            _ => 12,
+        }),
+        b"hvcC" => data.get(17).map(|b| (b & 7) + 8),
+        _ => None,
+    }
+}
+
+fn config_is_monochrome(kind: FourCc, data: &[u8]) -> Option<bool> {
+    match &kind {
+        b"av1C" => Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1)),
+        b"hvcC" => Some(data.get(16).is_some_and(|b| b.trailing_zeros() >= 2)),
+        _ => None,
     }
 }
 
 struct Planes {
     yuv: YuvImage,
     alpha: Option<YuvImage>,
+    /// Leading rows read from undamaged data, all of them unless `Limits::partial` is set.
+    valid_rows: u32,
 }
 
 /// Sets the area of `size` luma samples at (x0, y0) to mid gray, the chroma planes to their neutral value.

@@ -20,6 +20,8 @@ cfg_if::cfg_if! {
 pub(crate) mod rust {
   use crate::rav1e::activity::apply_ssim_boost;
   use crate::rav1e::cpu_features::CpuFeatureLevel;
+  #[cfg(target_arch = "x86_64")]
+  use crate::rav1e::dist_avx2;
   use crate::rav1e::tiling::*;
   use crate::rav1e::util::*;
 
@@ -28,11 +30,20 @@ pub(crate) mod rust {
 
   /// Compute the sum of absolute differences over a block.
   /// w and h can be at most 128, the size of the largest block.
+  avx2_dispatch! {
+  _cpu;
   pub fn get_sad<T: Pixel>(
     plane_org: &PlaneRegion<'_, T>, plane_ref: &PlaneRegion<'_, T>, w: usize,
     h: usize, _bit_depth: usize, _cpu: CpuFeatureLevel,
   ) -> u32 {
     debug_assert!(w <= 128 && h <= 128);
+    #[cfg(target_arch = "x86_64")]
+    if _cpu.has_avx2() {
+      // SAFETY: this level is only chosen when the CPU has AVX2.
+      if let Some(sum) = unsafe { dist_avx2::get_sad(plane_org, plane_ref, w, h) } {
+        return sum;
+      }
+    }
     let plane_org =
       plane_org.subregion(Area::Rect { x: 0, y: 0, width: w, height: h });
     let plane_ref =
@@ -49,6 +60,7 @@ pub(crate) mod rust {
           .sum::<u32>()
       })
       .sum()
+  }
   }
 
   #[inline(always)]
@@ -153,6 +165,8 @@ pub(crate) mod rust {
   /// Use the sum of 4x4 and 8x8 hadamard transforms for the transform, but
   /// revert to sad on edges when these transforms do not fit into w and h.
   /// 4x4 transforms instead of 8x8 transforms when width or height < 8.
+  avx2_dispatch! {
+  _cpu;
   pub fn get_satd<T: Pixel>(
     plane_org: &PlaneRegion<'_, T>, plane_ref: &PlaneRegion<'_, T>, w: usize,
     h: usize, _bit_depth: usize, _cpu: CpuFeatureLevel,
@@ -190,6 +204,13 @@ pub(crate) mod rust {
           continue;
         }
 
+    #[cfg(target_arch = "x86_64")]
+        if size == 8 && _cpu.has_avx2() {
+          // SAFETY: this level is only chosen when the CPU has AVX2.
+          sum += u64::from(unsafe { dist_avx2::satd_8x8(&chunk_org, &chunk_ref) });
+          continue;
+        }
+
         let buf: &mut [i32] = &mut [0; 8 * 8][..size * size];
 
         // Move the difference of the transforms to a buffer
@@ -219,6 +240,7 @@ pub(crate) mod rust {
     let ln = msb(size as i32) as u64;
     ((sum + (1 << ln >> 1)) >> ln) as u32
   }
+  }
 
   /// Number of bits rounded off before summing in `get_weighted_sse`
   pub const GET_WEIGHTED_SSE_SHIFT: u8 = 8;
@@ -230,13 +252,21 @@ pub(crate) mod rust {
   ///
   /// Implementations can require alignment (`bw` (block width) for [`src1`] and
   /// [`src2`] and `bw/4` for `scale`).
-  #[inline(never)]
+  avx2_dispatch! {
+  _cpu;
   pub fn get_weighted_sse<T: Pixel>(
     src1: &PlaneRegion<'_, T>, src2: &PlaneRegion<'_, T>, scale: &[u32],
     scale_stride: usize, w: usize, h: usize, _bit_depth: usize,
     _cpu: CpuFeatureLevel,
   ) -> u64 {
+    let den = DistortionScale::new(1, 1 << GET_WEIGHTED_SSE_SHIFT).0 as u64;
     let src1 = src1.subregion(Area::Rect { x: 0, y: 0, width: w, height: h });
+    #[cfg(target_arch = "x86_64")]
+    if _cpu.has_avx2() {
+      // SAFETY: this level is only chosen when the CPU has AVX2.
+      let sse = unsafe { dist_avx2::sum_of_scaled_sse(&src1, src2, scale, scale_stride, w, h) };
+      return (sse + (den >> 1)) / den;
+    }
     // Always chunk and apply scaling on the sse of squares the size of
     // decimated/sub-sampled importance block sizes.
     // Warning: Changing this will require changing/disabling assembly.
@@ -278,8 +308,8 @@ pub(crate) mod rust {
       })
       .sum::<u64>();
 
-    let den = DistortionScale::new(1, 1 << GET_WEIGHTED_SSE_SHIFT).0 as u64;
     (sse + (den >> 1)) / den
+  }
   }
 
   /// Number of bits of precision used in `AREA_DIVISORS`
@@ -298,7 +328,8 @@ pub(crate) mod rust {
 
   /// Computes a distortion metric of the sum of squares weighted by activity.
   /// w and h should be <= 8.
-  #[inline(never)]
+  avx2_dispatch! {
+  _cpu;
   pub fn cdef_dist_kernel<T: Pixel>(
     src: &PlaneRegion<'_, T>, dst: &PlaneRegion<'_, T>, w: usize, h: usize,
     bit_depth: usize, _cpu: CpuFeatureLevel,
@@ -321,7 +352,19 @@ pub(crate) mod rust {
     let mut sum_s2: u32 = 0; // sum(src_{i,j}^2)
     let mut sum_d2: u32 = 0; // sum(dst_{i,j}^2)
     let mut sum_sd: u32 = 0; // sum(src_{i,j} * dst_{i,j})
-    for (row1, row2) in src.rows_iter().take(h).zip(dst.rows_iter()) {
+    #[cfg(target_arch = "x86_64")]
+    let vectors = w == 8 && _cpu.has_avx2();
+    #[cfg(not(target_arch = "x86_64"))]
+    let vectors = false;
+    #[cfg(target_arch = "x86_64")]
+    if vectors {
+      // SAFETY: this level is only chosen when the CPU has AVX2.
+      let sums = unsafe { dist_avx2::moments(src, dst, h) };
+      (sum_s, sum_d) = (sums.s, sums.d);
+      (sum_s2, sum_d2, sum_sd) = (sums.s2, sums.d2, sums.sd);
+    }
+    let rows = if vectors { 0 } else { h };
+    for (row1, row2) in src.rows_iter().take(rows).zip(dst.rows_iter()) {
       for (s, d) in row1[..w].iter().zip(row2) {
         let s: u32 = u32::cast_from(*s);
         let d: u32 = u32::cast_from(*d);
@@ -369,6 +412,7 @@ pub(crate) mod rust {
       ((dvar as u64 * div + (1 << scale_shift >> 1)) >> scale_shift) as u32;
 
     apply_ssim_boost(sse, svar, dvar, bit_depth)
+  }
   }
 }
 

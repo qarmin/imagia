@@ -89,18 +89,62 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The colour indices of a frame in the order they are stored.
+struct Indices {
+    values: Vec<u8>,
+    /// How many of `values` were read; the others are zero.
+    read: usize,
+}
+
 /// With `partial`, damaged or truncated data keeps the pixels decoded so far and fills the rest with index 0.
-fn lzw_decode(data: &[u8], min_code: u8, pixels: usize, partial: bool) -> Result<Vec<u8>> {
+fn lzw_decode(data: &[u8], min_code: u8, pixels: usize, partial: bool) -> Result<Indices> {
     #[allow(clippy::slow_vector_initialization)]
-    let mut out = Vec::with_capacity(pixels);
-    match lzw_fill(data, min_code, pixels, &mut out) {
-        Ok(()) => Ok(out),
-        Err(_) if partial && !out.is_empty() => {
-            out.resize(pixels, 0);
-            Ok(out)
+    let mut values = Vec::with_capacity(pixels);
+    match lzw_fill(data, min_code, pixels, &mut values) {
+        Err(e) if !partial || values.is_empty() => Err(e),
+        _ => {
+            let read = values.len();
+            values.resize(pixels, 0);
+            Ok(Indices { values, read })
         }
-        Err(e) => Err(e),
     }
+}
+
+/// First row and row distance of the four passes of an interlaced frame.
+const PASSES: [(usize, usize); 4] = [(0, 8), (4, 8), (2, 4), (1, 2)];
+
+/// The picture row of every stored row.
+fn stored_rows(h: usize, interlaced: bool) -> Vec<usize> {
+    if interlaced {
+        PASSES
+            .iter()
+            .flat_map(|&(start, step)| (start..h).step_by(step))
+            .collect()
+    } else {
+        (0..h).collect()
+    }
+}
+
+/// Gives the missing rows of a cut interlaced frame the row of an earlier pass above them, so that the picture is
+/// coarse instead of striped, and returns how many leading picture rows show something read from the file.
+fn conceal_missing_rows(indices: &mut Indices, w: usize, h: usize, interlaced: bool) -> usize {
+    let read_rows = indices.read / w;
+    if !interlaced || read_rows >= h {
+        return read_rows.min(h);
+    }
+    let mut stored_at = vec![0; h];
+    let mut stored = 0;
+    for (start, step) in PASSES {
+        for y in (start..h).step_by(step) {
+            stored_at[y] = stored;
+            if stored >= read_rows && start > 0 {
+                let from = stored_at[y - start] * w;
+                indices.values.copy_within(from..from + w, stored * w);
+            }
+            stored += 1;
+        }
+    }
+    (read_rows * PASSES[0].1).min(h)
 }
 
 fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Result<()> {
@@ -187,6 +231,9 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
     Ok(())
 }
 
+/// Flag of the image descriptor.
+const INTERLACED: u8 = 0x40;
+
 /// With `partial`, an empty frame or one entirely outside the screen is taken to cover the whole screen.
 fn repaired_frame(
     partial: bool,
@@ -223,6 +270,7 @@ fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions
         return Err(corrupt("truncated data").with_kind(crate::ErrorKind::Truncated));
     }
     options.limits.check(w as u32, h as u32, 3, 1)?;
+    crate::report::record_rows(0, h);
     let fill = palette.first().copied().unwrap_or([0; 3]);
     Image::from_u8(w as u32, h as u32, ColorType::Rgb, fill.repeat(w * h))
 }
@@ -274,8 +322,8 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
             0x21 => {
                 let label = r.u8().ok()?;
                 let data = r.blocks().ok()?;
-                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
-                    transparent = Some(data[3]);
+                if label == 0xF9 && data.len() >= 4 {
+                    transparent = (data[0] & 1 != 0).then_some(data[3]);
                 }
             }
             0x2C => break,
@@ -330,8 +378,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     Err(_) if options.partial => continue,
                     Err(e) => return Err(e),
                 };
-                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
-                    transparent = Some(data[3]);
+                if label == 0xF9 && data.len() >= 4 {
+                    transparent = (data[0] & 1 != 0).then_some(data[3]);
                 }
             }
             0x2C => break,
@@ -359,19 +407,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     let min_code = repaired_palette_and_code(options.partial, &mut palette, min_code);
     let data = r.image_blocks(options.partial)?;
-    let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
+    let mut indices = lzw_decode(&data, min_code, w * h, options.partial)?;
     let channels = first_frame_channels((screen_w, screen_h), (left, top, w, h), &palette, transparent);
     let mut out = vec![0u8; screen_w * screen_h * channels];
-    let rows: Vec<usize> = if local_packed & 0x40 != 0 {
-        [(0, 8), (4, 8), (2, 4), (1, 2)]
-            .iter()
-            .flat_map(|&(start, step)| (start..h).step_by(step))
-            .collect()
-    } else {
-        (0..h).collect()
-    };
+    let interlaced = local_packed & INTERLACED != 0;
+    if indices.read < w * h {
+        let rows = conceal_missing_rows(&mut indices, w, h, interlaced);
+        crate::report::record_rows((top + rows).min(screen_h), screen_h);
+    }
+    let rows = stored_rows(h, interlaced);
     for (stored, &y) in rows.iter().enumerate() {
-        let (dy, src) = (y + top, &indices[stored * w..][..w]);
+        let (dy, src) = (y + top, &indices.values[stored * w..][..w]);
         if dy >= screen_h {
             continue;
         }
@@ -420,7 +466,7 @@ impl Frames {
             return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
         }
         let mut r = Reader { b: bytes, at: 6 };
-        let (screen_w, screen_h) = (r.u16()?, r.u16()?);
+        let (mut screen_w, mut screen_h) = (r.u16()?, r.u16()?);
         let packed = r.u8()?;
         r.take(2)?;
         let global = if packed & 0x80 != 0 {
@@ -429,7 +475,8 @@ impl Frames {
             Vec::new()
         };
         if screen_w == 0 || screen_h == 0 {
-            return Err(corrupt("empty screen"));
+            let first = info(bytes).ok_or_else(|| corrupt("empty screen"))?;
+            (screen_w, screen_h) = (first.width as usize, first.height as usize);
         }
         options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
         Ok(Self {
@@ -501,22 +548,25 @@ impl Frames {
         self.options.limits.check(w as u32, h as u32, 1, 1)?;
         let min_code = repaired_palette_and_code(self.options.partial, &mut palette, r.u8()?);
         let data = r.image_blocks(self.options.partial)?;
-        let indices = lzw_decode(&data, min_code, w * h, self.options.partial)?;
+        let mut indices = lzw_decode(&data, min_code, w * h, self.options.partial)?;
         let previous = (self.disposal == 3).then(|| self.canvas.clone());
-        let rows: Vec<usize> = if local_packed & 0x40 != 0 {
-            [(0, 8), (4, 8), (2, 4), (1, 2)]
-                .iter()
-                .flat_map(|&(start, step)| (start..h).step_by(step))
-                .collect()
+        let interlaced = local_packed & INTERLACED != 0;
+        if interlaced {
+            conceal_missing_rows(&mut indices, w, h, interlaced);
+        }
+        // the rows a later frame lacks keep what the frames before it show
+        let shown = if interlaced || self.produced == 0 {
+            w * h
         } else {
-            (0..h).collect()
+            indices.read
         };
-        for (stored, &y) in rows.iter().enumerate() {
+        for (stored, &y) in stored_rows(h, interlaced).iter().enumerate() {
             let dy = y + top;
             if dy >= screen_h {
                 continue;
             }
-            for (x, &i) in indices[stored * w..][..w].iter().enumerate() {
+            let row = stored * w..(stored * w + w).min(shown).max(stored * w);
+            for (x, &i) in indices.values[row].iter().enumerate() {
                 let dx = x + left;
                 if dx >= screen_w {
                     break;

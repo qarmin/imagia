@@ -1,10 +1,9 @@
 //! Parameter sets: VPS (§7.3.2.1), SPS (§7.3.2.2) and PPS (§7.3.2.3) of ITU-T H.265.
 //!
 //! Field names follow the specification so they can be looked up directly.
-//! Syntax that only matters for video (reference picture sets, HRD, timing) is parsed
-//! so that the following fields can be reached, but only kept where it may be useful.
+//! Syntax that does not change the decoded pictures (HRD, timing) is parsed only to reach the following fields.
 
-use crate::codecs::heif::hevc::{Error, bitreader::BitReader};
+use crate::codecs::heif::hevc::{Error, bitreader::BitReader, refs::ShortTermSet};
 
 /// `profile_tier_level()` (§7.3.3), general part only.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -187,48 +186,6 @@ impl ScalingList {
             }
         }
         Ok(s)
-    }
-}
-
-/// Reads one `st_ref_pic_set(stRpsIdx)` (§7.3.7) and returns its `NumDeltaPocs`.
-/// Contents are discarded: they only matter for inter prediction.
-///
-/// `num_delta_pocs` holds `NumDeltaPocs` of the sets decoded so far. In a slice header
-/// (`in_slice_header`), `delta_idx_minus1` selects the reference set; in the SPS it is always
-/// the previous set.
-pub(crate) fn skip_st_ref_pic_set(
-    r: &mut BitReader<'_>,
-    idx: usize,
-    num_delta_pocs: &[u32],
-    in_slice_header: bool,
-) -> Result<u32, Error> {
-    let inter_ref_pic_set_prediction_flag = idx != 0 && r.flag()?;
-    if inter_ref_pic_set_prediction_flag {
-        let delta_idx = if in_slice_header {
-            r.ue_max(idx as u32 - 1, "delta_idx_minus1")? as usize + 1
-        } else {
-            1
-        };
-        let ref_num = num_delta_pocs[idx - delta_idx];
-        r.flag()?; // delta_rps_sign
-        r.ue_max(32767, "abs_delta_rps_minus1")?;
-        let mut count = 0;
-        for _ in 0..=ref_num {
-            let used_by_curr_pic_flag = r.flag()?;
-            let use_delta_flag = used_by_curr_pic_flag || r.flag()?;
-            if use_delta_flag {
-                count += 1;
-            }
-        }
-        Ok(count)
-    } else {
-        let num_negative_pics = r.ue_max(16, "num_negative_pics")?;
-        let num_positive_pics = r.ue_max(16, "num_positive_pics")?;
-        for _ in 0..num_negative_pics + num_positive_pics {
-            r.ue_max(32767, "delta_poc_minus1")?;
-            r.flag()?; // used_by_curr_pic_flag
-        }
-        Ok(num_negative_pics + num_positive_pics)
     }
 }
 
@@ -429,6 +386,8 @@ pub struct Sps {
     pub log2_min_luma_transform_block_size: u8,
     /// `MaxTbLog2SizeY`.
     pub log2_max_luma_transform_block_size: u8,
+    /// `max_transform_hierarchy_depth_inter`.
+    pub max_transform_hierarchy_depth_inter: u8,
     /// `max_transform_hierarchy_depth_intra`.
     pub max_transform_hierarchy_depth_intra: u8,
     /// Scaling lists in use, if `scaling_list_enabled_flag` is set.
@@ -439,13 +398,12 @@ pub struct Sps {
     pub sample_adaptive_offset_enabled_flag: bool,
     /// PCM parameters, if `pcm_enabled_flag` is set.
     pub pcm: Option<Pcm>,
-    /// `NumDeltaPocs` of each short-term reference picture set; its length is
-    /// `num_short_term_ref_pic_sets`. Needed to parse slice headers.
-    pub st_rps_num_delta_pocs: Vec<u32>,
+    /// The short-term reference picture sets slices choose from.
+    pub short_term_ref_pic_sets: Vec<ShortTermSet>,
     /// `long_term_ref_pics_present_flag`.
     pub long_term_ref_pics_present_flag: bool,
-    /// `num_long_term_ref_pics_sps`, needed to parse slice headers.
-    pub num_long_term_ref_pics_sps: u8,
+    /// `lt_ref_pic_poc_lsb_sps` and `used_by_curr_pic_lt_sps_flag` of the long-term pictures slices choose from.
+    pub long_term_ref_pics: Vec<(u32, bool)>,
     /// `sps_temporal_mvp_enabled_flag`.
     pub sps_temporal_mvp_enabled_flag: bool,
     /// `strong_intra_smoothing_enabled_flag`.
@@ -511,7 +469,7 @@ impl Sps {
             ));
         }
         let depth_max = log2_ctb - log2_min_tb;
-        r.ue_max(depth_max, "max_transform_hierarchy_depth_inter")?;
+        let max_transform_hierarchy_depth_inter = r.ue_max(depth_max, "max_transform_hierarchy_depth_inter")? as u8;
         let max_transform_hierarchy_depth_intra = r.ue_max(depth_max, "max_transform_hierarchy_depth_intra")? as u8;
 
         let scaling_list = if r.flag()? {
@@ -545,17 +503,16 @@ impl Sps {
         };
 
         let num_short_term_ref_pic_sets = r.ue_max(64, "num_short_term_ref_pic_sets")? as usize;
-        let mut num_delta_pocs = Vec::with_capacity(num_short_term_ref_pic_sets);
-        for i in 0..num_short_term_ref_pic_sets {
-            let n = skip_st_ref_pic_set(&mut r, i, &num_delta_pocs, false)?;
-            num_delta_pocs.push(n);
+        let mut short_term_ref_pic_sets = Vec::with_capacity(num_short_term_ref_pic_sets);
+        for _ in 0..num_short_term_ref_pic_sets {
+            let set = ShortTermSet::parse(&mut r, &short_term_ref_pic_sets, false)?;
+            short_term_ref_pic_sets.push(set);
         }
         let long_term_ref_pics_present_flag = r.flag()?;
-        let mut num_long_term_ref_pics_sps = 0;
+        let mut long_term_ref_pics = Vec::new();
         if long_term_ref_pics_present_flag {
-            num_long_term_ref_pics_sps = r.ue_max(32, "num_long_term_ref_pics_sps")? as u8;
-            for _ in 0..num_long_term_ref_pics_sps {
-                r.skip(usize::from(log2_max_pic_order_cnt_lsb) + 1)?;
+            for _ in 0..r.ue_max(32, "num_long_term_ref_pics_sps")? {
+                long_term_ref_pics.push((r.bits(u32::from(log2_max_pic_order_cnt_lsb))?, r.flag()?));
             }
         }
         let sps_temporal_mvp_enabled_flag = r.flag()?;
@@ -603,14 +560,15 @@ impl Sps {
             log2_ctb_size: log2_ctb as u8,
             log2_min_luma_transform_block_size: log2_min_tb as u8,
             log2_max_luma_transform_block_size: log2_max_tb as u8,
+            max_transform_hierarchy_depth_inter,
             max_transform_hierarchy_depth_intra,
             scaling_list,
             amp_enabled_flag,
             sample_adaptive_offset_enabled_flag,
             pcm,
-            st_rps_num_delta_pocs: num_delta_pocs,
+            short_term_ref_pic_sets,
             long_term_ref_pics_present_flag,
-            num_long_term_ref_pics_sps,
+            long_term_ref_pics,
             sps_temporal_mvp_enabled_flag,
             strong_intra_smoothing_enabled_flag,
             vui,
@@ -681,6 +639,9 @@ pub struct Tiles {
     /// `loop_filter_across_tiles_enabled_flag`.
     pub loop_filter_across_tiles_enabled_flag: bool,
 }
+
+/// Main, Main 10 and Main Still Picture.
+const VERSION_1_PROFILES: core::ops::RangeInclusive<u8> = 1..=3;
 
 /// `pps_range_extension()` (§7.3.2.3.2).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -767,11 +728,16 @@ pub struct Pps {
 }
 
 impl Pps {
+    /// `pps_pic_parameter_set_id` and `pps_seq_parameter_set_id`.
+    fn ids(r: &mut BitReader<'_>) -> Result<(u8, u8), Error> {
+        let id = r.ue_max(63, "pps_pic_parameter_set_id")? as u8;
+        Ok((id, r.ue_max(15, "pps_seq_parameter_set_id")? as u8))
+    }
+
     /// Parses a PPS RBSP. The SPS it refers to is needed to validate some ranges.
     pub fn parse(rbsp: &[u8], sps_list: &[Option<Sps>; 16]) -> Result<Self, Error> {
         let mut r = BitReader::new(rbsp);
-        let pps_pic_parameter_set_id = r.ue_max(63, "pps_pic_parameter_set_id")? as u8;
-        let pps_seq_parameter_set_id = r.ue_max(15, "pps_seq_parameter_set_id")? as u8;
+        let (pps_pic_parameter_set_id, pps_seq_parameter_set_id) = Self::ids(&mut r)?;
         let sps = sps_list[usize::from(pps_seq_parameter_set_id)]
             .as_ref()
             .ok_or(Error::Invalid("PPS refers to a missing SPS"))?;
@@ -863,7 +829,8 @@ impl Pps {
             // pps_extension_present_flag
             let pps_range_extension_flag = r.flag()?;
             r.skip(3 + 4)?; // multilayer, 3d, scc, extension_4bits: ignored
-            if pps_range_extension_flag {
+            // Decoders of the version 1 profiles ignore whatever follows the extension flag.
+            if pps_range_extension_flag && !VERSION_1_PROFILES.contains(&sps.profile_tier_level.general_profile_idc) {
                 if transform_skip_enabled_flag {
                     range_extension.log2_max_transform_skip_block_size =
                         r.ue_max(3, "log2_max_transform_skip_block_size_minus2")? as u8 + 2;
@@ -934,6 +901,8 @@ pub struct ParameterSets {
     pub sps: [Option<Sps>; 16],
     /// PPS by `pps_pic_parameter_set_id`.
     pub pps: Vec<Option<Pps>>,
+    /// The PPS as they were sent: they may come before the SPS they are read with, or outlive it.
+    raw_pps: Vec<Option<Vec<u8>>>,
 }
 
 impl ParameterSets {
@@ -950,19 +919,37 @@ impl ParameterSets {
             NalUnitType::Sps => {
                 let sps = Sps::parse(&nal.rbsp)?;
                 let id = usize::from(sps.sps_seq_parameter_set_id);
-                self.sps[id] = Some(sps);
+                if self.sps[id].as_ref() != Some(&sps) {
+                    self.sps[id] = Some(sps);
+                    self.read_waiting_pps(id);
+                }
             }
             NalUnitType::Pps => {
-                let pps = Pps::parse(&nal.rbsp, &self.sps)?;
-                let id = usize::from(pps.pps_pic_parameter_set_id);
+                let (id, sps_id) = Pps::ids(&mut BitReader::new(&nal.rbsp))?;
+                let id = usize::from(id);
                 if self.pps.len() <= id {
                     self.pps.resize(id + 1, None);
+                    self.raw_pps.resize(id + 1, None);
                 }
-                self.pps[id] = Some(pps);
+                self.raw_pps[id] = Some(nal.rbsp.to_vec());
+                self.pps[id] = None;
+                if self.sps[usize::from(sps_id)].is_some() {
+                    self.pps[id] = Some(Pps::parse(&nal.rbsp, &self.sps)?);
+                }
             }
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// Reads the PPS of an SPS that arrived or changed.
+    fn read_waiting_pps(&mut self, sps_id: usize) {
+        for (pps, raw) in self.pps.iter_mut().zip(&self.raw_pps) {
+            let Some(raw) = raw else { continue };
+            if Pps::ids(&mut BitReader::new(raw)).is_ok_and(|(_, id)| usize::from(id) == sps_id) {
+                *pps = Pps::parse(raw, &self.sps).ok();
+            }
+        }
     }
 
     /// Returns a PPS and the SPS it refers to.
@@ -1026,7 +1013,12 @@ pub(crate) mod tests {
         );
         assert!(sps.sample_adaptive_offset_enabled_flag);
         assert!(sps.strong_intra_smoothing_enabled_flag);
-        assert_eq!(sps.st_rps_num_delta_pocs, vec![1]);
+        let sets: Vec<_> = sps
+            .short_term_ref_pic_sets
+            .iter()
+            .map(|s| (s.before.len(), s.after.len()))
+            .collect();
+        assert_eq!(sets, [(1, 0)]);
     }
 
     #[test]
@@ -1051,6 +1043,33 @@ pub(crate) mod tests {
         assert_eq!(tiles.column_widths, Some(vec![1, 1]));
         assert_eq!(tiles.row_heights, Some(vec![2]));
         assert_eq!((pps.pps_beta_offset_div2, pps.pps_tc_offset_div2), (-2, 3));
+    }
+
+    #[test]
+    fn version_1_profiles_ignore_pps_extension_data() {
+        let mut w = BitWriter::default();
+        w.ue(0).ue(0).bit(false).bit(false).bits(0, 3).bit(false).bit(false);
+        w.ue(0).ue(0).se(0).bit(false).bit(false).bit(false);
+        w.se(0).se(0).bit(false).bit(false).bit(false).bit(false);
+        w.bit(false)
+            .bit(false)
+            .bit(false)
+            .bit(false)
+            .bit(false)
+            .bit(false)
+            .ue(0)
+            .bit(false);
+        w.bit(true).bits(0xff, 8).bit(true).bit(false).ue(0).ue(0); // extension: range extension with cross-component prediction
+        let bits = w.finish();
+        let mut sps_list: [Option<Sps>; 16] = Default::default();
+        for (profile, used) in [(1, false), (2, false), (3, false), (4, true)] {
+            let mut sps = Sps::parse(&small_sps()).unwrap();
+            sps.profile_tier_level.general_profile_idc = profile;
+            sps_list[0] = Some(sps);
+            let pps = Pps::parse(&bits, &sps_list);
+            let extension = pps.map(|p| p.range_extension.cross_component_prediction_enabled_flag);
+            assert_eq!(extension, Ok(used), "profile {profile}");
+        }
     }
 
     #[test]

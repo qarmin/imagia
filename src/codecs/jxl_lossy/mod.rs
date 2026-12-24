@@ -1,27 +1,30 @@
-//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 transforms, XYB colour, a global quantiser with a multiplier per block, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
+//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 DCTs and the small transforms of 8x8 blocks, XYB colour, one quantiser for all blocks, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
 
+use crate::prelude::*;
 mod ans_enc;
 mod bits;
 mod blocks;
+mod dct;
 mod entropy;
 pub(crate) mod icc;
 pub(crate) mod lossless;
 mod modular;
 mod sections;
 
-use bits::BitSink;
+pub(crate) use bits::BitSink;
 use blocks::{Coefficients, group_tokens, transform_blocks};
 use entropy::Coder;
-use sections::{AlphaPlane, frame_header, image_header, lf_global, lf_group};
+use sections::{AlphaPlane, frame_header, lf_global, lf_group};
+pub(crate) use sections::{ImageHead, image_header};
 
 use crate::{
     Error, Result,
-    codecs::jxl_dec::{
-        headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES},
-        vardct::{
-            dequant::DequantMatrices,
-            transform::{TransformType, fdct_2d},
+    codecs::{
+        jxl_dec::{
+            headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES},
+            vardct::{dequant::DequantMatrices, transform::TransformType},
         },
+        jxl_sequence::FramePlace,
     },
 };
 
@@ -42,14 +45,13 @@ const COEFF_NUM_NONZERO_CONTEXT: [u32; 63] = [
 ];
 const QUANT_SCALE: f32 = 50000.0;
 const MAX_GLOBAL_SCALE: u32 = 60000;
-const X_QM_SCALE: u32 = 1;
-const B_QM_SCALE: u32 = 1;
-const AQ_STRENGTH: f32 = 0.4;
-const AQ_LEVEL: f32 = 0.12;
+/// Quantiser scales of the X and B channels, each step 25 percent finer; 2 is neutral.
+const X_QM_SCALE: u32 = 2;
+const B_QM_SCALE: u32 = 3;
+const MASKING_STRENGTH: f32 = 1.5;
 const DC_QUANT_FACTOR: u32 = 4;
 const EPF_SHARPNESS: i32 = 4;
-const LUMA_ZERO_THRESHOLD: f32 = 0.62;
-const CHROMA_ZERO_THRESHOLD: f32 = 0.9;
+const ZERO_THRESHOLD: f32 = 0.58;
 
 /// Distance (butteraugli style, 1 is visually lossless) for a quality from 0 to 100, as cjxl maps it.
 fn distance(quality: u8) -> f32 {
@@ -95,16 +97,13 @@ struct Planes {
 fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usize), threads: usize) -> Planes {
     let max = (1u32 << bits) - 1;
     let lut: Vec<f32> = (0..=max).map(|v| srgb_to_linear(v as f32 / max as f32)).collect();
-    let (stride, rows) = (blocks.0 * 8, blocks.1 * 8);
     let m = invert3(&DEFAULT_OPSIN_INVERSE_MATRIX);
     let bias = DEFAULT_OPSIN_BIASES;
     let cbrt_bias = bias.map(f32::cbrt);
-    let row_ids: Vec<usize> = (0..rows).collect();
+    let row_ids: Vec<usize> = (0..h).collect();
     let converted = crate::threading::map_parallel(&row_ids, threads, |&y| {
-        let sy = y.min(h - 1);
-        let mut row: [Vec<f32>; 3] = core::array::from_fn(|_| Vec::with_capacity(stride));
-        for x in 0..stride {
-            let i = sy * w + x.min(w - 1);
+        let mut row: [Vec<f32>; 3] = core::array::from_fn(|_| Vec::with_capacity(w));
+        for i in y * w..(y + 1) * w {
             let (r, g, b) = (
                 lut[usize::from(planes[0][i])],
                 lut[usize::from(planes[1][i])],
@@ -121,9 +120,27 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
     });
     let joined: [Vec<f32>; 3] =
         core::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect());
-    let filtered = crate::threading::map_parallel(&joined, threads, |plane| inverse_gaborish(plane, stride, rows));
+    // the decoder smooths up to the edge of the picture, not of the padding
+    let stride = blocks.0 * 8;
+    let filtered = crate::threading::map_parallel(&joined, threads, |plane| {
+        pad(&inverse_gaborish(plane, w, h), w, stride, blocks.1 * 8)
+    });
     let out: [Vec<f32>; 3] = filtered.try_into().unwrap_or_else(|_| unreachable!("three planes"));
     Planes { data: out, stride }
+}
+
+/// Repeats the last sample of each row and the last row.
+fn pad(plane: &[f32], width: usize, stride: usize, rows: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(stride * rows);
+    for row in plane.chunks_exact(width) {
+        out.extend_from_slice(row);
+        out.resize(out.len() + stride - width, row[width - 1]);
+    }
+    let last = out.len() - stride;
+    for _ in plane.len() / width..rows {
+        out.extend_from_within(last..last + stride);
+    }
+    out
 }
 
 const GABORISH_SIDE: f32 = 0.115_169_525;
@@ -162,21 +179,22 @@ fn inverse_gaborish(target: &[f32], stride: usize, rows: usize) -> Vec<f32> {
 
 struct Quantiser {
     lf_step: [f32; 3],
-    /// Quantiser step of every coefficient of the supported transforms per channel (before the block multiplier), in the layout of the transform.
+    /// Quantiser step of every coefficient of the supported transforms per channel (with the multiplier of the blocks), in the layout of the transform.
     ac_steps: Vec<(TransformType, [Vec<f32>; 3])>,
+    /// Mean square step of the 8x8 DCT per channel.
+    reference: [f32; 3],
 }
 
 impl Quantiser {
-    fn new(global_scale: u32, dc_quant: u32) -> Result<Self> {
+    fn new(global_scale: u32, block_mul: u32, dc_quant: u32) -> Result<Self> {
         let matrices = DequantMatrices::defaults()?;
         let qm = [
             0.8f32.powi(X_QM_SCALE as i32 - 2),
             1.0,
             0.8f32.powi(B_QM_SCALE as i32 - 2),
         ];
-        let ac_steps = blocks::SUPPORTED
-            .iter()
-            .map(|&kind| {
+        let ac_steps = blocks::supported()
+            .map(|kind| {
                 let steps = core::array::from_fn(|c| {
                     let weights = if kind.need_transpose() {
                         matrices.get_transposed(c, kind)
@@ -185,7 +203,7 @@ impl Quantiser {
                     };
                     weights
                         .iter()
-                        .map(|w| w * 65536.0 / global_scale as f32 * qm[c])
+                        .map(|w| w * 65536.0 / global_scale as f32 / block_mul as f32 * qm[c])
                         .collect()
                 });
                 (kind, steps)
@@ -194,7 +212,14 @@ impl Quantiser {
         let m_lf = [1.0f32 / 32.0, 1.0 / 4.0, 1.0 / 2.0];
         let lf_step =
             m_lf.map(|m| (f64::from(m) * 512.0 / (u64::from(global_scale) * u64::from(dc_quant)) as f64) as f32);
-        Ok(Self { lf_step, ac_steps })
+        let mut quantiser = Self {
+            lf_step,
+            ac_steps,
+            reference: [0.0; 3],
+        };
+        let steps = quantiser.steps(TransformType::Dct8);
+        quantiser.reference = core::array::from_fn(|c| steps[c][1..].iter().map(|s| s * s).sum::<f32>() / 63.0);
+        Ok(quantiser)
     }
 
     fn steps(&self, kind: TransformType) -> &[Vec<f32>; 3] {
@@ -208,7 +233,6 @@ impl Quantiser {
 }
 
 const BASE_BLOCK_MUL: u32 = 32;
-const MAX_BLOCK_MUL: u32 = 255;
 
 fn dequantise(q: i32, c: usize) -> f32 {
     let bias = DEFAULT_QUANT_BIASES[c];
@@ -222,11 +246,7 @@ fn dequantise(q: i32, c: usize) -> f32 {
 
 fn quantise(value: f32, step: f32, c: usize) -> i32 {
     let a = value.abs() / step;
-    if a < if c == 1 {
-        LUMA_ZERO_THRESHOLD
-    } else {
-        CHROMA_ZERO_THRESHOLD
-    } {
+    if a < ZERO_THRESHOLD {
         return 0;
     }
     let base = a.round() as i32;
@@ -241,10 +261,9 @@ fn quantise(value: f32, step: f32, c: usize) -> i32 {
     if value < 0.0 { -best } else { best }
 }
 
-/// Quantisation multiplier per block: busy blocks (large AC energy in Y) are quantised coarser, flat ones finer.
-fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32> {
+/// Mean magnitude of the AC coefficients of the Y channel per 8x8 block.
+fn block_activity(xyb: &Planes, blocks: (usize, usize)) -> Vec<f32> {
     let (bw, bh) = blocks;
-    let alpha = AQ_STRENGTH;
     let mut activity = Vec::with_capacity(bw * bh);
     let mut buf = [0f32; 64];
     for by in 0..bh {
@@ -253,33 +272,26 @@ fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32
                 let row = (by * 8 + y) * xyb.stride + bx * 8;
                 buf[y * 8..y * 8 + 8].copy_from_slice(&xyb.data[1][row..row + 8]);
             }
-            fdct_2d(&mut buf, 8, 8, 8);
+            dct::forward_dct(&mut buf, 8);
             activity.push(buf[1..].iter().map(|v| v.abs()).sum::<f32>() / 63.0 + 1e-3);
         }
     }
-    let smooth: Vec<f32> = (0..bw * bh)
-        .map(|i| {
-            let (x, y) = (i % bw, i / bw);
-            let (mut sum, mut n) = (0.0, 0.0);
-            for yy in y.saturating_sub(1)..(y + 2).min(bh) {
-                for xx in x.saturating_sub(1)..(x + 2).min(bw) {
-                    sum += activity[yy * bw + xx];
-                    n += 1.0;
-                }
+    activity
+}
+
+/// How visible an error is in each cell, relative to the geometric mean of its 4 by 4 cell region.
+fn masking(activity: &[f32], (bw, bh): (usize, usize)) -> Vec<f32> {
+    let mut weights = vec![1f32; activity.len()];
+    for ry in (0..bh).step_by(4) {
+        for rx in (0..bw).step_by(4) {
+            let cells = || (ry..(ry + 4).min(bh)).flat_map(|y| (rx..(rx + 4).min(bw)).map(move |x| y * bw + x));
+            let mean = cells().map(|i| activity[i].ln()).sum::<f32>() / cells().count() as f32;
+            for i in cells() {
+                weights[i] = ((mean - activity[i].ln()) * MASKING_STRENGTH).exp();
             }
-            sum / n
-        })
-        .collect();
-    let mean_log = smooth.iter().map(|a| a.ln()).sum::<f32>() / smooth.len() as f32;
-    let level = AQ_LEVEL;
-    smooth
-        .iter()
-        .map(|a| {
-            let log_factor = (mean_log - a.ln()) * alpha;
-            let log_factor = (log_factor / level).round() * level;
-            ((base as f32 * log_factor.exp()).round() as u32).clamp(1, MAX_BLOCK_MUL)
-        })
-        .collect()
+        }
+    }
+    weights
 }
 
 fn quantise_dc(value: f32, step: f32) -> i32 {
@@ -296,9 +308,32 @@ pub(crate) fn encode(
     quality: u8,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    let gray = planes.len() == 1;
+    let frame = encode_frame(planes, alpha, (w, h), bits, quality, FramePlace::STILL, threads)?;
+    let mut out = image_header(&ImageHead {
+        width: w,
+        height: h,
+        bits,
+        gray: planes.len() == 1,
+        alpha: alpha.is_some(),
+        xyb: true,
+        loops: None,
+    });
+    out.extend(frame);
+    Ok(out)
+}
+
+/// One frame with its header, without the header of the image.
+pub(crate) fn encode_frame(
+    planes: &[Vec<u16>],
+    alpha: Option<&[u16]>,
+    (w, h): (usize, usize),
+    bits: u8,
+    quality: u8,
+    place: FramePlace,
+    threads: usize,
+) -> Result<Vec<u8>> {
     let expanded;
-    let planes = if gray {
+    let planes = if planes.len() == 1 {
         expanded = [planes[0].clone(), planes[0].clone(), planes[0].clone()];
         &expanded[..]
     } else {
@@ -316,10 +351,10 @@ pub(crate) fn encode(
     let base_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(BASE_BLOCK_MUL as f32) as u32;
     let global_scale = (scale / base_mul as f32).round() as u32;
     let dc_quant = DC_QUANT_FACTOR * base_mul;
-    let quantiser = Quantiser::new(global_scale, dc_quant)?;
+    let quantiser = Quantiser::new(global_scale, base_mul, dc_quant)?;
     let xyb = to_xyb(planes, w, h, bits, blocks, threads);
-    let mul = block_multipliers(&xyb, blocks, base_mul);
-    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &mul, threads);
+    let activity = block_activity(&xyb, blocks);
+    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &masking(&activity, blocks), threads);
 
     let groups = (w.div_ceil(256), h.div_ceil(256));
     let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));
@@ -353,10 +388,9 @@ pub(crate) fn encode(
 
     let global = lf_global(global_scale, dc_quant, alpha.as_ref());
     let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
-        .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0))
+        .map(|i| lf_group(&coeffs, blocks, base_mul, i, lf_groups.0))
         .collect();
 
-    let mut out = image_header(w, h, bits, gray, alpha.is_some()).finish();
     if groups.0 * groups.1 == 1 {
         let mut single = global;
         let mut lf = lf_sections;
@@ -365,8 +399,9 @@ pub(crate) fn encode(
         single = join(single, hf_global);
         single = join(single, gs.remove(0));
         let body = single.finish();
-        out.extend(frame_header(&[body.len()], alpha.is_some()).finish());
+        let mut out = frame_header(&[body.len()], alpha.is_some(), place).finish();
         out.extend(body);
+        Ok(out)
     } else {
         let sections: Vec<Vec<u8>> = core::iter::once(global)
             .chain(lf_sections)
@@ -374,16 +409,41 @@ pub(crate) fn encode(
             .chain(group_sections)
             .map(BitSink::finish)
             .collect();
-        out.extend(frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), alpha.is_some()).finish());
+        let lengths: Vec<usize> = sections.iter().map(Vec::len).collect();
+        let mut out = frame_header(&lengths, alpha.is_some(), place).finish();
         for s in sections {
             out.extend(s);
         }
+        Ok(out)
     }
-    Ok(out)
 }
 
 /// Appends `tail`'s bits to `head` without padding between them.
 fn join(mut head: BitSink, tail: BitSink) -> BitSink {
     head.append_bits(tail);
     head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The decoder smooths the picture without its padding, so that has to give the colours back up to the last row and column.
+    #[test]
+    fn smoothing_the_planes_restores_the_edges() {
+        let (w, h) = (11, 5);
+        let gray: Vec<u16> = (0..w * h).map(|i| ((i % w) * 20 + (i / w) * 9) as u16).collect();
+        let planes = to_xyb(&[gray.clone(), gray.clone(), gray.clone()], w, h, 8, (2, 1), 1);
+        let picture: Vec<f32> = planes.data[1]
+            .chunks_exact(planes.stride)
+            .take(h)
+            .flat_map(|row| &row[..w])
+            .copied()
+            .collect();
+        let bias = DEFAULT_OPSIN_BIASES[0];
+        for (i, (shown, &v)) in gaborish(&picture, w, h).iter().zip(&gray).enumerate() {
+            let expected = (srgb_to_linear(f32::from(v) / 255.0) - bias).cbrt() + bias.cbrt();
+            assert!((shown - expected).abs() < 1e-3, "{i}: {shown} against {expected}");
+        }
+    }
 }

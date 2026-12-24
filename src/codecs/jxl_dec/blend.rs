@@ -5,7 +5,7 @@ use super::{
     patches::{PatchBlendMode, PixelBlend, blend_pixel},
     vardct::hf_dequant::SamplePlane,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 

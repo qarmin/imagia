@@ -1,5 +1,7 @@
 //! LSB-first bit reader of the JPEG XL codestream (ISO/IEC 18181-1, section on bitstream conventions).
 
+#[cfg(not(feature = "std"))]
+use crate::prelude::*;
 use crate::{Error, Result};
 
 const CODEC: &str = "jxl";

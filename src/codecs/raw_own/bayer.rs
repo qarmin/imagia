@@ -48,7 +48,7 @@ impl Bayer {
         }
         let (area_w, area_h) = (right - left, bottom - top);
         let crop = match self.crop {
-            Some([x, y, w, h]) if w > 0 && h > 0 && x + w <= area_w && y + h <= area_h => [x, y, w, h],
+            Some(crop) if fits(crop, area_w, area_h) => crop,
             _ => [0, 0, area_w, area_h],
         };
         let as_shot_neutral = match self.wb {
@@ -89,6 +89,12 @@ impl Bayer {
             default_scale: [1.0, 1.0],
         })
     }
+}
+
+/// Whether a rectangle (x, y, width, height) is not empty and lies inside `area_w x area_h`.
+pub(super) fn fits([x, y, w, h]: [u32; 4], area_w: u32, area_h: u32) -> bool {
+    let inside = |at: u32, len: u32, area| len > 0 && at.checked_add(len).is_some_and(|end| end <= area);
+    inside(x, w, area_w) && inside(y, h, area_h)
 }
 
 /// `Make`, `Model` and `Orientation` of the first directory.

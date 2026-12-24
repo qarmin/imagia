@@ -132,6 +132,21 @@ fn dpx_size_field_is_checked() {
     assert!(cut >= 4, "{cut}");
 }
 
+/// `ImageMagick` states the size of three samples per pixel in gray files.
+#[cfg(feature = "dpx")]
+#[test]
+fn a_dpx_size_field_that_is_too_large_does_not_matter_when_every_row_is_there() {
+    let samples = (0..7 * 5).map(|i| i * 100).collect();
+    let image = imagia::Image::from_u16(7, 5, 12, imagia::ColorType::Gray, samples).unwrap();
+    let mut bytes = image.encode(imagia::Encode::Dpx).unwrap();
+    let stated = bytes.len() as u32 + 7 * 5;
+    bytes[16..20].copy_from_slice(&stated.to_be_bytes());
+    assert!(strict_ok(&bytes));
+    assert!(!strict_ok(&bytes[..bytes.len() - 1]));
+    let partial = imagia::Decode::new(&bytes).partial(true).run().unwrap();
+    assert_eq!(partial, image);
+}
+
 #[cfg(feature = "hdr")]
 #[test]
 fn hdr_trailing_data_is_checked() {
@@ -145,18 +160,21 @@ fn hdr_trailing_data_is_checked() {
 
 #[cfg(feature = "exr")]
 #[test]
-fn exr_trailing_data_is_checked() {
-    let mut checked = 0;
-    for (name, bytes) in corpus("exr", "exr") {
-        if name.contains("multipart") || !strict_ok(&bytes) {
-            continue;
-        }
-        let mut longer = bytes;
-        longer.push(0);
-        assert!(!strict_ok(&longer), "{name} with a trailing byte");
-        checked += 1;
-    }
-    assert!(checked > 5);
+fn exr_chunks_of_all_parts_are_checked() {
+    check("exr", "exr", false);
+}
+
+#[cfg(feature = "htj2k")]
+#[test]
+fn htj2k_codestream_eoc_is_checked() {
+    check("htj2k", "j2c", true);
+}
+
+/// The animations among the files need all frames, although only the first one is decoded.
+#[cfg(feature = "jxl")]
+#[test]
+fn jpeg_xl_frames_are_checked() {
+    check("jxl", "jxl", false);
 }
 
 #[cfg(feature = "icns")]

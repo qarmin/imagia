@@ -4,7 +4,7 @@ use super::{
     compose::{RotateGeometry, expanded_size, rotate_samples},
     filter::gaussian_planes,
 };
-use crate::{Error, FloatImage, Result, prelude::*};
+use crate::{Error, FloatImage, Result, ops::Orientation, prelude::*};
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
@@ -102,7 +102,7 @@ impl FloatImage {
 
     /// Convolution with an odd square `kernel` of `size` x `size` weights (row by row), divided by `divisor`, edges replicated and samples not clamped; the alpha channel is left as it is.
     pub fn convolve(&self, kernel: &[f32], size: usize, divisor: f32) -> Result<Self> {
-        if size == 0 || size.is_multiple_of(2) || kernel.len() != size * size {
+        if size == 0 || size.is_multiple_of(2) || size.checked_mul(size) != Some(kernel.len()) {
             return Err(invalid(format!("{} kernel values for size {size}", kernel.len())));
         }
         if divisor == 0.0 || divisor.is_nan() {
@@ -146,6 +146,13 @@ impl FloatImage {
         self.remap(self.height(), self.width(), |x, y| (w - 1 - y, x))
     }
 
+    /// Turns a picture stored with an EXIF orientation into how it should be displayed.
+    pub fn apply_orientation(&self, orientation: Orientation) -> Self {
+        let (width, height) = orientation.displayed(self.width(), self.height());
+        let source = orientation.source(self.width() as usize, self.height() as usize);
+        self.remap(width, height, source)
+    }
+
     /// Stretches `black..white` to 0..1 and applies `gamma` (above 1 brightens) to the colour samples; values are not clamped
     /// above 1, below `black` they become 0.
     pub fn levels(&self, black: f32, white: f32, gamma: f32) -> Result<Self> {
@@ -175,7 +182,7 @@ impl FloatImage {
         let mut data = self.data().to_vec();
         for ty in 0..i64::from(top.height()) {
             for tx in 0..i64::from(top.width()) {
-                let (dx, dy) = (tx + x, ty + y);
+                let (dx, dy) = (x.saturating_add(tx), y.saturating_add(ty));
                 if dx < 0 || dy < 0 || dx >= w || dy >= h {
                     continue;
                 }
@@ -247,6 +254,7 @@ mod resize {
                 return Err(invalid("resize to an empty image"));
             }
             let c = self.channels();
+            super::super::sample_count(width, height, c * size_of::<f32>())?;
             let alpha = self.color().has_alpha();
             let mut samples = self.data().to_vec();
             if alpha {

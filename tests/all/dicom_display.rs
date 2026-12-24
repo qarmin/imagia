@@ -149,6 +149,62 @@ fn modality_lut_sequence_is_read() {
 }
 
 #[test]
+fn an_eight_bit_frame_goes_through_its_window() {
+    let mut obj = dataset(&Spec {
+        columns: 4,
+        rows: 1,
+        samples: 1,
+        bits: 8,
+        photometric: "MONOCHROME2",
+        pixels: vec![10, 100, 125, 200],
+    });
+    let stored = display_frame(&file(EXPLICIT_VR_LE, obj.clone()), 0).unwrap();
+    assert_eq!(stored.samples_u16(), vec![10, 100, 125, 200]);
+    obj.put(DataElement::new(WINDOW_CENTER, VR::DS, PrimitiveValue::from("125.5")));
+    obj.put(DataElement::new(WINDOW_WIDTH, VR::DS, PrimitiveValue::from("51")));
+    let shown = display_frame(&file(EXPLICIT_VR_LE, obj), 0).unwrap();
+    assert_eq!(shown.samples_u16(), vec![0, 0, 128, 255]);
+}
+
+#[test]
+fn palette_entries_of_eight_bits_packed_in_words_are_split() {
+    let mut obj = dataset(&Spec {
+        columns: 4,
+        rows: 1,
+        samples: 1,
+        bits: 8,
+        photometric: "PALETTE COLOR",
+        pixels: vec![0, 1, 2, 3],
+    });
+    for (descriptor, data, words) in [
+        (
+            RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+            RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+            [0x140A, 0x001E],
+        ),
+        (
+            GREEN_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+            GREEN_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+            [0x150B, 0x001F],
+        ),
+        (
+            BLUE_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+            BLUE_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+            [0x160C, 0x0020],
+        ),
+    ] {
+        obj.put(DataElement::new(descriptor, VR::US, u16s(&[3, 0, 8])));
+        obj.put(DataElement::new(data, VR::OW, u16s(&words)));
+    }
+    let image = display_frame(&file(EXPLICIT_VR_LE, obj), 0).unwrap();
+    assert_eq!(image.bits(), 8);
+    assert_eq!(
+        image.samples_u16(),
+        vec![10, 11, 12, 20, 21, 22, 30, 31, 32, 30, 31, 32]
+    );
+}
+
+#[test]
 fn palette_color_expands_to_rgb() {
     let mut obj = dataset(&Spec {
         columns: 3,

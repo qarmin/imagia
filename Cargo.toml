@@ -64,7 +64,7 @@ avif = [
     "dep:to_method",
     "dep:zerocopy",
 ]
-# AVIF encoder: the vendored rav1e as AV1 encoder (pure Rust, no assembly) and an own container writer
+# AVIF encoder: the vendored rav1e as AV1 encoder (pure Rust, own AVX2 kernels instead of the assembly) and an own container writer
 avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
@@ -83,7 +83,7 @@ exr = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
 dds = ["alloc"]
 # Zstandard compressor and decompressor (`imagia::zstd`), always present with `tiff`
 zstd = ["alloc"]
-jxl = ["std", "dep:brotli-decompressor"]
+jxl = ["alloc", "dep:brotli-decompressor"]
 # professional: medical, scientific, cinema and print imaging
 jpeg-lossless = ["alloc"]
 jpeg-ls = ["alloc"]
@@ -95,7 +95,7 @@ psd = ["alloc", "dep:miniz_oxide"]
 # Apple icon files (PNG icons); part of `common`
 icns = ["png"]
 # vector: own SVG renderer (parsing and style resolution are ours; XML, attribute grammar, CSS and the 2D rasteriser are crates)
-svg = ["std", "dep:miniz_oxide", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fontdb", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-vo", "dep:kurbo"]
+svg = ["std", "dep:miniz_oxide", "dep:brotli-decompressor", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fontdb", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-vo", "dep:kurbo"]
 # crates that do the work (not our own code)
 # clean-room camera raw decoder, see docs/FORMATS.md
 raw = ["std", "jpeg", "jpeg-lossless", "dep:miniz_oxide", "resize"]

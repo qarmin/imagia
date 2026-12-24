@@ -9,6 +9,7 @@ mod css;
 mod css_animation;
 mod css_calc;
 mod css_geometry;
+mod css_initial;
 mod css_media;
 mod css_shape;
 mod css_var;
@@ -22,6 +23,7 @@ mod marker_angles;
 mod markers;
 mod options;
 mod pathdata;
+mod pictures;
 mod props;
 mod raster;
 mod recolor;
@@ -39,6 +41,7 @@ mod tree;
 mod units;
 pub(crate) use units::Metrics;
 mod viewbox;
+mod xml_element;
 
 pub use api::{SvgBox, SvgElement, SvgFit, SvgGlyphBox, SvgTree};
 pub use options::{SvgOptions, SvgResolver};
@@ -107,7 +110,7 @@ fn build_tree(doc: &Document, root: roxmltree::Node, options: &DecodeOptions) ->
     builder.font_set = options.svg_fonts.cloned();
     builder.base_dir = options.svg_base_dir;
     builder.metrics = options.svg_metrics;
-    builder.apply_limits(options.svg_metrics.options);
+    builder.apply_limits(options.svg_metrics.options, options.limits);
     if let Some(css) = &options.svg_metrics.options.stylesheet {
         builder.sheet.parse_more(css);
     }
@@ -132,23 +135,29 @@ fn animation_duration(bytes: &[u8]) -> Option<f64> {
     .flatten()
 }
 
-/// A document used as an `image`: it cannot embed SVG images itself, so nesting is bounded.
-fn parse_tree_without_images(bytes: &[u8], fonts: Option<text::SvgFonts>) -> Result<tree::Tree> {
+/// A document used as an `image` of `outer`: it cannot embed SVG images itself, so nesting is bounded.
+fn parse_embedded_tree(bytes: &[u8], outer: &mut build::Builder) -> Result<tree::Tree> {
     with_document(bytes, |doc, root| {
         let mut builder = build::Builder::new(doc);
-        builder.font_set = fonts;
+        builder.font_set.clone_from(&outer.font_set);
         builder.allow_svg_images = false;
-        builder.root(root)
+        outer.share_limits(&mut builder);
+        let tree = builder.root(root);
+        outer.share_limits(&mut builder);
+        tree
     })
 }
 
 /// The element `glyph<id>` (or the whole document without one) of an SVG-in-OpenType document as a group in font
 /// units, y down.
-fn glyph_group(bytes: &[u8], glyph: u32) -> Option<tree::Group> {
+fn glyph_group(bytes: &[u8], glyph: u32, budget: &mut pictures::Budget) -> Option<tree::Group> {
     with_document(bytes, |doc, root| {
         let mut builder = build::Builder::new(doc);
         builder.allow_svg_images = false;
-        Ok(builder.glyph_group(root, &format!("glyph{glyph}")))
+        core::mem::swap(budget, &mut builder.pictures.budget);
+        let group = builder.glyph_group(root, &format!("glyph{glyph}"));
+        core::mem::swap(budget, &mut builder.pictures.budget);
+        Ok(group)
     })
     .ok()
     .flatten()

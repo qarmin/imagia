@@ -1,4 +1,4 @@
-//! DICOM RLE Lossless (PS3.5 Annex G): one PackBits segment per byte plane, most significant byte first,
+//! DICOM RLE Lossless (PS3.5 Annex G): one `PackBits` segment per byte plane, most significant byte first,
 //! colour by component (R high, R low, G high, ...), runs restarted at every row.
 //! `rle-rust` follows Annex G.3.1 (runs of 3 or more equal bytes replicate, the rest literal);
 //! `rle-dcmtk-port` is a port of DCMTK 3.6.9 `DcmRLEEncoder` (dcrleenc.h), which also replicates a run of
@@ -69,7 +69,7 @@ fn segments(image: &Image) -> Vec<Vec<u8>> {
     out
 }
 
-/// PackBits of one row; DICOM restarts runs at every row.
+/// `PackBits` of one row; DICOM restarts runs at every row.
 fn pack_row(row: &[u8], out: &mut Vec<u8>) {
     let mut i = 0;
     while i < row.len() {

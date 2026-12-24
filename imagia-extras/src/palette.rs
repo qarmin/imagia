@@ -30,22 +30,3 @@ pub(crate) fn exact(image: &Image, limit: usize) -> Option<(Vec<u8>, Vec<[u8; 3]
     }
     Some((indices, palette))
 }
-
-/// Monochrome hardware (and RECOIL) shows a clear bit as white whatever the palette says, so the brighter of the
-/// (at most two) ST palette words takes index 0.
-#[cfg(any(feature = "degas", feature = "neochrome"))]
-pub(crate) fn mono_bright_first(palette: &mut Vec<u16>, pixels: &mut [usize]) {
-    let luma = |word: u16| (word >> 8 & 7) * 3 + (word >> 4 & 7) * 6 + (word & 7);
-    let Some(&first) = palette.first() else {
-        return;
-    };
-    if luma(palette.get(1).copied().unwrap_or(0x777)) > luma(first) {
-        if palette.len() == 1 {
-            palette.push(0x777);
-        }
-        palette.swap(0, 1);
-        for i in pixels.iter_mut() {
-            *i ^= 1;
-        }
-    }
-}

@@ -150,6 +150,19 @@ pub(super) struct Lighting {
     pub light: Light,
 }
 
+impl Filter {
+    /// Kernel values that all convolutions together multiply every pixel with.
+    pub(super) fn convolution_values(&self) -> u64 {
+        self.nodes
+            .iter()
+            .map(|node| match &node.primitive {
+                Primitive::ConvolveMatrix(c) => c.kernel.len() as u64,
+                _ => 0,
+            })
+            .sum()
+    }
+}
+
 pub(super) enum Primitive {
     Flood {
         color: [f32; 4],
@@ -213,6 +226,15 @@ impl Area {
     pub(super) fn row(&self, y: usize, width: usize) -> core::ops::Range<usize> {
         (y * width + self.x0) * 4..(y * width + self.x1) * 4
     }
+}
+
+/// Pixel positions stop here, so that sums and differences of a few of them fit; far outside every plane.
+const FARTHEST_PIXEL: f32 = (1u64 << 40) as f32;
+
+/// A whole number of pixels as an integer that is safe to calculate with.
+#[inline(always)]
+pub(super) fn to_pixel(v: f32) -> i64 {
+    v.clamp(-FARTHEST_PIXEL, FARTHEST_PIXEL) as i64
 }
 
 pub(super) fn tree_rect(r: Rect) -> [f32; 4] {

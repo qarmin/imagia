@@ -6,6 +6,7 @@ use super::predictor::{Predictor, Weighted, WpHeader, predict_pixel};
 use crate::{
     Error, Result,
     codecs::jxl_dec::bitreader::{BitReader, U32Dist},
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";
@@ -202,6 +203,7 @@ impl Transform {
                 begin_c,
                 num_c,
                 nb_colours,
+                nb_deltas,
                 ..
             } => {
                 let end = *begin_c + *num_c;
@@ -227,11 +229,11 @@ impl Transform {
                 channels.info.insert(
                     0,
                     ChannelInfo {
-                        width: *nb_colours,
+                        width: *nb_colours + *nb_deltas,
                         height: *num_c,
                         hshift: -1,
                         vshift: -1,
-                        orig_width: *nb_colours,
+                        orig_width: *nb_colours + *nb_deltas,
                         orig_height: *num_c,
                     },
                 );
@@ -454,6 +456,9 @@ const DELTA_PALETTE: [[i16; 3]; 72] = [
     [45, -45, 24], [24, 45, -45], [64, 64, -64], [128, 128, 0], [0, 0, -128], [-24, 45, -45],
 ];
 
+/// Implicit palette colours and deltas have three channels, further ones are zero.
+const IMPLICIT_CHANNELS: usize = 3;
+
 #[allow(clippy::too_many_arguments)]
 fn inverse_palette(
     channels: &mut Vec<Channel>,
@@ -469,14 +474,22 @@ fn inverse_palette(
         return Err(bad("palette channels"));
     }
     let palette = channels.remove(0);
-    if palette.info.width != nb_colours || palette.info.height != num_c || begin_c >= channels.len() {
+    let entries = nb_colours + nb_deltas;
+    if palette.info.width != entries || palette.info.height != num_c || begin_c >= channels.len() {
         return Err(bad("palette channel"));
+    }
+    if num_c == 1 && nb_deltas == 0 && d_pred == Predictor::Zero && entries > 0 {
+        // libjxl clamps the index of a single channel, and its lossy encoder writes indices past the end.
+        for value in &mut channels[begin_c].data {
+            *value = palette.data[(*value).clamp(0, entries as i32 - 1) as usize];
+        }
+        return Ok(());
     }
     let index = channels[begin_c].clone();
     let (width, height) = (index.info.width, index.info.height);
     let pixels = width * height;
     let mut outputs: Vec<Vec<i32>> = vec![vec![0; pixels]; num_c];
-    let nb_colours_i = nb_colours as i32;
+    let entries_i = entries as i32;
     let nb_deltas_i = nb_deltas as i32;
     let bits = bit_depth.min(30);
     let mut need_delta: Vec<usize> = Vec::new();
@@ -484,30 +497,26 @@ fn inverse_palette(
         if value < nb_deltas_i {
             need_delta.push(at);
         }
-        if (0..nb_colours_i).contains(&value) {
+        if (0..entries_i).contains(&value) {
             for (c, out) in outputs.iter_mut().enumerate() {
-                out[at] = palette.data[c * nb_colours + value as usize];
+                out[at] = palette.data[c * entries + value as usize];
             }
-        } else if value >= nb_colours_i {
-            let v = value - nb_colours_i;
+        } else if value >= entries_i {
+            let v = value - entries_i;
             if v < 64 {
-                for (c, out) in outputs.iter_mut().enumerate() {
-                    let digit = (v >> (2 * c).min(31)) % 4;
+                for (c, out) in outputs.iter_mut().take(IMPLICIT_CHANNELS).enumerate() {
+                    let digit = (v >> (2 * c)) % 4;
                     out[at] = (i64::from(digit) * ((1i64 << bits) - 1) / 4 + (1i64 << bits.saturating_sub(3))) as i32;
                 }
             } else {
                 let mut v = v - 64;
-                for out in &mut outputs {
+                for out in outputs.iter_mut().take(IMPLICIT_CHANNELS) {
                     out[at] = (i64::from(v % 5) * ((1i64 << bits) - 1) / 4) as i32;
                     v /= 5;
                 }
             }
         } else {
-            for (c, out) in outputs.iter_mut().enumerate() {
-                if c >= 3 {
-                    out[at] = 0;
-                    continue;
-                }
+            for (c, out) in outputs.iter_mut().take(IMPLICIT_CHANNELS).enumerate() {
                 let k = ((-(i64::from(value) + 1)) % 143) as usize;
                 let mut sample = i32::from(DELTA_PALETTE[(k + 1) >> 1][c]);
                 if k & 1 == 0 {
@@ -727,6 +736,36 @@ mod tests {
         let mut ch = vec![channel(1, 1, vec![10]), channel(1, 1, vec![3]), channel(1, 1, vec![4])];
         inverse_rct(&mut ch, 0, 1).unwrap();
         assert_eq!((ch[0].data[0], ch[1].data[0], ch[2].data[0]), (10, 3, 14));
+    }
+
+    fn palette_of_two(num_c: usize, indices: Vec<i32>) -> Vec<Channel> {
+        let palette = (0..2 * num_c as i32).map(|v| 10 + v).collect();
+        let mut channels = vec![channel(2, num_c, palette), channel(indices.len(), 1, indices)];
+        inverse_palette(
+            &mut channels,
+            0,
+            num_c,
+            2,
+            0,
+            Predictor::Zero,
+            8,
+            &WpHeader::default_params(),
+        )
+        .unwrap();
+        channels
+    }
+
+    #[test]
+    fn the_index_of_a_single_channel_palette_is_clamped() {
+        assert_eq!(palette_of_two(1, vec![-3, 0, 1, 2, 90])[0].data, [10, 10, 11, 11, 11]);
+    }
+
+    #[test]
+    fn implicit_palette_colours_have_no_fourth_channel() {
+        // Index 2 + 21 is digit 1 of the 4x4x4 cube in every channel, 2 + 64 + 31 digit 1 of the 5x5x5 cube.
+        let channels = palette_of_two(4, vec![1, 23, 97]);
+        let rows: Vec<&[i32]> = channels.iter().map(|c| &c.data[..]).collect();
+        assert_eq!(rows, [[11, 95, 63], [13, 95, 63], [15, 95, 63], [17, 0, 0]]);
     }
 
     #[test]

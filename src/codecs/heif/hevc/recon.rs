@@ -1,12 +1,16 @@
-//! Picture reconstruction: intra prediction (§8.4.4.2), scaling and inverse transforms
+//! Picture reconstruction: intra prediction (§8.4.4.2), inter prediction (by `inter`), scaling and inverse transforms
 //! (§8.6), and adding the residual. In-loop filters (deblocking, SAO) are applied afterwards.
+
+use alloc::sync::Arc;
 
 use crate::codecs::heif::hevc::{
     Error,
     filters::{self, FilterInfo, SliceFilterParams},
+    inter,
+    motion::{InterSlice, Motion},
     params::{Pps, ScalingList, Sps},
     scan::CtbLayout,
-    syntax::{CodingUnit, SaoParams, Sink, TransformBlock},
+    syntax::{Accumulation, CodingUnit, PredictionUnit, SaoParams, Sink, TransformBlock},
 };
 
 /// A decoded picture: three planes of samples (only the first one for monochrome).
@@ -29,7 +33,7 @@ pub struct Frame {
 }
 
 impl Frame {
-    fn new(sps: &Sps) -> Self {
+    pub fn new(sps: &Sps) -> Self {
         let (w, h) = (sps.pic_width_in_luma_samples, sps.pic_height_in_luma_samples);
         let (sw, sh) = sps.chroma_subsampling();
         let (cw, ch) = if sps.chroma_array_type() == 0 && sps.chroma_format_idc == 0 {
@@ -332,6 +336,9 @@ pub struct Reconstructor<'a> {
     scratch: Vec<i32>,
     /// Information for the in-loop filters.
     filter_info: FilterInfo,
+    /// References of the current slice, `None` in I slices.
+    inter: Option<Arc<InterSlice>>,
+    inter_scratch: Option<Box<inter::Scratch>>,
     /// Deferred error (the sink interface cannot return errors).
     pub error: Option<Error>,
 }
@@ -356,17 +363,30 @@ impl<'a> Reconstructor<'a> {
             slice_cr_qp_offset: 0,
             luma_residual: vec![0; 32 * 32],
             scratch: vec![0; 3 * 32 * 32],
+            inter: None,
+            inter_scratch: None,
             error: None,
         }
     }
 
     /// Must be called before the blocks of each slice segment.
-    pub fn start_slice(&mut self, header: &crate::codecs::heif::hevc::slice::SliceHeader) {
-        if !header.dependent_slice_segment_flag {
-            self.slice_addr = header.slice_segment_address;
+    pub fn start_slice(
+        &mut self,
+        header: &crate::codecs::heif::hevc::slice::SliceHeader,
+        inter: Option<Arc<InterSlice>>,
+    ) {
+        if inter.is_some() {
+            self.filter_info.enable_inter();
         }
+        self.inter = inter;
         self.slice_cb_qp_offset = i32::from(header.slice_cb_qp_offset);
         self.slice_cr_qp_offset = i32::from(header.slice_cr_qp_offset);
+        if !header.dependent_slice_segment_flag {
+            self.slice_addr = header.slice_segment_address;
+        } else if !self.filter_info.slices.is_empty() {
+            // The edges between the segments of a slice are not slice edges for the loop filters.
+            return;
+        }
         self.filter_info.slices.push(SliceFilterParams {
             deblocking_disabled: header.slice_deblocking_filter_disabled_flag,
             beta_offset_div2: header.slice_beta_offset_div2,
@@ -376,8 +396,8 @@ impl<'a> Reconstructor<'a> {
     }
 
     /// Applies the in-loop filters (unless `skip_filters`) and returns the decoded picture,
-    /// uncropped (see [`Frame::cropped`]).
-    pub fn finish(mut self, skip_filters: bool, threads: usize) -> Frame {
+    /// uncropped (see [`Frame::cropped`]), with the motion of its 4x4 blocks (nothing for a picture of I slices).
+    pub fn finish(mut self, skip_filters: bool, threads: usize) -> (Frame, Vec<Motion>) {
         if !skip_filters {
             filters::deblock(
                 &mut self.frame,
@@ -396,18 +416,26 @@ impl<'a> Reconstructor<'a> {
                 threads,
             );
         }
-        self.frame
+        (self.frame, self.filter_info.motion)
     }
 
     /// Marks block edges (left and top) for the deblocking filter.
-    fn mark_edges(&mut self, x: u32, y: u32, w: u32, h: u32) {
+    fn mark_edges(&mut self, x: u32, y: u32, w: u32, h: u32, transform: bool) {
         let info = &mut self.filter_info;
         let (x4, y4) = (x as usize >> 2, y as usize >> 2);
+        let (left, top) = if transform {
+            (
+                filters::LEFT | filters::TRANSFORM_LEFT,
+                filters::TOP | filters::TRANSFORM_TOP,
+            )
+        } else {
+            (filters::LEFT, filters::TOP)
+        };
         for yy in y4..((y + h) as usize).div_ceil(4).min(info.h4) {
-            info.edges[yy * info.w4 + x4] |= 1;
+            info.edges[yy * info.w4 + x4] |= left;
         }
         for xx in x4..((x + w) as usize).div_ceil(4).min(info.w4) {
-            info.edges[y4 * info.w4 + xx] |= 2;
+            info.edges[y4 * info.w4 + xx] |= top;
         }
     }
 
@@ -428,6 +456,9 @@ impl<'a> Reconstructor<'a> {
         }
         let (xn, yn) = (xn as u32, yn as u32);
         if self.decoded[(yn as usize >> 2) * self.w4 + (xn as usize >> 2)] != self.slice_addr {
+            return false;
+        }
+        if self.pps.constrained_intra_pred_flag && self.filter_info.is_inter(xn, yn) {
             return false;
         }
         if self.single_tile {
@@ -695,32 +726,36 @@ impl<'a> Reconstructor<'a> {
     }
 
     /// Range extension tools for blocks coded without transform (transform skip or
-    /// transquant bypass): 180° rotation of 4×4 blocks, then implicit RDPCM for intra
-    /// horizontal/vertical blocks (residual accumulated along the prediction direction).
+    /// transquant bypass): 180° rotation of 4×4 intra blocks, then RDPCM, implicit for intra
+    /// horizontal/vertical blocks and coded for inter ones (residual accumulated along the prediction direction).
     fn rotate_and_rdpcm(&self, tb: &TransformBlock<'_>, r: &mut [i32]) {
         let n = 1usize << tb.log2_size;
         let ext = &self.sps.range_extension;
-        if ext.transform_skip_rotation_enabled_flag && n == 4 {
+        if ext.transform_skip_rotation_enabled_flag && n == 4 && !tb.inter {
             r.reverse();
         }
-        if ext.implicit_rdpcm_enabled_flag {
-            match tb.intra_mode {
-                10 => {
-                    for y in 0..n {
-                        for x in 1..n {
-                            r[y * n + x] += r[y * n + x - 1];
-                        }
+        let implicit = match tb.intra_mode {
+            10 => Some(Accumulation::Horizontal),
+            26 => Some(Accumulation::Vertical),
+            _ => None,
+        };
+        let implicit = implicit.filter(|_| ext.implicit_rdpcm_enabled_flag && !tb.inter);
+        match tb.explicit_rdpcm.or(implicit) {
+            Some(Accumulation::Horizontal) => {
+                for y in 0..n {
+                    for x in 1..n {
+                        r[y * n + x] += r[y * n + x - 1];
                     }
                 }
-                26 => {
-                    for y in 1..n {
-                        for x in 0..n {
-                            r[y * n + x] += r[(y - 1) * n + x];
-                        }
-                    }
-                }
-                _ => {}
             }
+            Some(Accumulation::Vertical) => {
+                for y in 1..n {
+                    for x in 0..n {
+                        r[y * n + x] += r[(y - 1) * n + x];
+                    }
+                }
+            }
+            None => {}
         }
     }
 
@@ -782,13 +817,14 @@ impl<'a> Reconstructor<'a> {
         let d = &mut d[..n * n];
         let rnd = 1i64 << (bd_shift - 1);
         let flat_factor = 16 * scale;
+        let matrix_id = if tb.inter { c + 3 } else { c };
         for (y, (src, dst)) in coeffs.chunks_exact(n).zip(d.chunks_exact_mut(n)).take(rows).enumerate() {
             dst[cols..width].fill(0);
             for (x, (&level, o)) in src[..cols].iter().zip(&mut dst[..cols]).enumerate() {
                 let factor = if flat {
                     flat_factor
                 } else {
-                    i64::from(Self::scaling_factor(list.unwrap(), tb.log2_size, c, x, y)) * scale
+                    i64::from(Self::scaling_factor(list.unwrap(), tb.log2_size, matrix_id, x, y)) * scale
                 };
                 // A zero level scales to `rnd >> bd_shift`, which is zero for every `bd_shift`
                 // in range, so no special case is needed here.
@@ -807,7 +843,7 @@ impl<'a> Reconstructor<'a> {
         }
 
         // Inverse transform (§8.6.4.2): columns, clip, then rows, over the non-zero rectangle.
-        let dst = c == 0 && n == 4;
+        let dst = c == 0 && n == 4 && !tb.inter;
         let rnd2 = 1 << (bd_shift2 - 1);
         if cols == 1 && rows == 1 && !dst {
             // DC only: every DCT basis row 0 coefficient is 64, so the residual is constant.
@@ -828,12 +864,28 @@ impl<'a> Reconstructor<'a> {
     fn transform_block_impl(&mut self, tb: &TransformBlock<'_>, prediction: Option<&[i32]>) {
         let n = 1usize << tb.log2_size;
         let c = usize::from(tb.c_idx);
+        let cross_component = self.pps.range_extension.cross_component_prediction_enabled_flag;
+        if tb.inter && tb.coeffs.is_none() && !cross_component {
+            if c == 0 {
+                self.mark_edges(tb.x, tb.y, n as u32, n as u32, true);
+            }
+            return;
+        }
         let mut scratch = core::mem::take(&mut self.scratch);
         let (pred, rest) = scratch.split_at_mut(32 * 32);
         let (residual, rest) = rest.split_at_mut(32 * 32);
         let d = &mut rest[..32 * 32];
         let (pred, residual) = (&mut pred[..n * n], &mut residual[..n * n]);
         match prediction {
+            None if tb.inter => {
+                let stride = self.frame.widths[c] as usize;
+                let rows = self.frame.planes[c][tb.y as usize * stride..].chunks(stride);
+                for (line, row) in pred.chunks_exact_mut(n).zip(rows) {
+                    for (p, &v) in line.iter_mut().zip(&row[tb.x as usize..][..n]) {
+                        *p = i32::from(v);
+                    }
+                }
+            }
             Some(p) => pred.copy_from_slice(&p[..n * n]),
             None => self.predict(c, tb.x, tb.y, n, tb.intra_mode, tb.transquant_bypass, pred),
         }
@@ -865,7 +917,10 @@ impl<'a> Reconstructor<'a> {
         self.scratch = scratch;
         if c == 0 {
             self.mark_decoded(tb.x, tb.y, n as u32, n as u32);
-            self.mark_edges(tb.x, tb.y, n as u32, n as u32);
+            self.mark_edges(tb.x, tb.y, n as u32, n as u32, true);
+            if tb.coeffs.is_some() {
+                self.filter_info.mark_coded(tb.x, tb.y, n as u32);
+            }
         }
     }
 }
@@ -875,6 +930,23 @@ impl Sink for Reconstructor<'_> {
         if self.error.is_none() {
             self.transform_block_impl(tb, None);
         }
+    }
+
+    fn prediction_unit(&mut self, pu: &PredictionUnit) {
+        let Some(slice) = &self.inter else { return };
+        let (sw, sh) = self.sps.chroma_subsampling();
+        let planes = if self.sps.chroma_array_type() == 0 { 1 } else { 3 };
+        inter::predict(
+            &mut self.frame,
+            slice,
+            &pu.motion,
+            (pu.x, pu.y, pu.w, pu.h),
+            (planes, sw, sh),
+            self.inter_scratch.get_or_insert_default(),
+        );
+        self.mark_decoded(pu.x, pu.y, pu.w, pu.h);
+        self.mark_edges(pu.x, pu.y, pu.w, pu.h, false);
+        self.filter_info.store_motion(pu);
     }
 
     fn pcm(&mut self, cu_x: u32, cu_y: u32, log2_size: u8, samples: [&[u16]; 3]) {
@@ -906,7 +978,7 @@ impl Sink for Reconstructor<'_> {
 
     fn coding_unit(&mut self, cu: &CodingUnit) {
         let size = 1u32 << cu.log2_size;
-        self.mark_edges(cu.x, cu.y, size, size);
+        self.mark_edges(cu.x, cu.y, size, size, true);
         let no_filter = cu.transquant_bypass || (cu.pcm && self.sps.pcm.is_some_and(|p| p.loop_filter_disabled_flag));
         let slice = (self.filter_info.slices.len().max(1) - 1) as u16;
         let info = &mut self.filter_info;
@@ -928,7 +1000,26 @@ impl Sink for Reconstructor<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::heif::hevc::scan::{ScanType, scan_order};
+    use crate::codecs::heif::hevc::{
+        scan::{ScanType, scan_order},
+        slice::{
+            SliceHeader,
+            tests::{cra, cra_slice, sets},
+        },
+    };
+
+    #[test]
+    fn dependent_segments_belong_to_the_slice_before_them() {
+        let sets = sets();
+        let (pps, sps) = sets.get(0).unwrap();
+        let mut header = SliceHeader::parse(&cra_slice(), &cra(), &sets, None).unwrap();
+        let mut recon = Reconstructor::new(sps, pps);
+        for (dependent, slices) in [(false, 1), (true, 1), (true, 1), (false, 2)] {
+            header.dependent_slice_segment_flag = dependent;
+            recon.start_slice(&header, None);
+            assert_eq!(recon.filter_info.slices.len(), slices);
+        }
+    }
 
     #[test]
     fn diagonal_index_matches_scan_order() {

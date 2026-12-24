@@ -161,6 +161,19 @@ fn info_matches_the_decoded_picture_without_decoding() {
 }
 
 #[test]
+fn depth_comes_from_the_codec_configuration_without_pixi() {
+    for (data, bits) in [(YUV420_FULL, 8), (YUV420_10, 16), (YUV444_12, 16)] {
+        let mut bare = data.to_vec();
+        let at = bare.windows(4).position(|w| w == b"pixi").unwrap();
+        bare[at..at + 4].copy_from_slice(b"skip");
+        let image = imagia::decode(&bare).unwrap();
+        assert_eq!(image.bits(), bits);
+        assert_eq!(image, imagia::decode(data).unwrap());
+        assert_eq!(imagia::info(&bare).unwrap().bits, bits);
+    }
+}
+
+#[test]
 fn decoding_is_deterministic_and_independent_of_the_thread_count() {
     for data in [YUV420_FULL, ALPHA, YUV444_12] {
         let reference = decode_avif(data).unwrap();

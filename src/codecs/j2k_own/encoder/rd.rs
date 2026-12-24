@@ -23,13 +23,15 @@ fn inverse_levels(signal: &mut [f32], levels: usize, reversible: bool) {
         let stride = 1usize << (level - 1);
         if reversible {
             let mut lane: Vec<i32> = signal.iter().step_by(stride).map(|&v| v as i32).collect();
-            dwt::inverse_53(&mut lane, 0);
+            let mut halves = vec![0; lane.len()];
+            dwt::inverse_53(&mut lane, 0, &mut halves);
             for (slot, v) in signal.iter_mut().step_by(stride).zip(lane) {
                 *slot = v as f32;
             }
         } else {
             let mut lane: Vec<f32> = signal.iter().step_by(stride).copied().collect();
-            dwt::inverse_97(&mut lane, 0);
+            let mut halves = vec![0.0; lane.len()];
+            dwt::inverse_97(&mut lane, 0, &mut halves);
             for (slot, v) in signal.iter_mut().step_by(stride).zip(lane) {
                 *slot = v;
             }

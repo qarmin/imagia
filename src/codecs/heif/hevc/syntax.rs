@@ -11,11 +11,16 @@ use crate::codecs::heif::hevc::{
     Error,
     bitreader::BitReader,
     cabac::{ArithmeticDecoder, ContextModel},
-    contexts::{Contexts, ctx},
+    contexts::{Contexts, InitType, ctx},
+    motion::{InterSlice, Motion},
     params::{Pps, Sps},
     scan::{CtbLayout, ScanType, scan_order},
-    slice::SliceHeader,
+    slice::{SliceHeader, SliceType},
 };
+
+mod inter;
+
+use inter::UnitKind;
 
 /// `ctxIdxMap` for `sig_coeff_flag` in a 4×4 transform block (Table 9-39), by raster position.
 const SIG_MAP_4X4: [u8; 16] = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8];
@@ -112,6 +117,8 @@ pub struct TransformBlock<'a> {
     pub y: u32,
     /// Block size (log2), in samples of this component.
     pub log2_size: u8,
+    /// The block adds to the prediction of its inter coding unit, `intra_mode` does not count.
+    pub inter: bool,
     /// Intra prediction mode (0 = planar, 1 = DC, 2..=34 = angular).
     pub intra_mode: u8,
     /// `TransCoeffLevel`, row-major (`[y * size + x]`), or `None` when the block has no residual.
@@ -121,6 +128,8 @@ pub struct TransformBlock<'a> {
     pub coeff_bounds: (u8, u8),
     /// `transform_skip_flag`.
     pub transform_skip: bool,
+    /// Direction in which the residual accumulates (`explicit_rdpcm_flag`, inter blocks only).
+    pub explicit_rdpcm: Option<Accumulation>,
     /// `cu_transquant_bypass_flag` of the coding unit.
     pub transquant_bypass: bool,
     /// Luma QP of the coding unit (`QpY`).
@@ -129,6 +138,23 @@ pub struct TransformBlock<'a> {
     pub cu_qp_offset: i8,
     /// `ResScaleVal` for cross-component prediction (chroma, 4:4:4 only), 0 when unused.
     pub res_scale_val: i8,
+}
+
+/// Direction of residual DPCM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accumulation {
+    Horizontal,
+    Vertical,
+}
+
+/// A prediction block of an inter coding unit, in luma samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PredictionUnit {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub motion: Motion,
 }
 
 /// A coding unit, emitted once fully parsed (after its transform blocks).
@@ -156,6 +182,8 @@ pub trait Sink {
     fn sao(&mut self, _ctb_x: u32, _ctb_y: u32, _params: &SaoParams) {}
     /// A transform block (prediction + optional residual).
     fn transform_block(&mut self, _tb: &TransformBlock<'_>) {}
+    /// An inter predicted block; comes before the transform blocks of its coding unit.
+    fn prediction_unit(&mut self, _pu: &PredictionUnit) {}
     /// PCM samples of a coding unit (raw, at PCM bit depth), luma then Cb then Cr.
     fn pcm(&mut self, _cu_x: u32, _cu_y: u32, _log2_size: u8, _samples: [&[u16]; 3]) {}
     /// A coding unit is complete.
@@ -175,14 +203,21 @@ pub struct Picture<'a> {
     pub sao: Vec<SaoParams>,
     /// Number of CTBs decoded so far.
     pub decoded_ctbs: u32,
+    /// Which CTBs were decoded, in raster order.
+    ctb_done: Vec<bool>,
+    /// Stop a slice at the first CTB that reads past its data instead of only at its end.
+    pub conceal: bool,
     // Grids at 4×4 luma granularity.
-    w4: usize,
+    pub(super) w4: usize,
     /// `SliceAddrRs` of the slice that decoded each 4×4 block (`u32::MAX` = not decoded yet).
     slice_addr: Vec<u32>,
     ct_depth: Vec<u8>,
     intra_mode: Vec<u8>,
     pcm: Vec<bool>,
     qp_y: Vec<i8>,
+    /// `cu_skip_flag`; empty until the first P or B slice, like `motion`.
+    skipped: Vec<bool>,
+    pub(super) motion: Vec<Motion>,
     wpp_saved: Option<Contexts>,
     ds_saved: Option<Contexts>,
     slice_addr_rs: u32,
@@ -199,6 +234,8 @@ impl<'a> Picture<'a> {
         let n = w4 * h4;
         Self {
             sao: vec![SaoParams::default(); (layout.width * layout.height) as usize],
+            ctb_done: vec![false; (layout.width * layout.height) as usize],
+            conceal: false,
             layout,
             sps,
             pps,
@@ -209,6 +246,8 @@ impl<'a> Picture<'a> {
             intra_mode: vec![1; n],
             pcm: vec![false; n],
             qp_y: vec![0; n],
+            skipped: Vec::new(),
+            motion: Vec::new(),
             wpp_saved: None,
             ds_saved: None,
             slice_addr_rs: 0,
@@ -221,7 +260,15 @@ impl<'a> Picture<'a> {
         self.decoded_ctbs == self.layout.width * self.layout.height
     }
 
-    fn idx(&self, x: u32, y: u32) -> usize {
+    /// Leading luma rows of the picture whose CTBs were all decoded.
+    pub fn complete_rows(&self) -> u32 {
+        let missing = self.ctb_done.iter().position(|&done| !done);
+        missing.map_or(self.sps.pic_height_in_luma_samples, |rs| {
+            (rs as u32 / self.layout.width) << self.sps.log2_ctb_size
+        })
+    }
+
+    pub(super) fn idx(&self, x: u32, y: u32) -> usize {
         (y as usize >> 2) * self.w4 + (x as usize >> 2)
     }
 
@@ -232,7 +279,7 @@ impl<'a> Picture<'a> {
 
     /// Availability of a neighbouring luma position (§6.4.1): inside the picture, already
     /// decoded, in the same slice and the same tile.
-    fn available(&self, x: u32, y: u32, xn: i64, yn: i64) -> bool {
+    pub(super) fn available(&self, x: u32, y: u32, xn: i64, yn: i64) -> bool {
         if xn < 0
             || yn < 0
             || xn >= i64::from(self.sps.pic_width_in_luma_samples)
@@ -273,6 +320,7 @@ pub fn decode_slice_segment(
     header: &SliceHeader,
     slice_qp_y: i32,
     data: &[u8],
+    inter: Option<&InterSlice>,
     sink: &mut impl Sink,
 ) -> Result<SliceStats, Error> {
     if pic.sps.range_extension.extended_precision_processing_flag {
@@ -281,6 +329,15 @@ pub fn decode_slice_segment(
         ));
     }
     let (sps, pps) = (pic.sps, pic.pps);
+    if inter.is_some() && pic.motion.is_empty() {
+        pic.motion = vec![Motion::INTRA; pic.slice_addr.len()];
+        pic.skipped = vec![false; pic.slice_addr.len()];
+    }
+    let init_type = match (header.slice_type, header.inter.cabac_init_flag) {
+        (SliceType::I, _) => InitType::Intra,
+        (SliceType::P, false) | (SliceType::B, true) => InitType::P,
+        (SliceType::B, false) | (SliceType::P, true) => InitType::B,
+    };
     let mut p = Parser {
         sps,
         pps,
@@ -288,7 +345,9 @@ pub fn decode_slice_segment(
         data,
         pos: 0,
         engine: ArithmeticDecoder::new(data)?,
-        ctx: Contexts::new(slice_qp_y),
+        ctx: Contexts::new(init_type, slice_qp_y),
+        init_type,
+        inter,
         slice_qp_y,
         qp_bd_offset: 6 * (i32::from(sps.bit_depth_luma) - 8),
         is_cu_qp_delta_coded: false,
@@ -325,6 +384,8 @@ struct Parser<'p, 'a> {
     pos: usize,
     engine: ArithmeticDecoder<'p>,
     ctx: Contexts,
+    init_type: InitType,
+    inter: Option<&'p InterSlice>,
     slice_qp_y: i32,
     qp_bd_offset: i32,
     is_cu_qp_delta_coded: bool,
@@ -412,7 +473,7 @@ impl Parser<'_, '_> {
             // Context initialization / synchronization (§9.3.1).
             if first_in_tile {
                 if !first_in_segment {
-                    self.ctx = Contexts::new(self.slice_qp_y);
+                    self.ctx = Contexts::new(self.init_type, self.slice_qp_y);
                 }
                 self.first_qg_in_substream = true;
             } else if wpp && row_start {
@@ -422,7 +483,7 @@ impl Parser<'_, '_> {
                 // The availability check needs this CTB marked as part of the current slice.
                 self.ctx = match (tr_available, self.pic.wpp_saved) {
                     (true, Some(saved)) => saved,
-                    _ => Contexts::new(self.slice_qp_y),
+                    _ => Contexts::new(self.init_type, self.slice_qp_y),
                 };
                 self.first_qg_in_substream = true;
             } else if first_in_segment && header.dependent_slice_segment_flag {
@@ -433,8 +494,12 @@ impl Parser<'_, '_> {
             first_in_segment = false;
 
             self.coding_tree_unit(x0, y0, cx, cy, rs, sink)?;
+            if self.pic.conceal && self.engine.is_past_end() {
+                return Err(Error::UnexpectedEof);
+            }
             ctus += 1;
             self.pic.decoded_ctbs += 1;
+            self.pic.ctb_done[rs as usize] = true;
 
             let end_of_slice_segment = self.engine.decode_terminate() == 1;
             if wpp && cx == self.pic.layout.tile_column_start(cx) + 1 {
@@ -655,7 +720,7 @@ impl Parser<'_, '_> {
         ((self.qp_y_pred + self.cu_qp_delta_val + 52 + 2 * b) % (52 + b)) - b
     }
 
-    /// `coding_unit()` (§7.3.8.5), intra only.
+    /// `coding_unit()` (§7.3.8.5).
     fn coding_unit(&mut self, x0: u32, y0: u32, log2_size: u8, depth: u8, sink: &mut impl Sink) -> Result<(), Error> {
         let size = 1u32 << log2_size;
         // Mark the area as decoded by this slice (neighbours inside the CU are decoded in z-order).
@@ -668,6 +733,38 @@ impl Parser<'_, '_> {
         self.predict_qp(x0, y0);
         self.cu_transquant_bypass =
             self.pps.transquant_bypass_enabled_flag && self.flag(ctx::CU_TRANSQUANT_BYPASS_FLAG);
+        let kind = match self.inter {
+            Some(slice) => self.inter_unit(slice, (x0, y0), log2_size, depth, sink)?,
+            None => UnitKind::Intra,
+        };
+        let (mut pcm, mut part_nxn) = (false, false);
+        match kind {
+            UnitKind::Inter(tree) => {
+                if let Some(t) = tree {
+                    self.transform_tree(&t, x0, y0, x0, y0, log2_size, 0, 0, [false; 2], [false; 2], sink)?;
+                }
+            }
+            UnitKind::Intra => (pcm, part_nxn) = self.intra_unit(x0, y0, log2_size, sink)?,
+        }
+
+        let qp_y = self.current_qp_y();
+        Picture::fill(|p| &mut p.qp_y, self.pic, x0, y0, size, qp_y as i8);
+        self.last_qp_y = qp_y;
+        sink.coding_unit(&CodingUnit {
+            x: x0,
+            y: y0,
+            log2_size,
+            part_nxn,
+            transquant_bypass: self.cu_transquant_bypass,
+            pcm,
+            qp_y,
+        });
+        Ok(())
+    }
+
+    /// The rest of `coding_unit()` for intra prediction; returns `pcm_flag` and whether the part mode is NxN.
+    fn intra_unit(&mut self, x0: u32, y0: u32, log2_size: u8, sink: &mut impl Sink) -> Result<(bool, bool), Error> {
+        let size = 1u32 << log2_size;
         // part_mode: one bin, only at the minimum CB size (1 = 2Nx2N, 0 = NxN).
         let part_nxn = log2_size == self.sps.log2_min_luma_coding_block_size && !self.flag(ctx::PART_MODE);
 
@@ -693,23 +790,13 @@ impl Parser<'_, '_> {
                 luma_modes,
                 chroma_modes,
                 max_depth: self.sps.max_transform_hierarchy_depth_intra + u8::from(part_nxn),
+                inter: false,
+                split_first: false,
             };
             self.transform_tree(&ctx, x0, y0, x0, y0, log2_size, 0, 0, [false; 2], [false; 2], sink)?;
         }
 
-        let qp_y = self.current_qp_y();
-        Picture::fill(|p| &mut p.qp_y, self.pic, x0, y0, size, qp_y as i8);
-        self.last_qp_y = qp_y;
-        sink.coding_unit(&CodingUnit {
-            x: x0,
-            y: y0,
-            log2_size,
-            part_nxn,
-            transquant_bypass: self.cu_transquant_bypass,
-            pcm,
-            qp_y,
-        });
-        Ok(())
+        Ok((pcm, part_nxn))
     }
 
     /// `pcm_sample()` (§7.3.8.7): raw samples after byte alignment, then CABAC restarts.
@@ -889,7 +976,7 @@ impl Parser<'_, '_> {
         {
             self.flag(ctx::SPLIT_TRANSFORM_FLAG + usize::from(5 - log2_size))
         } else {
-            log2_size > self.sps.log2_max_luma_transform_block_size || (t.part_nxn && depth == 0)
+            log2_size > self.sps.log2_max_luma_transform_block_size || ((t.part_nxn || t.split_first) && depth == 0)
         };
 
         let mut cbf_cb = [false; 2];
@@ -926,8 +1013,9 @@ impl Parser<'_, '_> {
             }
             Ok(())
         } else {
-            // Intra: cbf_luma is always coded.
-            let cbf_luma = self.flag(ctx::CBF_LUMA + usize::from(depth == 0));
+            // An inter unit has a residual, so without any chroma the only luma block must be coded.
+            let implied = t.inter && depth == 0 && !cbf_cb.contains(&true) && !cbf_cr.contains(&true);
+            let cbf_luma = implied || self.flag(ctx::CBF_LUMA + usize::from(depth == 0));
             self.transform_unit(
                 t,
                 x0,
@@ -1016,6 +1104,7 @@ impl Parser<'_, '_> {
             x: x0,
             y: y0,
             log2_size,
+            inter: t.inter,
             intra_mode: luma_mode,
             qp_y,
             cu_qp_offset: 0,
@@ -1051,7 +1140,7 @@ impl Parser<'_, '_> {
         for (c, cbf) in [(1u8, eff_cb), (2u8, eff_cr)] {
             let res_scale = if self.pps.range_extension.cross_component_prediction_enabled_flag
                 && cbf_luma
-                && t.chroma_modes[pb] == t.luma_modes[pb]
+                && (t.inter || t.chroma_modes[pb] == t.luma_modes[pb])
             {
                 self.cross_comp_pred(c - 1)
             } else {
@@ -1069,6 +1158,7 @@ impl Parser<'_, '_> {
                     x,
                     y,
                     log2_size: log2_c,
+                    inter: t.inter,
                     intra_mode: chroma_mode,
                     qp_y,
                     cu_qp_offset: offset,
@@ -1098,7 +1188,7 @@ impl Parser<'_, '_> {
     /// Parses the residual of one block if coded, then emits it.
     fn block(&mut self, b: BlockInfo, cbf: bool, sink: &mut impl Sink) -> Result<(), Error> {
         let n = 1usize << (2 * b.log2_size);
-        let transform_skip = cbf && self.residual_coding(b.log2_size, b.c_idx, b.intra_mode)?;
+        let (transform_skip, explicit_rdpcm) = if cbf { self.residual_coding(&b)? } else { (false, None) };
         let coeffs = core::mem::take(&mut self.coeffs);
         let (cols, rows) = (self.coeff_bounds.1, self.coeff_bounds.2);
         sink.transform_block(&TransformBlock {
@@ -1106,10 +1196,12 @@ impl Parser<'_, '_> {
             x: b.x,
             y: b.y,
             log2_size: b.log2_size,
+            inter: b.inter,
             intra_mode: b.intra_mode,
             coeffs: cbf.then(|| &coeffs[..n]),
             coeff_bounds: (cols as u8, rows as u8),
             transform_skip,
+            explicit_rdpcm,
             transquant_bypass: self.cu_transquant_bypass,
             qp_y: b.qp_y,
             cu_qp_offset: b.cu_qp_offset,
@@ -1129,8 +1221,14 @@ impl Parser<'_, '_> {
     }
 
     /// `residual_coding()` (§7.3.8.11). Fills `self.coeffs[..size²]` and returns
-    /// `transform_skip_flag`.
-    fn residual_coding(&mut self, log2_size: u8, c_idx: u8, intra_mode: u8) -> Result<bool, Error> {
+    /// `transform_skip_flag` and the direction of explicit RDPCM.
+    fn residual_coding(&mut self, b: &BlockInfo) -> Result<(bool, Option<Accumulation>), Error> {
+        let BlockInfo {
+            log2_size,
+            c_idx,
+            intra_mode,
+            ..
+        } = *b;
         let size = 1usize << log2_size;
         self.clear_coeffs();
         self.coeff_bounds.0 = size;
@@ -1144,6 +1242,19 @@ impl Parser<'_, '_> {
             } else {
                 ctx::TRANSFORM_SKIP_FLAG_CHROMA
             });
+
+        let untransformed = transform_skip || self.cu_transquant_bypass;
+        let explicit = b.inter && untransformed && self.sps.range_extension.explicit_rdpcm_enabled_flag;
+        let explicit_rdpcm = if explicit && self.flag(ctx::EXPLICIT_RDPCM_FLAG + usize::from(!luma)) {
+            let vertical = self.flag(ctx::EXPLICIT_RDPCM_DIR_FLAG + usize::from(!luma));
+            Some(if vertical {
+                Accumulation::Vertical
+            } else {
+                Accumulation::Horizontal
+            })
+        } else {
+            None
+        };
 
         // last_sig_coeff_{x,y}_prefix (§9.3.4.2.3).
         let (ctx_offset, ctx_shift) = if luma {
@@ -1214,16 +1325,18 @@ impl Parser<'_, '_> {
         let sb_width = 1usize << log2_sb;
         let mut coded_sb = [[false; 8]; 8];
         // Implicit RDPCM (intra, horizontal/vertical, no transform) disables sign hiding.
-        let implicit_rdpcm = self.sps.range_extension.implicit_rdpcm_enabled_flag
-            && (transform_skip || self.cu_transquant_bypass)
+        let implicit_rdpcm = !b.inter
+            && self.sps.range_extension.implicit_rdpcm_enabled_flag
+            && untransformed
             && (intra_mode == 10 || intra_mode == 26);
-        let sign_hiding_allowed =
-            self.pps.sign_data_hiding_enabled_flag && !self.cu_transquant_bypass && !implicit_rdpcm;
+        let sign_hiding_allowed = self.pps.sign_data_hiding_enabled_flag
+            && !self.cu_transquant_bypass
+            && !implicit_rdpcm
+            && explicit_rdpcm.is_none();
         // Persistent Rice adaptation (§9.3.3.11): statistics per sub-block type.
         let persistent_rice = self.sps.range_extension.persistent_rice_adaptation_enabled_flag;
-        let sb_type = 2 * usize::from(luma) + usize::from(transform_skip || self.cu_transquant_bypass);
-        let ts_ctx = self.sps.range_extension.transform_skip_context_enabled_flag
-            && (transform_skip || self.cu_transquant_bypass);
+        let sb_type = 2 * usize::from(luma) + usize::from(untransformed);
+        let ts_ctx = self.sps.range_extension.transform_skip_context_enabled_flag && untransformed;
         // `greater1Ctx` of the last coded sub-block; starts at 1 so the first sub-block is unaffected.
         let mut greater1_ctx_state: u8 = 1;
 
@@ -1385,7 +1498,7 @@ impl Parser<'_, '_> {
                 self.coeff_bounds.2 = self.coeff_bounds.2.max(yc + 1);
             }
         }
-        Ok(transform_skip)
+        Ok((transform_skip, explicit_rdpcm))
     }
 
     /// `coeff_abs_level_remaining` (§9.3.3.11): Rice prefix/suffix, then Exp-Golomb escape.
@@ -1418,6 +1531,7 @@ struct BlockInfo {
     x: u32,
     y: u32,
     log2_size: u8,
+    inter: bool,
     intra_mode: u8,
     qp_y: i32,
     cu_qp_offset: i8,
@@ -1433,4 +1547,7 @@ struct TreeCtx {
     luma_modes: [u8; 4],
     chroma_modes: [u8; 4],
     max_depth: u8,
+    inter: bool,
+    /// `interSplitFlag`: the first level is split without a flag.
+    split_first: bool,
 }

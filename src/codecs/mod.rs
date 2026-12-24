@@ -21,6 +21,12 @@ mod bcn_enc_bc6h;
 mod bcn_enc_subsets;
 #[cfg(feature = "bmp")]
 mod bmp;
+#[cfg(any(
+    feature = "jxl",
+    feature = "svg",
+    all(feature = "unci-compression", any(feature = "heif", feature = "avif"))
+))]
+pub(crate) mod brotli;
 #[cfg(feature = "dds")]
 mod dds;
 #[cfg(feature = "raw")]
@@ -29,6 +35,8 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
+#[cfg(feature = "exr")]
+pub(crate) use exr::attributes as exr_attributes;
 #[cfg(any(feature = "tiff", feature = "zstd"))]
 mod fail;
 #[cfg(feature = "gif")]
@@ -71,6 +79,8 @@ pub(crate) mod jxl_dec;
 mod jxl_enc;
 #[cfg(feature = "jxl")]
 mod jxl_lossy;
+#[cfg(feature = "jxl")]
+mod jxl_sequence;
 #[cfg(feature = "tiff")]
 mod lzma;
 #[cfg(any(feature = "gif", feature = "png"))]
@@ -285,17 +295,33 @@ pub(crate) fn jxl_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
     guard("jxl", || jxl::decode_frames(bytes, options))
 }
 
+#[cfg(any(feature = "heif", feature = "avif"))]
+pub(crate) use heif::frames::Frames as SequenceFrames;
+#[cfg(any(feature = "heif", feature = "avif"))]
+pub(crate) use heif::sequence_plays;
+
 #[cfg(feature = "avif")]
 pub(crate) fn avif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    guard("avif", || avif::adapter::decode_frames(bytes, options))
+    guard("avif", || {
+        heif::frames::decode_all(avif::adapter::for_each_frame, bytes, options)
+    })
 }
 
 #[cfg(feature = "avif")]
-pub(crate) use avif::adapter::Frames as AvifFrames;
+pub(crate) fn avif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<SequenceFrames> {
+    SequenceFrames::open("avif", avif::adapter::for_each_frame, bytes, options)
+}
 
-#[cfg(feature = "avif")]
-pub(crate) fn avif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<AvifFrames> {
-    AvifFrames::open(bytes, options)
+#[cfg(feature = "heif")]
+pub(crate) fn heif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("heif", || {
+        heif::frames::decode_all(heif::adapter::for_each_frame, bytes, options)
+    })
+}
+
+#[cfg(feature = "heif")]
+pub(crate) fn heif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<SequenceFrames> {
+    SequenceFrames::open("heif", heif::adapter::for_each_frame, bytes, options)
 }
 
 #[cfg(feature = "jxl")]
@@ -311,9 +337,27 @@ pub(crate) fn png_encode_placed(canvas: (u32, u32), frames: &[crate::PlacedFrame
     guard("png", || png::placed::encode(canvas, frames, loops))
 }
 
+#[cfg(feature = "avif-encode")]
+pub(crate) fn avif_encode_frames(frames: &[crate::Frame], how: Encode, plays: u16) -> Result<Vec<u8>> {
+    guard("avif", || avif::sequence::encode_frames(frames, how, plays))
+}
+
 #[cfg(feature = "jxl")]
-pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    guard("jxl", || jxl::encode_frames(frames, loops))
+pub(crate) use jxl_sequence::Coder as JxlCoder;
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16, coder: JxlCoder) -> Result<Vec<u8>> {
+    guard("jxl", || jxl_sequence::encode_frames(frames, loops, coder))
+}
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_encode_placed(
+    canvas: (u32, u32),
+    frames: &[crate::PlacedFrame],
+    loops: u16,
+    coder: JxlCoder,
+) -> Result<Vec<u8>> {
+    guard("jxl", || jxl_sequence::encode_placed(canvas, frames, loops, coder))
 }
 
 #[cfg(feature = "jxl")]
@@ -525,25 +569,39 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
     unused_variables,
     reason = "arguments are unused when no encoding feature is enabled"
 )]
+/// Decodes a format of [`holds_float`].
 pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<crate::FloatImage> {
     let codec = format.feature();
-    guard(codec, || match format {
-        #[cfg(feature = "exr")]
-        Format::Exr => exr::decode_float(bytes, options),
-        #[cfg(feature = "hdr")]
-        Format::Hdr => hdr::decode_float(bytes, options),
-        #[cfg(feature = "pnm")]
-        Format::Pnm => pnm::decode_float(bytes, options),
-        #[cfg(feature = "tiff")]
-        Format::Tiff => tiff::decode_float(bytes, options),
-        #[cfg(feature = "dds")]
-        Format::Dds => dds::decode_float(bytes, options),
-        #[cfg(feature = "psd")]
-        Format::Psd => psd::decode_float(bytes, options),
-        #[cfg(feature = "jxl")]
-        Format::Jxl => jxl::decode_float(bytes, options),
-        _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
+    guard(codec, || {
+        if options.strict {
+            strict::check(format, bytes)?;
+        }
+        match format {
+            #[cfg(feature = "exr")]
+            Format::Exr => exr::decode_float(bytes, options),
+            #[cfg(feature = "hdr")]
+            Format::Hdr => hdr::decode_float(bytes, options),
+            #[cfg(feature = "pnm")]
+            Format::Pnm => pnm::decode_float(bytes, options),
+            #[cfg(feature = "tiff")]
+            Format::Tiff => tiff::decode_float(bytes, options),
+            #[cfg(feature = "dds")]
+            Format::Dds => dds::decode_float(bytes, options),
+            #[cfg(feature = "psd")]
+            Format::Psd => psd::decode_float(bytes, options),
+            #[cfg(feature = "jxl")]
+            Format::Jxl => jxl::decode_float(bytes, options),
+            _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
+        }
     })
+}
+
+/// Formats whose files can hold float samples.
+pub(crate) const fn holds_float(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Exr | Format::Hdr | Format::Pnm | Format::Tiff | Format::Dds | Format::Psd | Format::Jxl
+    )
 }
 
 #[allow(unused_variables, reason = "unused when no float encoder is enabled")]
@@ -619,9 +677,11 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::Gif
             | Encode::GifQuantized { .. }
             | Encode::GifQuantizedWith { .. }
+            | Encode::IcoPng
             | Encode::HeifJpeg { .. }
             | Encode::HeifUncompressed
             | Encode::Avif { .. }
+            | Encode::AvifWith { .. }
     )
 }
 
@@ -1020,21 +1080,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "heif")]
         Encode::HeifUncompressed => Ok(heif::encode::encode_uncompressed(image)),
         #[cfg(feature = "avif-encode")]
-        Encode::Avif {
-            quality,
-            speed,
-            alpha_quality,
-            bits,
-        } => avif::enc::encode(
-            image,
-            avif::enc::Options {
-                quality,
-                speed,
-                alpha_quality,
-                bits,
-                threads,
-            },
-        ),
+        Encode::Avif { .. } | Encode::AvifWith { .. } => avif::enc::encode(image, how, threads),
         #[cfg(feature = "raw")]
         Encode::Dng => dng::encode(image),
         #[cfg(feature = "psd")]
@@ -1062,7 +1108,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
     })
 }
 
-/// The size and layout from the headers, when the format allows it without decoding the picture (`None` otherwise).
+/// The size and layout from the headers, when the format allows it without decoding the picture (`None` otherwise). A JPEG has the components of the file here, four for CMYK.
 pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> {
     if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
         return Some(jpeg_family_info(format, bytes));
@@ -1101,6 +1147,62 @@ pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> 
     {
         return Some(Ok(info));
     }
+    #[cfg(feature = "pnm")]
+    if format == Format::Pnm {
+        return Some(guard("pnm", || pnm::info(bytes)));
+    }
+    #[cfg(feature = "tga")]
+    if format == Format::Tga {
+        return Some(guard("tga", || tga::info(bytes)));
+    }
+    #[cfg(feature = "hdr")]
+    if format == Format::Hdr {
+        return Some(guard("hdr", || hdr::info(bytes)));
+    }
+    #[cfg(feature = "dpx")]
+    if format == Format::Dpx {
+        return Some(guard("dpx", || dpx::info(bytes)));
+    }
+    #[cfg(feature = "exr")]
+    if format == Format::Exr {
+        return Some(guard("exr", || exr::info(bytes)));
+    }
+    #[cfg(feature = "psd")]
+    if format == Format::Psd
+        && let Some(info) = psd::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "dds")]
+    if format == Format::Dds
+        && let Some(info) = dds::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "jpeg2000")]
+    if matches!(format, Format::Jpeg2000 | Format::Htj2k)
+        && let Some(info) = j2k_own::decoder::info(format, bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "jxl")]
+    if format == Format::Jxl
+        && let Some(info) = jxl_dec::still::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "avif")]
+    if format == Format::Avif
+        && let Some(info) = avif::adapter::info(bytes)
+    {
+        return Some(Ok(info));
+    }
+    #[cfg(feature = "heif")]
+    if format == Format::Heif
+        && let Some(info) = heif::adapter::info(bytes)
+    {
+        return Some(Ok(info));
+    }
     #[cfg(feature = "svg")]
     if format == Format::Svg {
         return Some(
@@ -1118,7 +1220,15 @@ pub(crate) fn header_info(format: Format, bytes: &[u8]) -> Option<Result<Info>> 
 
 pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     if let Some(info) = header_info(format, bytes) {
-        return info;
+        return info.map(|info| Info {
+            // CMYK and YCCK files decode to RGB
+            channels: if format == Format::Jpeg && info.channels == crate::ColorType::Cmyk.channels() {
+                crate::ColorType::Rgb.channels()
+            } else {
+                info.channels
+            },
+            ..info
+        });
     }
     let options = DecodeOptions {
         scale: Scale::Full,

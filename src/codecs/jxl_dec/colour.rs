@@ -5,7 +5,7 @@ use super::{
     headers::{ColourEncoding, colour_space, primaries, transfer, white_point},
     vardct::hf_dequant::SamplePlane,
 };
-use crate::{Error, Result, threading::for_each_chunk_mut};
+use crate::{Error, Result, prelude::*, threading::for_each_chunk_mut};
 
 const SRGB_PRIMARIES: [[f64; 2]; 3] = [
     [0.639_998_686, 0.330_010_138],

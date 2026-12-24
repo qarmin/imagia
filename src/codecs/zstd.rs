@@ -426,7 +426,8 @@ fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), F
     while at < data.len() && out.len() < limit {
         let magic = le(&data[at..], 4)? as u32;
         if magic & SKIPPABLE_MASK == SKIPPABLE {
-            at += 8 + le(data.get(at + 4..).unwrap_or_default(), 4)? as usize;
+            let size = le(data.get(at + 4..).unwrap_or_default(), 4)? as usize;
+            at = size.saturating_add(at + 8);
             continue;
         }
         if magic != MAGIC {
@@ -778,5 +779,12 @@ mod tests {
         two.extend_from_slice(&f);
         assert_eq!(decompress(&two, 100).unwrap(), b"abczzzzzabczzzzz");
         assert_eq!(decompress(&two, 10).unwrap(), b"abczzzzzab");
+    }
+
+    #[test]
+    fn a_skippable_frame_of_nearly_4_gib_ends_the_stream() {
+        let mut data = SKIPPABLE.to_le_bytes().to_vec();
+        data.extend_from_slice(&0u32.wrapping_sub(8).to_le_bytes());
+        assert_eq!(decompress(&data, 100).unwrap(), b"");
     }
 }

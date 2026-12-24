@@ -138,7 +138,9 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         box_scale((width, height), (target_width, target_height))
     };
     // the inks of a CMYK JPEG are gone once the decoder has made RGB of them, so its profile is applied while decoding
-    let cmyk_profile = header.channels == CMYK_CHANNELS && meta.as_ref().is_some_and(|m| m.icc.is_some());
+    let cmyk_profile = format == Some(Format::Jpeg)
+        && header.channels == CMYK_CHANNELS
+        && meta.as_ref().is_some_and(|m| m.icc.is_some());
     let image = decode.scale(scale).to_srgb(cmyk_profile).run()?;
     let mut thumbnail = fit_to(image, (target_width, target_height))?;
     thumbnail.original_width = width;

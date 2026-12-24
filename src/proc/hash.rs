@@ -20,7 +20,15 @@ fn gray_thumbnail(image: &Image, width: usize, height: usize) -> Vec<f32> {
     }
     sum.iter()
         .zip(&count)
-        .map(|(s, c)| if *c > 0.0 { s / c } else { 0.0 })
+        .enumerate()
+        .map(|(cell, (s, c))| {
+            if *c > 0.0 {
+                s / c
+            } else {
+                // more cells than pixels: the cell lies inside the pixel at its position
+                f32::from(src[cell / width * sh / height * sw + cell % width * sw / width])
+            }
+        })
         .collect()
 }
 

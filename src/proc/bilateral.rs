@@ -15,7 +15,7 @@ pub fn bilateral_filter_parallel(
     sigma_space: f32,
     threads: usize,
 ) -> Result<Image> {
-    if sigma_color <= 0.0 || sigma_space <= 0.0 {
+    if [sigma_color, sigma_space].iter().any(|s| s.is_nan() || *s <= 0.0) {
         return Err(Error::InvalidArgument(
             "bilateral_filter: the sigmas must be positive".into(),
         ));

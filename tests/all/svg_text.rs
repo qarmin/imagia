@@ -205,6 +205,76 @@ fn font_face_with_a_data_url_supplies_the_family() {
     assert!(bytes(&broken) != bytes(&embedded));
 }
 
+/// The font of `scripts/make_woff2_fixtures.py` as it is and packed by fontTools: steps of every size between points,
+/// curves, a glyph of scaled and turned components, and side bearings that are left out.
+#[test]
+fn a_woff2_font_draws_like_the_font_it_was_packed_from() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/svg_fonts/");
+    let render = |file: &str| {
+        let font = std::fs::read(format!("{directory}{file}")).unwrap();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="520" height="130"><style>@font-face {{ font-family: Shapes; src: url(data:font/x,{}) }}</style><text x="5" y="100" font-size="100" font-family="Shapes">AB CDEA</text></svg>"#,
+            percent_encoded(&font)
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    let plain = render("shapes.ttf");
+    let inked = |x: u32| (0..plain.height()).any(|y| plain.pixel8(x, y).unwrap()[3] != 0);
+    let columns = (0..plain.width()).filter(|&x| inked(x)).count();
+    assert!(columns > 250, "{columns} columns with ink");
+    assert!(bytes(&render("shapes.woff2")) == bytes(&plain));
+}
+
+/// CSS Fonts 4, 5.2: a face whose range holds the wanted weight wins over any other face of the family.
+#[test]
+fn font_face_weight_ranges_choose_the_face() {
+    let url = |file: &str| {
+        let path = format!("{}/tests/data/svg_fonts/{file}", env!("CARGO_MANIFEST_DIR"));
+        format!("data:font/ttf,{}", percent_encoded(&std::fs::read(path).unwrap()))
+    };
+    let (ranged, fixed) = (url("shapes.ttf"), url("LastResortTest.ttf"));
+    let render = |weight: u16, family: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><style>
+            @font-face {{ font-family: Both; font-weight: 100 600; src: url({ranged}) }}
+            @font-face {{ font-family: Both; font-weight: 700; src: url({fixed}) }}
+            @font-face {{ font-family: Ranged; src: url({ranged}) }}
+            @font-face {{ font-family: Fixed; src: url({fixed}) }}
+            </style><text x="5" y="45" font-size="40" font-weight="{weight}" font-family="{family}">ABC</text></svg>"#
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    for (weight, expected) in [
+        (100, "Ranged"),
+        (550, "Ranged"),
+        (600, "Ranged"),
+        (700, "Fixed"),
+        (900, "Fixed"),
+    ] {
+        assert!(
+            bytes(&render(weight, "Both")) == bytes(&render(weight, expected)),
+            "{weight}"
+        );
+    }
+    assert!(bytes(&render(600, "Ranged")) != bytes(&render(600, "Fixed")));
+}
+
+#[test]
+fn a_woff_font_with_more_tables_than_an_sfnt_can_list_is_ignored() {
+    const TABLES: u16 = 4096;
+    let mut font = b"wOFF\0\x01\0\0\0\0\0\0".to_vec();
+    font.extend(TABLES.to_be_bytes());
+    font.resize(44 + 20 * usize::from(TABLES), 0);
+    let url = format!("data:font/woff,{}", percent_encoded(&font));
+    let document = |family: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><style>@font-face {{ font-family: Many; src: url({url}) }}</style><text x="5" y="30" font-size="28" font-family="{family}">Ixo</text></svg>"#
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    assert!(bytes(&document("Many, sans-serif")) == bytes(&document("sans-serif")));
+}
+
 #[test]
 fn text_lines_group_cells_by_baseline() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><text id="t" x="5" y="20" font-size="16" font-family="sans-serif">Ix<tspan x="5" y="45">oa</tspan></text></svg>"#;
@@ -228,4 +298,32 @@ fn text_decoration_line_longhand_and_shorthand_reset() {
     assert!(bytes(&underline) != bytes(&render_with("text-decoration-line: underline line-through")));
     assert!(bytes(&render_with("text-decoration-line: underline; text-decoration: none")) == bytes(&render_with("")));
     assert!(bytes(&render_with("text-decoration: none; text-decoration-line: underline")) == bytes(&underline));
+}
+
+/// The filter fills its region, so the picture shows the box an element has whether or not it paints anything.
+#[test]
+fn hidden_text_and_images_keep_their_filter_region() {
+    let flooded = |element: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><filter id="f" x="0" y="0" width="1" height="1"><feFlood flood-color="red"/></filter>{element}</svg>"#
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    let text = |how: &str| {
+        flooded(&format!(
+            r#"<text x="5" y="30" font-size="28" font-family="sans-serif" {how} filter="url(#f)">Ixo</text>"#
+        ))
+    };
+    let shown = text("");
+    assert!(bytes(&shown).iter().any(|b| *b != 0));
+    assert!(bytes(&text(r#"visibility="hidden""#)) == bytes(&shown));
+    assert!(bytes(&text(r#"fill="none""#)) == bytes(&shown));
+    let picture = |how: &str| {
+        flooded(&format!(
+            r#"<image x="5" y="5" width="20" height="10" preserveAspectRatio="none" {how} filter="url(#f)" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4'/%3E%3C/svg%3E"/>"#
+        ))
+    };
+    let shown = picture("");
+    assert_eq!(bytes(&shown).iter().filter(|b| **b != 0).count(), 2 * 20 * 10);
+    assert!(bytes(&picture(r#"visibility="hidden""#)) == bytes(&shown));
 }

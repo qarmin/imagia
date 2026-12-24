@@ -35,8 +35,8 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
-| AVIF | yes (animations too) | yes (8/10 bit, alpha) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
-| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
+| AVIF | yes (animations too) | yes (8/10/12 bit, alpha, animations) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
+| HEIC / HEIF | yes (also sequences with P and B pictures) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (mip-map levels unsupported) | own |
 | Radiance HDR, PFM, DPX | yes | yes | own |
@@ -69,10 +69,10 @@ let photo = imagia::decode_file("photo.cr2")?;                             // re
 let thumb = imagia::thumbnail_image(&bytes, 512, 512)?;                    // upright, fits 512x512, thumb.original_width/height
 let rgba = thumb.image.into_rgba8();                                           // plain RGBA bytes, e.g. for a GUI buffer
 let lossless = imagia::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
-let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
-let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
+let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL, AVIF, HEIF: composed frames + delay_ms
+let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP, JPEG XL and AVIF write animations
 let meta = imagia::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, dpi, comments
-let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, JP2, HEIF, AVIF
+let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, JP2, HEIF, AVIF, EXR (no icc)
 let report = imagia::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only
 let clean = imagia::strip_metadata(&bytes, imagia::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
 let edited = imagia::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
@@ -87,6 +87,7 @@ Threads are chosen per call, never by a cargo feature: `Decode::threads(n)` and 
 let single = imagia::Decode::new(&bytes).threads(1).run()?;                // one thread, nothing spawned
 let results = imagia::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 workers shared by all images
 let results = imagia::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
+imagia::Batch::new().decode_each(&inputs, |d| d, |index, result| show(index, result)); // each as soon as it is ready
 ```
 
 Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM and TIFF float.
@@ -99,7 +100,7 @@ Own decoders: implement `CustomDecoder` (`decode` returns `None` to ignore a fil
 
 | feature | what |
 |---|---|
-| `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG |
+| `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG, ICNS |
 | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, DPX, PSD |
 | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
 | `resize` | `Image::resize` through `fast_image_resize` |
@@ -108,7 +109,7 @@ Own decoders: implement `CustomDecoder` (`decode` returns `None` to ignore a fil
 | `dicom-object` | `dicom_rs::display`: a frame of a parsed `dicom-object` dataset decoded, windowed or palette expanded for display (implies `dicom-rs`) |
 | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `std` | on by default: files (`decode_file`, `read_file`, `Image::save`, `*_file` functions), scoped threads, the global decoder registry, runtime CPU detection through `std`; without it the crate is `no_std` + `alloc` and needs the `alloc` feature (implied by every format feature) |
-| `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, the professional formats, `metadata`); a feature that needs `std` (`svg`, `avif`, `heif`, `jxl`, `resize`, `raw`, `proc`, ...) turns it on |
+| `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, JPEG XL, the professional formats, `metadata`); a feature that needs `std` (`svg`, `avif`, `heif`, `resize`, `raw`, `proc`, ...) turns it on |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
 
 Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
@@ -132,8 +133,8 @@ The gaps most likely to matter in an application (the full list is in `docs/TODO
 - **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
 - **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
 - **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no HDR or extra channels other than alpha, and the lossy encoder stores alpha exactly. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
-- **No encoder for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
-- **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, JPEG 2000, OpenEXR and FITS is not implemented.
+- **No encoder for HEVC** (HEIC writing covers uncompressed and JPEG items only).
+- **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata of RAW files other than DNG can be read, but not listed (`inspect`) or changed.
 - **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, `Decode::repair` (CLI `imagia repair`) writes the recovered picture back as a valid file of the same format (a JPEG from its coefficients without recompression for the gray fill, at quality 95 otherwise; GIF, ICO, ICNS, AVIF and camera raw as PNG), but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode yet.
 - **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels, DDS volume writing, CMYK in encoders other than JPEG (the image is converted to RGB).
 - **Resizing** (`Image::resize`) is single-threaded unless `resize_threads` is used (bands of output rows; the result may differ from one pass by rounding, up to 2 levels, more where alpha is low).

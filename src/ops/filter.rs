@@ -3,12 +3,24 @@
 
 use crate::{ColorType, Error, Image, Pixels, Result, prelude::*, threading::for_each_chunk_mut};
 
+/// Above this the kernel only costs time: every picture is far smaller than three such sigmas.
+const MAX_SIGMA: f32 = 100_000.0;
+const MAX_BOX_RADIUS: usize = 1 << 20;
+
 fn color_channels(image: &Image) -> usize {
     image.channels() - usize::from(image.color().has_alpha())
 }
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
+}
+
+pub(super) fn check_sigma(sigma: f32) -> Result<()> {
+    if sigma > 0.0 && sigma <= MAX_SIGMA {
+        Ok(())
+    } else {
+        Err(invalid(format!("sigma {sigma} outside 0 (exclusive) to {MAX_SIGMA}")))
+    }
 }
 
 /// One horizontal pass over a row of `c` interleaved channels; the interior is a plain shifted multiply-add that the
@@ -47,9 +59,7 @@ pub(crate) fn gaussian_planes(
     sigma: f32,
     threads: usize,
 ) -> Result<Vec<f32>> {
-    if sigma <= 0.0 || sigma.is_nan() {
-        return Err(invalid("sigma must be positive"));
-    }
+    check_sigma(sigma)?;
     let radius = (sigma * 3.0).ceil() as isize;
     let mut weights: Vec<f32> = (-radius..=radius)
         .map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp())
@@ -85,7 +95,7 @@ impl Image {
 
     /// [`Image::convolve`] with the rows spread over up to `threads` threads (0 = all cores); same result.
     pub fn convolve_threads(&self, kernel: &[f32], size: usize, divisor: f32, threads: usize) -> Result<Self> {
-        if size == 0 || size.is_multiple_of(2) || kernel.len() != size * size {
+        if size == 0 || size.is_multiple_of(2) || size.checked_mul(size) != Some(kernel.len()) {
             return Err(invalid(format!("{} kernel values for size {size}", kernel.len())));
         }
         if divisor == 0.0 || divisor.is_nan() {
@@ -135,6 +145,9 @@ impl Image {
     /// Mean of the `(2 * radius + 1)` square around every pixel (running sums, time independent of `radius`). The
     /// alpha channel is left as it is.
     pub fn box_blur(&self, radius: usize) -> Result<Self> {
+        if radius > MAX_BOX_RADIUS {
+            return Err(invalid(format!("box radius {radius} above {MAX_BOX_RADIUS}")));
+        }
         let (w, h, c) = (self.width() as usize, self.height() as usize, self.channels());
         self.blur_planes(|source| Ok(super::box_blur::box_planes(source, w, h, c, radius)))
     }

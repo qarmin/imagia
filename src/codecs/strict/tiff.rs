@@ -1,5 +1,5 @@
 use super::broken;
-use crate::{Error, Result, prelude::*};
+use crate::{Error, Result, prelude::*, slices::part};
 
 const TAG_SUB_IFDS: u64 = 330;
 const TAG_EXIF_IFD: u64 = 34665;
@@ -28,9 +28,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
         _ => return Err(bad("bad byte order mark")),
     };
     let u16_at = |at: usize| -> Result<u64> {
-        let b = bytes
-            .get(at..at + 2)
-            .ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?;
+        let b = part(bytes, at, 2).ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?;
         Ok(u64::from(if little {
             u16::from_le_bytes([b[0], b[1]])
         } else {
@@ -38,8 +36,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
         }))
     };
     let u32_at = |at: usize| -> Result<u64> {
-        let b: [u8; 4] = bytes
-            .get(at..at + 4)
+        let b: [u8; 4] = part(bytes, at, 4)
             .ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?
             .try_into()
             .unwrap_or_default();
@@ -50,8 +47,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
         }))
     };
     let u64_at = |at: usize| -> Result<u64> {
-        let b: [u8; 8] = bytes
-            .get(at..at + 8)
+        let b: [u8; 8] = part(bytes, at, 8)
             .ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?
             .try_into()
             .unwrap_or_default();
@@ -91,10 +87,10 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
                 (u32_at(entry + 4)?, entry + 8)
             };
             let unit = match kind {
-                1 | 2 | 6 | 7 | 16 => 1,
+                1 | 2 | 6 | 7 => 1,
                 3 | 8 => 2,
                 4 | 9 | 11 | 13 => 4,
-                5 | 10 | 12 | 17 | 18 => 8,
+                5 | 10 | 12 | 16..=18 => 8,
                 _ => continue,
             };
             let total = n.checked_mul(unit).ok_or_else(|| bad("entry too large"))?;

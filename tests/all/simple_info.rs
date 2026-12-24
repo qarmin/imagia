@@ -1,9 +1,13 @@
-//! `info` of GIF, BMP and QOI reads only the headers; it must agree with the decoder, also on the start of a file.
-#![cfg(all(feature = "gif", feature = "bmp", feature = "qoi"))]
+//! `info` of these formats reads only the headers; it must agree with the decoder, also on the start of a file.
+#![cfg(all(feature = "common", feature = "professional"))]
 #![allow(clippy::unwrap_used)]
 use std::path::{Path, PathBuf};
 
-const EXTENSIONS: [&str; 3] = ["gif", "bmp", "qoi"];
+const EXTENSIONS: [&str; 24] = [
+    "gif", "bmp", "qoi", "pbm", "pgm", "ppm", "pam", "pfm", "xv", "tga", "hdr", "dpx", "exr", "dds", "psd", "j2k",
+    "j2c", "jp2", "jph", "jhc", "jxl", "avif", "heic", "heif",
+];
+const HEAD: usize = 4096;
 
 fn files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -20,12 +24,12 @@ fn files(dir: &Path, found: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn gif_bmp_and_qoi_info_from_the_headers_matches_the_decoded_picture() {
+fn info_from_the_headers_matches_the_decoded_picture() {
     let mut found = Vec::new();
     for dir in ["tests/corpus", "tests/corpus_broken", "tests/animation"] {
         files(&Path::new(env!("CARGO_MANIFEST_DIR")).join(dir), &mut found);
     }
-    assert!(found.len() > 80, "{} files", found.len());
+    assert!(found.len() > 350, "{} files", found.len());
     let (mut checked, mut from_the_start) = (0, 0);
     for file in found {
         let bytes = std::fs::read(&file).unwrap();
@@ -38,7 +42,7 @@ fn gif_bmp_and_qoi_info_from_the_headers_matches_the_decoded_picture() {
         assert_eq!((info.channels, info.bits), (image.channels(), image.bits()), "{what}");
         checked += 1;
         // a file manager reads only the start of a big file for its size
-        if let Ok(from_head) = imagia::info(&bytes[..bytes.len() / 2]) {
+        if let Ok(from_head) = imagia::info(&bytes[..HEAD.min(bytes.len() / 2)]) {
             assert_eq!(
                 (from_head.width, from_head.height, from_head.channels, from_head.bits),
                 (info.width, info.height, info.channels, info.bits),
@@ -47,6 +51,6 @@ fn gif_bmp_and_qoi_info_from_the_headers_matches_the_decoded_picture() {
             from_the_start += 1;
         }
     }
-    assert!(checked > 80, "{checked} decoded");
-    assert!(from_the_start > 40, "{from_the_start} sizes from the first half");
+    assert!(checked > 300, "{checked} decoded");
+    assert!(from_the_start > 250, "{from_the_start} sizes from the first bytes");
 }

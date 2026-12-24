@@ -84,7 +84,7 @@ verify-raw-parallel:
     scripts/verify_raw_parallel.sh
 
 ## fuzz
-# cargo-fuzz (nightly): targets decode, by_format (forced codec, every enabled format), threads (1 vs 4 threads must agree), transform, convert, cdef_avx2, wiener_avx2, encode_threads (1 vs 4 thread encoders must write equal bytes), jpeg_avx2 and jpeg_idct_avx2; the corpus directory is yours (not tracked)
+# cargo-fuzz (nightly): targets decode, by_format (forced codec, every enabled format), threads (1 vs 4 threads must agree), transform, convert, cdef_avx2, wiener_avx2, encode_threads (1 vs 4 thread encoders must write equal bytes), hevc_inter_avx2, jpeg_avx2 and jpeg_idct_avx2; the corpus directory is yours (not tracked)
 [group('fuzz')]
 fuzz target corpus seconds="600":
     cd fuzz && cargo +nightly fuzz run {{target}} {{corpus}} -- -max_total_time={{seconds}} -rss_limit_mb=3000 -timeout=20 -max_len=30000
@@ -245,7 +245,7 @@ fuzz-seeds:
     bash scripts/seed_by_format.sh
 
 ## checks
-# the no_std build: every capable format alone and together without `std` (host and aarch64-unknown-none)
+# the no_std build: every capable format alone and together without `std` (host, aarch64-unknown-none and 32-bit x86)
 [group('test')]
 check-no-std:
     bash scripts/check_no_std.sh
@@ -331,6 +331,19 @@ _cli_target dest:
         *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
     esac
 
+# Runs the tests as a 32-bit build under qemu-arm with overflow checks: lengths read from a file wrap `usize` there. Each test gets its own process, since all together they need more than 4 GiB; about 10 min
+[group('test')]
+test-armv7 filter="":
+    CARGO_TARGET_DIR=target/armv7-tests RUSTFLAGS="" cargo zigbuild --tests --all-features -p imagia --profile release-checked --target armv7-unknown-linux-musleabihf
+    scripts/run_32bit_tests.sh target/armv7-tests qemu-arm "{{ filter }}"
+
+# The same for 32-bit x86, which this CPU runs itself: the quicker way to catch `usize` overflows and code that assumes x86_64
+[group('test')]
+test-i686 filter="":
+    rustup target add i686-unknown-linux-musl
+    CARGO_TARGET_DIR=target/i686-tests RUSTFLAGS="" cargo zigbuild --tests --all-features -p imagia --profile release-checked --target i686-unknown-linux-musl
+    scripts/run_32bit_tests.sh target/i686-tests "" "{{ filter }}"
+
 # Runs the armv7 build of the CLI under qemu-arm (default `roundtrip`), to catch 32-bit ARM failures without a board; times under qemu mean nothing
 [group('cli')]
 cli-qemu-armv7 *args="roundtrip":
@@ -347,7 +360,10 @@ fix-noformat:
 [group('fix')]
 lint:
     cargo fmt --all --check
-    cargo clippy --workspace --all-features --all-targets -- -D warnings
+    cargo clippy --workspace --exclude imagia-bench --all-features --all-targets -- -D warnings
+    cargo clippy -p imagia-bench --all-targets -- -D warnings
+    # the C references of the benchmarks need an OpenJPH checkout
+    [ ! -d ext/OpenJPH ] || cargo clippy -p imagia-bench --all-features --all-targets -- -D warnings
     just lint-python
 
 # read-only health check

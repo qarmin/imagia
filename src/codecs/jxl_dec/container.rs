@@ -2,7 +2,7 @@
 
 use alloc::borrow::Cow;
 
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 const SIGNATURE: [u8; 2] = [0xFF, 0x0A];

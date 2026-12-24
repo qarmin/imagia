@@ -7,6 +7,7 @@ use crate::{
         bitreader::{BitReader, unpack_signed},
         entropy::Decoder,
     },
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

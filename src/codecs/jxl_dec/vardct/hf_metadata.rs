@@ -7,6 +7,7 @@ use crate::{
         bitreader::BitReader,
         modular::{image::decode_stream, ma::MaConfig, transform::ChannelInfo},
     },
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

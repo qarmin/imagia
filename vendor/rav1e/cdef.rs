@@ -245,6 +245,23 @@ pub(crate) mod rust {
         [1 * istride + 0, 2 * istride + 0],
         [1 * istride + 0, 2 * istride - 1],
       ];
+    #[cfg(target_arch = "x86_64")]
+      if _cpu.has_avx2() {
+        use crate::rav1e::cdef_avx2::{filter_block, Direction, Offsets};
+        let offsets = Offsets {
+          primary: cdef_directions[dir],
+          secondary: [cdef_directions[(dir + 2) & 7], cdef_directions[(dir + 6) & 7]],
+        };
+        let primary = Direction { strength: pri_strength, damping, taps: pri_taps };
+        let secondary = Direction { strength: sec_strength, damping, taps: sec_taps };
+        let height = ysize as usize;
+        if xsize == 8 {
+          filter_block::<T, U, 8>(dst, input, istride, height, &offsets, primary, secondary);
+        } else {
+          filter_block::<T, U, 4>(dst, input, istride, height, &offsets, primary, secondary);
+        }
+        return;
+      }
       for i in 0..ysize {
         for j in 0..xsize {
           let ptr_in = input.offset(i * istride + j);
@@ -324,14 +341,17 @@ pub fn cdef_analyze_superblock_range<T: Pixel>(
   for sby in 0..sb_h {
     for sbx in 0..sb_w {
       let sbo = TileSuperBlockOffset(SuperBlockOffset { x: sbx, y: sby });
-      ret.push(cdef_analyze_superblock(fi, in_frame, blocks, sbo));
+      ret.push(cdef_analyze_superblock(
+        fi, in_frame, blocks, sbo, (0, 0),
+      ));
     }
   }
   ret
 }
+/// `origin` is where the blocks start in the luma of `in_frame`.
 pub fn cdef_analyze_superblock<T: Pixel>(
   fi: &FrameInvariants<T>, in_frame: &Frame<T>, blocks: &TileBlocks<'_>,
-  sbo: TileSuperBlockOffset,
+  sbo: TileSuperBlockOffset, origin: (isize, isize),
 ) -> CdefDirections {
   let coeff_shift = fi.sequence.bit_depth - 8;
   let mut dir: CdefDirections =
@@ -349,7 +369,9 @@ pub fn cdef_analyze_superblock<T: Pixel>(
         if !skip {
           let mut var: u32 = 0;
           let in_plane = &in_frame.planes[0];
-          let in_po = sbo.plane_offset(&in_plane.cfg);
+          let mut in_po = sbo.plane_offset(&in_plane.cfg);
+          in_po.x += origin.0;
+          in_po.y += origin.1;
           let in_slice = in_plane.slice(in_po);
           dir.dir[bx][by] = cdef_find_dir::<T>(
             &in_slice.reslice(8 * bx as isize, 8 * by as isize),
@@ -595,7 +617,6 @@ pub fn cdef_filter_tile<T: Pixel>(
   let fb_width = output.planes[0].rect().width.div_ceil(64);
   let fb_height = output.planes[0].rect().height.div_ceil(64);
 
-  // should parallelize this
   for fby in 0..fb_height {
     for fbx in 0..fb_width {
       // tile_sbo is treated as an offset into the Tiles' plane
@@ -604,7 +625,9 @@ pub fn cdef_filter_tile<T: Pixel>(
       // the input Frame.
       let tile_sbo = TileSuperBlockOffset(SuperBlockOffset { x: fbx, y: fby });
       let cdef_index = tb.get_cdef(tile_sbo);
-      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo);
+      let rect = output.planes[0].rect();
+      let origin = (rect.x, rect.y);
+      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo, origin);
 
       cdef_filter_superblock(
         fi, input, output, tb, tile_sbo, cdef_index, &cdef_dirs,

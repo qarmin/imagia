@@ -2,7 +2,8 @@
 
 use crate::prelude::*;
 
-use super::{MacroblockInfo, Vp8Encoder};
+use super::{ChromaPlane, MacroblockInfo, Vp8Encoder, predict_subblock};
+use super::rate::Steps;
 use crate::codecs::webp_lossy::arithmetic_encoder::tree_decisions;
 use crate::codecs::webp_lossy::common::*;
 use crate::codecs::webp_lossy::prediction::*;
@@ -10,7 +11,12 @@ use crate::codecs::webp_lossy::transform;
 use crate::codecs::webp_lossy::support::Write;
 use crate::sync::OnceLock;
 
-const LAMBDA_SCALE: f64 = 0.1;
+/// Squared error of the luma samples that one bit is worth, in squared quantiser steps.
+const LAMBDA_SCALE: f64 = 0.028;
+/// Share of it for chroma: a sample covers four pixels.
+const CHROMA_LAMBDA_SHARE: f64 = 0.3;
+/// Subblock modes that are coded to compare them, the ones with the smallest error of the prediction.
+const SUBBLOCK_TRIALS: usize = 4;
 const LUMA_MODES: [LumaMode; 4] = [LumaMode::DC, LumaMode::V, LumaMode::H, LumaMode::TM];
 const CHROMA_MODES: [ChromaMode; 4] = [ChromaMode::DC, ChromaMode::V, ChromaMode::H, ChromaMode::TM];
 const SUBBLOCK_MODES: [IntraMode; 10] = [
@@ -50,11 +56,21 @@ fn subblock_mode_bits() -> &'static [[[f64; SUBBLOCK_MODES.len()]; SUBBLOCK_MODE
     })
 }
 
-fn squared_error(a: &[u8], b: &[u8]) -> f64 {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
-        .sum()
+/// Squared error of a 4x4 block at `at` of `predicted` with `residue` added, against the block at `from` of `source`.
+fn block_error(
+    (predicted, at, stride): (&[u8], usize, usize),
+    residue: &[i32; 16],
+    (source, from, width): (&[u8], usize, usize),
+) -> u32 {
+    let mut error = 0;
+    for (y, residue) in residue.as_chunks::<4>().0.iter().enumerate() {
+        let predicted = &predicted[at + y * stride..][..4];
+        let source = &source[from + y * width..][..4];
+        for ((&p, &r), &s) in predicted.iter().zip(residue).zip(source) {
+            error += ((i32::from(p) + r).clamp(0, 255) - i32::from(s)).pow(2) as u32;
+        }
+    }
+    error
 }
 
 impl<W: Write> Vp8Encoder<W> {
@@ -71,14 +87,13 @@ impl<W: Write> Vp8Encoder<W> {
                 (luma_mode, best) = (mode, cost);
             }
         }
-        let (bpred, bcost) = self.choose_subblock_modes(mbx, mby, lambda);
-                let luma_bpred = (bcost < best).then_some(bpred);
+        let luma_bpred = self.choose_subblock_modes(mbx, mby, lambda, best);
         if luma_bpred.is_some() {
             luma_mode = LumaMode::B;
         }
         let (mut chroma_mode, mut best) = (ChromaMode::DC, f64::MAX);
         for mode in CHROMA_MODES {
-            let cost = self.chroma_cost(mode, mbx, mby, lambda);
+            let cost = self.chroma_cost(mode, mbx, mby, lambda * CHROMA_LAMBDA_SHARE);
             if cost < best {
                 (chroma_mode, best) = (mode, cost);
             }
@@ -93,63 +108,54 @@ impl<W: Write> Vp8Encoder<W> {
     }
 
     fn luma16_cost(&self, mode: LumaMode, mbx: usize, mby: usize, lambda: f64) -> f64 {
-        let mut predicted = self.get_predicted_luma_block_16x16(mode, mbx, mby);
+        let predicted = self.get_predicted_luma_block_16x16(mode, mbx, mby);
         let blocks = self.get_luma_blocks_from_predicted_16x16(&predicted, mbx, mby);
-        let mut coeffs = self.get_luma_block_coeffs_16x16(blocks, &self.segments[0]);
-        let bits = self.rate_model.block_bits(Plane::Y2, &coeffs.y2_coeffs, 0)
-            + coeffs
-                .y_coeffs
-                .chunks_exact(16)
-                .map(|block| self.rate_model.block_bits(Plane::YCoeff1, block, 1))
-                .sum::<f64>();
-        let residue = self.get_dequantized_blocks_from_coeffs_luma_16x16(&mut coeffs);
+        let (levels, bits) = self.quantise_luma_16x16(&blocks, &self.segments[0], mbx);
+        let residue = self.get_dequantized_blocks_from_coeffs_luma_16x16(&levels);
         let width = usize::from(self.macroblock_width) * 16;
-        let mut distortion = 0.0;
-        for (i, block) in residue.chunks_exact(16).enumerate() {
-            let (x0, y0) = (1 + (i % 4) * 4, 1 + (i / 4) * 4);
-            add_residue(&mut predicted, block.try_into().expect("16 values"), y0, x0, LUMA_STRIDE);
-            for y in 0..4 {
-                let source = (mby * 16 + y0 - 1 + y) * width + mbx * 16 + x0 - 1;
-                let at = (y0 + y) * LUMA_STRIDE + x0;
-                distortion += squared_error(&predicted[at..at + 4], &self.frame.ybuf[source..source + 4]);
-            }
+        let mut distortion = 0;
+        for (i, block) in residue.as_chunks::<16>().0.iter().enumerate() {
+            let (x, y) = ((i % 4) * 4, (i / 4) * 4);
+            distortion += block_error(
+                (&predicted, (y + 1) * LUMA_STRIDE + x + 1, LUMA_STRIDE),
+                block,
+                (&self.frame.ybuf, (mby * 16 + y) * width + mbx * 16 + x, width),
+            );
         }
-        distortion + lambda * bits
+        let mode_bits = tree_bits(&KEYFRAME_YMODE_TREE, &KEYFRAME_YMODE_PROBS, mode as i8);
+        f64::from(distortion) + lambda * (bits + mode_bits)
     }
 
     fn chroma_cost(&self, mode: ChromaMode, mbx: usize, mby: usize, lambda: f64) -> f64 {
         let width = usize::from(self.macroblock_width) * 8;
-        let mut total = 0.0;
-        for (top, left, source) in [
-            (&self.top_border_u, &self.left_border_u, &self.frame.ubuf),
-            (&self.top_border_v, &self.left_border_v, &self.frame.vbuf),
+        let mut bits = tree_bits(&KEYFRAME_UV_MODE_TREE, &KEYFRAME_UV_MODE_PROBS, mode as i8);
+        let mut distortion = 0;
+        for (plane, top, left, source) in [
+            (ChromaPlane::U, &self.top_border_u, &self.left_border_u, &self.frame.ubuf),
+            (ChromaPlane::V, &self.top_border_v, &self.left_border_v, &self.frame.vbuf),
         ] {
-            let mut predicted = self.get_predicted_chroma_block(mode, mbx, mby, top, left);
+            let predicted = self.get_predicted_chroma_block(mode, mbx, mby, top, left);
             let blocks = self.get_chroma_blocks_from_predicted(&predicted, source, mbx, mby);
-            let coeffs = self.get_chroma_block_coeffs(blocks);
+            let (coeffs, plane_bits) = self.quantise_chroma(&blocks, plane, mbx);
+            bits += plane_bits;
             let residue = self.get_dequantized_blocks_from_coeffs_chroma(&coeffs);
-            total += lambda
-                * coeffs
-                    .chunks_exact(16)
-                    .map(|block| self.rate_model.block_bits(Plane::Chroma, block, 0))
-                    .sum::<f64>();
-            for (i, block) in residue.chunks_exact(16).enumerate() {
-                let (x0, y0) = (1 + (i % 2) * 4, 1 + (i / 2) * 4);
-                add_residue(&mut predicted, block.try_into().expect("16 values"), y0, x0, CHROMA_STRIDE);
-                for y in 0..4 {
-                    let at = (y0 + y) * CHROMA_STRIDE + x0;
-                    let from = (mby * 8 + y0 - 1 + y) * width + mbx * 8 + x0 - 1;
-                    total += squared_error(&predicted[at..at + 4], &source[from..from + 4]);
-                }
+            for (i, block) in residue.as_chunks::<16>().0.iter().enumerate() {
+                let (x, y) = ((i % 2) * 4, (i / 2) * 4);
+                distortion += block_error(
+                    (&predicted, (y + 1) * CHROMA_STRIDE + x + 1, CHROMA_STRIDE),
+                    block,
+                    (source, (mby * 8 + y) * width + mbx * 8 + x, width),
+                );
             }
         }
-        total
+        f64::from(distortion) + lambda * bits
     }
 
-    fn choose_subblock_modes(&self, mbx: usize, mby: usize, lambda: f64) -> ([IntraMode; 16], f64) {
-        const STRIDE: usize = 1 + 16 + 4;
+    fn choose_subblock_modes(&self, mbx: usize, mby: usize, lambda: f64, limit: f64) -> Option<[IntraMode; 16]> {
+        const STRIDE: usize = LUMA_STRIDE;
         let width = usize::from(self.macroblock_width) * 16;
         let segment = self.segments[0];
+        let steps = Steps { dc: segment.ydc, ac: segment.yac };
         let mut buffer = create_border_luma(
             mbx,
             mby,
@@ -158,59 +164,58 @@ impl<W: Write> Vp8Encoder<W> {
             &self.left_border_y,
         );
         let mut modes = [IntraMode::DC; 16];
-        let mut total = 0.0;
+        let mut contexts = self.luma_contexts(mbx);
+        let mut total = lambda * tree_bits(&KEYFRAME_YMODE_TREE, &KEYFRAME_YMODE_PROBS, LumaMode::B as i8);
         for index in 0..16 {
-            let (x0, y0) = ((index % 4) * 4 + 1, (index / 4) * 4 + 1);
+            let (sx, sy) = (index % 4, index / 4);
+            let (x0, y0) = (sx * 4 + 1, sy * 4 + 1);
+            let at = y0 * STRIDE + x0;
             let source = (mby * 16 + y0 - 1) * width + mbx * 16 + x0 - 1;
-            let mut best: Option<(f64, [u8; LUMA_BLOCK_SIZE], IntraMode)> = None;
-            for mode in SUBBLOCK_MODES {
-                let mut trial = buffer;
-                match mode {
-                    IntraMode::TM => predict_tmpred(&mut trial, 4, x0, y0, STRIDE),
-                    IntraMode::VE => predict_bvepred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::HE => predict_bhepred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::DC => predict_bdcpred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::LD => predict_bldpred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::RD => predict_brdpred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::VR => predict_bvrpred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::VL => predict_bvlpred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::HD => predict_bhdpred(&mut trial, x0, y0, STRIDE),
-                    IntraMode::HU => predict_bhupred(&mut trial, x0, y0, STRIDE),
-                }
+            let context = contexts.of(index);
+            let top = if sy == 0 { self.top_b_pred[mbx * 4 + sx] } else { modes[index - 4] };
+            let left = if sx == 0 { self.left_b_pred[sy] } else { modes[index - 1] };
+            let mode_bits = &subblock_mode_bits()[top as usize][left as usize];
+            let mut best = (f64::INFINITY, IntraMode::DC, [0; 16], [0; 16]);
+            let mut candidates = SUBBLOCK_MODES.map(|mode| {
+                // the prediction reads only the samples around the block, so a trial may overwrite the one before
+                predict_subblock(&mut buffer, mode, x0, y0);
                 let mut block = [0i32; 16];
-                for y in 0..4 {
-                    for x in 0..4 {
-                        block[y * 4 + x] = i32::from(self.frame.ybuf[source + y * width + x])
-                            - i32::from(trial[(y0 + y) * STRIDE + x0 + x]);
+                for (y, row) in block.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let samples = &self.frame.ybuf[source + y * width..][..4];
+                    let predicted = &buffer[at + y * STRIDE..][..4];
+                    for ((value, &s), &p) in row.iter_mut().zip(samples).zip(predicted) {
+                        *value = i32::from(s) - i32::from(p);
                     }
                 }
+                let error: i32 = block.iter().map(|v| v * v).sum();
+                (f64::from(error) + lambda * mode_bits[mode as usize], mode, block)
+            });
+            candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, mode, mut block) in candidates.into_iter().take(SUBBLOCK_TRIALS) {
+                predict_subblock(&mut buffer, mode, x0, y0);
                 transform::dct4x4(&mut block);
-                let levels = self.rate_model.quantise(Plane::YCoeff0, &block, i32::from(segment.ydc), i32::from(segment.yac), 0);
-                let (sx, sy) = (index % 4, index / 4);
-                let top = if sy == 0 { self.top_b_pred[mbx * 4 + sx] } else { modes[index - 4] };
-                let left = if sx == 0 { self.left_b_pred[sy] } else { modes[index - 1] };
-                let bits = self.rate_model.block_bits(Plane::YCoeff0, &levels, 0)
-                    + subblock_mode_bits()[top as usize][left as usize][mode as usize];
+                let levels = self.rate_model.quantise(Plane::YCoeff0, &block, steps, 0, context);
+                let bits = self.rate_model.block_bits(Plane::YCoeff0, &levels, 0, context) + mode_bits[mode as usize];
                 for (i, (c, &l)) in block.iter_mut().zip(&levels).enumerate() {
                     *c = l * i32::from(if i > 0 { segment.yac } else { segment.ydc });
                 }
                 transform::idct4x4(&mut block);
-                add_residue(&mut trial, &block, y0, x0, STRIDE);
-                let mut distortion = 0.0;
-                for y in 0..4 {
-                    let at = (y0 + y) * STRIDE + x0;
-                    distortion += squared_error(&trial[at..at + 4], &self.frame.ybuf[source + y * width..][..4]);
-                }
-                let cost = distortion + lambda * bits;
-                if best.as_ref().is_none_or(|b| cost < b.0) {
-                    best = Some((cost, trial, mode));
+                let distortion = block_error((&buffer, at, STRIDE), &block, (&self.frame.ybuf, source, width));
+                let cost = f64::from(distortion) + lambda * bits;
+                if cost < best.0 {
+                    best = (cost, mode, levels, block);
                 }
             }
-            let (cost, trial, mode) = best.expect("ten modes tried");
-            buffer = trial;
-            modes[index] = mode;
+            let (cost, mode, levels, residue) = best;
             total += cost;
+            if total >= limit {
+                return None;
+            }
+            predict_subblock(&mut buffer, mode, x0, y0);
+            add_residue(&mut buffer, &residue, y0, x0, STRIDE);
+            contexts.set(index, &levels);
+            modes[index] = mode;
         }
-        (modes, total)
+        Some(modes)
     }
 }

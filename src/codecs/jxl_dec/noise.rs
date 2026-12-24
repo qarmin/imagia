@@ -1,9 +1,10 @@
 //! Noise synthesis of a frame (ISO 18181-1 section on noise): per group xorshift128+ random planes, a 5x5 high pass convolution and the luminance dependent strength added to XYB samples. Ported from `jxl-render` 0.12.4 `features/noise.rs` (MIT/Apache), computed on frame sized planes instead of group subgrids.
 
 use super::{bitreader::BitReader, vardct::hf_dequant::SamplePlane};
-use crate::{Result, threading::map_parallel};
+use crate::{Result, prelude::*, threading::map_parallel};
 
 const LANES: usize = 8;
+const MIN_STRENGTH: f32 = 1e-3;
 
 /// The 8 point strength curve of the frame header noise bundle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +19,11 @@ impl NoiseParams {
             *slot = r.read(10)? as f32 / 1024.0;
         }
         Ok(Self { lut })
+    }
+
+    /// Whether the noise is drawn: like libjxl, a curve that nowhere exceeds the smallest step counts as empty.
+    pub(crate) fn has_any(&self) -> bool {
+        self.lut.iter().any(|&strength| strength > MIN_STRENGTH)
     }
 }
 
@@ -90,7 +96,7 @@ fn mirror(v: isize, n: usize) -> usize {
     v.clamp(0, n - 1) as usize
 }
 
-/// Convolved noise planes for a frame of `width` by `height` (the size after upsampling); `visible_frames` and `invisible_frames` count the frames decoded before this one as in the spec.
+/// Convolved noise planes for a frame of `width` by `height` (the size after upsampling); `visible_frames` counts the visible frames up to and including this one, `invisible_frames` the invisible ones since the last visible one.
 pub(crate) fn synthesize(
     width: usize,
     height: usize,
@@ -218,6 +224,14 @@ mod tests {
         let noise = [vec![1.5f32; 4], vec![1.5; 4], vec![1.5; 4]];
         add_noise(&mut planes, &noise, &NoiseParams { lut: [0.0; 8] }, (0.0, 1.0));
         assert!(planes.iter().all(|p| p.data.iter().all(|&v| (v - 0.5).abs() < 1e-6)));
+    }
+
+    #[test]
+    fn strengths_of_one_step_count_as_no_noise() {
+        assert!(!NoiseParams { lut: [1.0 / 1024.0; 8] }.has_any());
+        let mut lut = [0.0; 8];
+        lut[5] = 2.0 / 1024.0;
+        assert!(NoiseParams { lut }.has_any());
     }
 
     #[test]

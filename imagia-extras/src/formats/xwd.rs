@@ -8,6 +8,8 @@ use crate::{Options, support::unsupported};
 
 const CODEC: &str = "xwd";
 const HEADER: usize = 100;
+/// The byte of a pixel outside the channel masks; ffmpeg takes it for alpha, so zero would make the picture transparent there.
+const UNUSED: u8 = 0xFF;
 
 fn corrupt(m: &str) -> Error {
     crate::support::corrupt(CODEC, m)
@@ -61,8 +63,8 @@ fn expand(value: u32, mask: u32) -> u8 {
         return 0;
     }
     let shift = mask.trailing_zeros();
-    let max = mask >> shift;
-    ((((value & mask) >> shift) * 255 + max / 2) / max) as u8
+    let max = u64::from(mask >> shift);
+    ((u64::from((value & mask) >> shift) * 255 + max / 2) / max) as u8
 }
 
 pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
@@ -134,7 +136,10 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
     }
     let step = bpp / 8;
     let mut out = Vec::with_capacity(w * h.height * 3);
-    let byte_field = |m: u32| (m != 0 && m >> m.trailing_zeros() == 0xFF).then(|| m.trailing_zeros());
+    let byte_field = |m: u32| {
+        let shift = m.trailing_zeros();
+        (m != 0 && m >> shift == 0xFF && (shift as usize) < bpp).then_some(shift)
+    };
     let shifts = match (byte_field(h.masks[0]), byte_field(h.masks[1]), byte_field(h.masks[2])) {
         (Some(r), Some(g), Some(b)) if (step == 3 || step == 4) && r % 8 == 0 && g % 8 == 0 && b % 8 == 0 => {
             Some([r, g, b])
@@ -230,7 +235,7 @@ pub fn encode(image: &Image) -> Result<Vec<u8>> {
         } else {
             (px[0], px[1], px[2])
         };
-        out.extend_from_slice(&[0, r, g, b]);
+        out.extend_from_slice(&[UNUSED, r, g, b]);
     }
     Ok(out)
 }

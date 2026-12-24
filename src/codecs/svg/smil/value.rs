@@ -4,34 +4,94 @@ use super::super::attr::parse_color;
 
 const DECIMALS: usize = 6;
 
+/// Units that join a number; others (`s`, `h`) are also path commands.
+const UNITS: [&str; 15] = [
+    "px", "%", "em", "rem", "ex", "ch", "pt", "pc", "mm", "cm", "in", "deg", "grad", "rad", "turn",
+];
+const PIXELS: &str = "px";
+const DEGREES: &str = "deg";
+
+#[derive(Clone, Copy)]
+struct Quantity {
+    number: f64,
+    unit: &'static str,
+}
+
+impl Quantity {
+    fn degrees(self) -> Option<f64> {
+        Some(match self.unit {
+            DEGREES => self.number,
+            "grad" => self.number * 0.9,
+            "rad" => self.number.to_degrees(),
+            "turn" => self.number * 360.0,
+            _ => return None,
+        })
+    }
+}
+
 enum Token {
-    Number(f64),
+    Number(Quantity),
     Text(String),
 }
 
+fn is_separator(c: char) -> bool {
+    c.is_whitespace() || c == ','
+}
+
+/// Numbers and what stands between them; plain separators between two numbers are left out, `1,2`, `1 2` and `1 , 2` are the same list.
 fn tokens(text: &str) -> Vec<Token> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let (mut at, mut text_start) = (0, 0);
     while at < bytes.len() {
+        let after_number = at == text_start && matches!(out.last(), Some(Token::Number(_)));
         match number_end(bytes, at) {
-            Some(end) if starts_number(bytes, at) => {
-                if text_start < at {
-                    out.push(Token::Text(text.get(text_start..at).unwrap_or_default().to_owned()));
+            Some(end) if after_number || starts_number(bytes, at) => {
+                let between = text.get(text_start..at).unwrap_or_default();
+                if !between.chars().all(is_separator) {
+                    out.push(Token::Text(between.to_owned()));
                 }
-                out.push(Token::Number(
-                    text.get(at..end).and_then(|n| n.parse().ok()).unwrap_or(0.0),
-                ));
-                at = end;
-                text_start = end;
+                let number = text.get(at..end).and_then(|n| n.parse().ok()).unwrap_or(0.0);
+                let unit = unit_at(text, end);
+                out.push(Token::Number(Quantity { number, unit }));
+                at = end + unit.len();
+                text_start = at;
             }
             _ => at += 1,
         }
     }
-    if text_start < bytes.len() {
-        out.push(Token::Text(text.get(text_start..).unwrap_or_default().to_owned()));
+    let rest = text.get(text_start..).unwrap_or_default();
+    if !rest.chars().all(is_separator) {
+        out.push(Token::Text(rest.to_owned()));
     }
     out
+}
+
+fn unit_at(text: &str, at: usize) -> &'static str {
+    let rest = text.get(at..).unwrap_or_default();
+    let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let word = rest.get(..if rest.starts_with('%') { 1 } else { letters });
+    UNITS
+        .into_iter()
+        .find(|unit| word.is_some_and(|w| w.eq_ignore_ascii_case(unit)))
+        .unwrap_or_default()
+}
+
+/// Two numbers in one unit: a zero takes the unit of the other one, plain numbers are pixels, angles become degrees.
+fn in_one_unit(a: Quantity, b: Quantity) -> Option<(f64, f64, &'static str)> {
+    if a.unit == b.unit {
+        return Some((a.number, b.number, a.unit));
+    }
+    if a.unit.is_empty() && a.number == 0.0 {
+        return Some((0.0, b.number, b.unit));
+    }
+    if b.unit.is_empty() && b.number == 0.0 {
+        return Some((a.number, 0.0, a.unit));
+    }
+    if [a.unit, b.unit].iter().all(|u| u.is_empty() || *u == PIXELS) {
+        return Some((a.number, b.number, PIXELS));
+    }
+    Some((a.degrees()?, b.degrees()?, DEGREES))
 }
 
 /// A number does not start inside an identifier (`#12`, `ab1`); a single letter before it is a path command.
@@ -101,12 +161,23 @@ fn combine(a: &str, b: &str, f: impl Fn(f64, f64) -> f64) -> Option<String> {
         return None;
     }
     let mut out = String::new();
+    let mut after_number = false;
     for (x, y) in ta.iter().zip(&tb) {
         match (x, y) {
-            (Token::Number(x), Token::Number(y)) => out.push_str(&format_number(f(*x, *y))),
-            (Token::Text(x), Token::Text(y)) if x.trim() == y.trim() => out.push_str(x),
+            (Token::Number(x), Token::Number(y)) => {
+                let (x, y, unit) = in_one_unit(*x, *y)?;
+                if after_number {
+                    out.push(' ');
+                }
+                out.push_str(&format_number(f(x, y)));
+                out.push_str(unit);
+            }
+            (Token::Text(x), Token::Text(y)) if x.trim_matches(is_separator) == y.trim_matches(is_separator) => {
+                out.push_str(x);
+            }
             _ => return None,
         }
+        after_number = matches!(x, Token::Number(_));
     }
     Some(out)
 }
@@ -192,13 +263,47 @@ pub(in crate::codecs::svg) fn spline([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 
     bezier(y1, y2, f64::midpoint(low, high))
 }
 
+/// The items of a list separated by semicolons, which may also end with one.
+pub(super) fn list(text: &str) -> Vec<&str> {
+    let text = text.trim();
+    text.strip_suffix(';')
+        .unwrap_or(text)
+        .split(';')
+        .map(str::trim)
+        .collect()
+}
+
 /// The numbers of a value, for transforms and lists.
 pub(super) fn numbers(text: &str) -> Vec<f64> {
     tokens(text)
         .into_iter()
         .filter_map(|t| match t {
-            Token::Number(n) => Some(n),
+            Token::Number(n) => Some(n.number),
             Token::Text(_) => None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{add, lerp};
+
+    #[test]
+    fn numbers_interpolate_across_separators_and_units() {
+        let half = |a, b| lerp(a, b, 0.5, false);
+        assert_eq!(half("0 0", "10,20"), "5 10");
+        assert_eq!(
+            half("M10-5l.5.5", "M20 5L.5 1.5"),
+            "M20 5L.5 1.5",
+            "different commands switch"
+        );
+        assert_eq!(half("M10-5l.5.5", "M20 5l1.5 1.5"), "M15 0l1 1");
+        assert_eq!(half("0", "50%"), "25%");
+        assert_eq!(half("10", "20px"), "15px");
+        assert_eq!(half("translate(10px,0)", "translate(20px, 4px)"), "translate(15px 2px)");
+        assert_eq!(half("0.5turn", "0deg"), "90deg");
+        assert_eq!(half("auto 0deg", "auto 90deg"), "auto 45deg");
+        assert_eq!(half("1em", "2px"), "2px");
+        assert_eq!(add("1 2", "3,4").as_deref(), Some("4 6"));
+    }
 }

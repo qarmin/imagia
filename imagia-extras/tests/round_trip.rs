@@ -106,3 +106,40 @@ fn lossless_formats_return_the_same_samples() {
     assert!(compared > 100, "{compared} comparisons");
     assert!(differences.is_empty(), "{differences:#?}");
 }
+
+const THIN_SIDES: [(u32, u32); 5] = [(1, 1), (1, 40), (40, 1), (2, 2), (3, 5)];
+
+#[test]
+fn every_depth_of_a_thin_picture_is_read_back() {
+    let mut failures = Vec::new();
+    let mut compared = 0;
+    for &format in Format::ALL {
+        for (width, height) in THIN_SIDES {
+            for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+                for bits in [1, 2, 4, 8, 10, 12, 16] {
+                    let count = (width * height) as usize * color.channels();
+                    let top = (1u32 << bits) - 1;
+                    let samples = (0..count as u32).map(|i| ((i * 37 + 5) % (top + 1)) as u16).collect();
+                    let image = Image::from_samples(width, height, bits, color, samples).unwrap();
+                    let Ok(bytes) = format.encode(&image) else { continue };
+                    let name = format!("{format:?} {width}x{height} {color:?} {bits} bit");
+                    match format.decode(&bytes, &default_options()) {
+                        Ok(back) if (back.width(), back.height()) != (width, height) => {
+                            failures.push(format!("{name}: {}x{}", back.width(), back.height()));
+                        }
+                        Ok(back) if back.color() == color && back.bits() == bits && !LOSSY.contains(&format) => {
+                            compared += 1;
+                            if back != image {
+                                failures.push(format!("{name}: other samples"));
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => failures.push(format!("{name}: {e}")),
+                    }
+                }
+            }
+        }
+    }
+    assert!(compared > 100, "{compared} comparisons");
+    assert!(failures.is_empty(), "{failures:#?}");
+}

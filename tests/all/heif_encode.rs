@@ -32,18 +32,19 @@ fn jpeg_item_round_trips_within_jpeg_error() {
 
 #[test]
 fn uncompressed_item_is_lossless() {
-    for (color, bits) in [(ColorType::Rgb, 8u8), (ColorType::Rgba, 8), (ColorType::Gray, 8)] {
+    let colors = [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba];
+    for (color, bits) in colors.into_iter().flat_map(|c| [(c, 8u8), (c, 16)]) {
         let (w, h) = (13u32, 9u32);
-        let n = color.channels();
-        let data: Vec<u8> = (0..(w * h) as usize * n).map(|i| (i * 7 % 251) as u8).collect();
-        let image = Image::from_u8(w, h, color, data).unwrap();
+        let step = if bits == 8 { 7 } else { 139 };
+        let samples = (0..(w * h) as usize * color.channels())
+            .map(|i| (i * step) as u16 & (u16::MAX >> (16 - bits)))
+            .collect();
+        let image = Image::from_samples(w, h, bits, color, samples).unwrap();
         let bytes = image.encode(Encode::HeifUncompressed).unwrap();
         assert_eq!(Format::detect(&bytes), Some(Format::Heif));
         let back = imagia::decode(&bytes).unwrap();
-        assert_eq!(
-            back.to_color(ColorType::Rgba),
-            image.to_color(ColorType::Rgba),
-            "{color:?} {bits}"
-        );
+        assert_eq!(back, image, "{color:?} {bits}");
+        let info = imagia::info(&bytes).unwrap();
+        assert_eq!((info.bits, info.channels), (bits, color.channels()), "{color:?} {bits}");
     }
 }

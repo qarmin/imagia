@@ -4,6 +4,7 @@ use super::{hf_metadata::BlockInfo, hf_pass::HfPass, lf::HfBlockContext};
 use crate::{
     Error, Result,
     codecs::jxl_dec::bitreader::{BitReader, unpack_signed},
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

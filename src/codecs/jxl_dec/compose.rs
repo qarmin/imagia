@@ -6,7 +6,7 @@ use super::{
     headers::ImageHeader,
     vardct::hf_dequant::SamplePlane,
 };
-use crate::Result;
+use crate::{Result, prelude::*};
 
 /// A decoded frame at its own size: colour channels then extra channels.
 pub(crate) struct RenderedFrame {

@@ -67,7 +67,7 @@ fn itxt_text(bytes: &[u8], data: core::ops::Range<usize>) -> Option<core::ops::R
 fn text_kind(data: &[u8]) -> Kind {
     let keyword = data.split(|&b| b == 0).next().unwrap_or_default();
     match keyword {
-        b"XML:com.adobe.xmp" | b"Raw profile type xmp" => Kind::Xmp,
+        XMP_KEYWORD | RAW_XMP_KEYWORD => Kind::Xmp,
         b"Raw profile type exif" | b"Raw profile type APP1" => Kind::Exif,
         b"Raw profile type iptc" => Kind::Iptc,
         _ => Kind::Comment,
@@ -81,6 +81,8 @@ pub(crate) fn raw_profile_exif(chunk: &[u8]) -> Option<Vec<u8>> {
 }
 
 const EXIF_KEYWORDS: &[&[u8]] = &[b"Raw profile type exif", b"Raw profile type APP1"];
+const XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp";
+const RAW_XMP_KEYWORD: &[u8] = b"Raw profile type xmp";
 const IPTC_KEYWORD: &[u8] = b"Raw profile type iptc";
 
 fn raw_profile(chunk: &[u8], keywords: &[&[u8]]) -> Option<Vec<u8>> {
@@ -106,25 +108,42 @@ fn raw_profile_itxt(chunk: &[u8], keywords: &[&[u8]]) -> Option<Vec<u8>> {
     if !keywords.contains(&&chunk[..keyword]) {
         return None;
     }
+    parse_raw_profile(&itxt_unpacked(chunk, keyword)?)
+}
+
+/// The text of an iTXt chunk whose keyword is `keyword` bytes long, decompressed when needed.
+fn itxt_unpacked(chunk: &[u8], keyword: usize) -> Option<Vec<u8>> {
     let compressed = *chunk.get(keyword + 1)? != 0;
     let language = keyword + 3;
     let translated = language + chunk.get(language..)?.iter().position(|&b| b == 0)? + 1;
     let text = translated + chunk.get(translated..)?.iter().position(|&b| b == 0)? + 1;
     let text = chunk.get(text..)?;
-    if compressed {
-        return raw_profile_compressed(&[&[0], text].concat());
+    if compressed { inflate(text) } else { Some(text.to_vec()) }
+}
+
+fn inflate(packed: &[u8]) -> Option<Vec<u8>> {
+    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 1 << 26).ok()
+}
+
+/// The XMP packet of a text chunk: the `XML:com.adobe.xmp` iTXt chunk, compressed or not, or an `ImageMagick` raw
+/// profile.
+pub(crate) fn xmp_packet(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
+    if kind != b"iTXt" {
+        return raw_profile(chunk, &[RAW_XMP_KEYWORD]);
     }
-    parse_raw_profile(text)
+    let keyword = chunk.iter().position(|&b| b == 0)?;
+    if &chunk[..keyword] == XMP_KEYWORD {
+        return itxt_unpacked(chunk, keyword);
+    }
+    raw_profile_itxt(chunk, &[RAW_XMP_KEYWORD])
 }
 
 fn raw_profile_compressed(rest: &[u8]) -> Option<Vec<u8>> {
-    #[cfg(feature = "png")]
-    if rest.first() == Some(&0) {
-        let text = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(rest.get(1..)?, 1 << 26).ok()?;
-        return parse_raw_profile(&text);
+    let (&method, packed) = rest.split_first()?;
+    if method != 0 {
+        return None;
     }
-    let _ = rest;
-    None
+    parse_raw_profile(&inflate(packed)?)
 }
 
 fn parse_raw_profile(text: &[u8]) -> Option<Vec<u8>> {

@@ -30,20 +30,24 @@ pub(super) fn bounds(node: &Node, ts: Transform) -> Option<Rect> {
     match node {
         Node::Path(p) => p.path.clone().transform(ts)?.compute_tight_bounds(),
         Node::Group(g) => group_bounds(g, ts, false),
+        Node::Unpainted(_) => None,
     }
 }
 
 /// The object bounding box of children in their parent's space; `None` when it has no area. Like usvg a nested group
 /// contributes the transformed bounding box of its own box, not the tight bounds of its content.
 pub(super) fn object_bbox(children: &[Node]) -> Option<tree::Rect> {
-    children_box(children)
-        .filter(|b| b.width() > 0.0 && b.height() > 0.0)
-        .map(|b| tree::Rect {
-            x: b.x(),
-            y: b.y(),
-            width: b.width(),
-            height: b.height(),
-        })
+    effect_box(children).map(|b| tree::Rect {
+        x: b.x(),
+        y: b.y(),
+        width: b.width(),
+        height: b.height(),
+    })
+}
+
+/// [`object_bbox`] as the rectangle that clips, masks and filters of a group with these children refer to.
+pub(super) fn effect_box(children: &[Node]) -> Option<Rect> {
+    children_box(children).filter(|b| b.width() > 0.0 && b.height() > 0.0)
 }
 
 /// The geometry bounds of `children` in their parent's space.
@@ -56,6 +60,7 @@ pub(super) fn stroke_extent(children: &[Node]) -> Option<Rect> {
     children.iter().fold(None, |acc, n| match n {
         Node::Group(g) => union(acc, group_bounds(g, Transform::identity(), true)),
         Node::Path(p) => union(acc, stroked_bounds(p, Transform::identity())),
+        Node::Unpainted(r) => union(acc, Some(*r)),
     })
 }
 
@@ -63,6 +68,7 @@ fn children_box(children: &[Node]) -> Option<Rect> {
     children.iter().fold(None, |acc, node| {
         let own = match node {
             Node::Path(p) => p.path.compute_tight_bounds(),
+            Node::Unpainted(r) => Some(*r),
             Node::Group(g) if g.markers => None,
             Node::Group(g) => g
                 .object_box
@@ -93,7 +99,7 @@ pub(super) fn group_bounds(group: &Group, ts: Transform, with_strokes: bool) -> 
     group.children.iter().fold(None, |acc, n| match n {
         Node::Group(g) => union(acc, group_bounds(g, ts, with_strokes)),
         Node::Path(p) if with_strokes => union(acc, stroked_bounds(p, ts)),
-        Node::Path(_) => union(acc, bounds(n, ts)),
+        Node::Path(_) | Node::Unpainted(_) => union(acc, bounds(n, ts)),
     })
 }
 
@@ -132,7 +138,7 @@ pub(super) fn bbox_transform(b: Rect) -> Transform {
     Transform::from_row(b.width(), 0.0, 0.0, b.height(), b.x(), b.y())
 }
 
-fn limit_error(e: LimitError) -> Error {
+pub(super) fn limit_error(e: LimitError) -> Error {
     Error::LimitExceeded {
         what: e.what,
         value: e.limit,
@@ -261,7 +267,7 @@ impl Renderer {
         match group.context {
             None => {}
             Some(tree::ContextFrame::Own) => {
-                let bbox = object_bbox(&group.children).and_then(|b| Rect::from_xywh(b.x, b.y, b.width, b.height));
+                let bbox = effect_box(&group.children);
                 self.frames.push(Frame { ts: own, bbox });
             }
             Some(tree::ContextFrame::Parent(bbox)) => self.frames.push(Frame {
@@ -292,6 +298,7 @@ impl Renderer {
             }
             Node::Path(_) if self.focus.as_ref().is_some_and(|f| !f.inside) => Ok(()),
             Node::Path(p) => self.draw_path(p, ts, target),
+            Node::Unpainted(_) => Ok(()),
         }
     }
 
@@ -310,11 +317,7 @@ impl Renderer {
             return result;
         }
         let local = ts.pre_concat(group.transform);
-        let bbox = group
-            .children
-            .iter()
-            .fold(None, |acc, n| union(acc, bounds(n, Transform::identity())))
-            .filter(|b| b.width() > 0.0 && b.height() > 0.0);
+        let bbox = effect_box(&group.children);
         let reach = group_bounds(group, ts, true)
             .map(|r| match &group.clip {
                 Some(clip) => clip_reach(clip, local, bbox).and_then(|c| r.intersect(&c)),

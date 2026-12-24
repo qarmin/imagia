@@ -388,6 +388,8 @@ pub(crate) struct Components {
     pub comps: Vec<Component>,
     pub planes: Vec<Vec<u16>>,
     pub max_factors: (usize, usize),
+    /// Rows above the first one that a partial decode could not read.
+    pub valid_rows: usize,
 }
 
 impl Components {
@@ -408,6 +410,9 @@ pub(crate) fn decode_with(data: &[u8], partial: bool) -> Result<Frame> {
         return super::hierarchical::decode(data, partial);
     }
     let c = decode_components(data, false, partial)?;
+    if partial {
+        crate::report::record_rows(c.valid_rows, c.height as usize);
+    }
     let planes = if c.max_factors == (1, 1) {
         c.planes
     } else {
@@ -436,6 +441,7 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
     let mut planes: Vec<Vec<u16>> = Vec::new();
     let mut restart_interval = 0_usize;
     let mut done: Vec<bool> = Vec::new();
+    let mut valid_rows = usize::MAX;
     let mut arithmetic = false;
     let mut bounds = [(0_u8, 1_u8); 4];
     let mut max_factors = (1, 1);
@@ -604,7 +610,10 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
                         partial,
                     );
                     match decoded {
-                        Ok(end) => end,
+                        Ok((end, rows)) => {
+                            valid_rows = valid_rows.min(rows);
+                            end
+                        }
                         Err(_) if partial => break,
                         Err(e) => return Err(e),
                     }
@@ -673,6 +682,10 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
     if planes.is_empty() || (!partial && done.iter().any(|d| !d)) {
         return Err(corrupt("components without a scan"));
     }
+    if done.iter().any(|d| !d) {
+        valid_rows = 0;
+    }
+    let valid_rows = valid_rows.min(height as usize);
     Ok(Components {
         width,
         height,
@@ -680,6 +693,7 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
         comps: components,
         planes,
         max_factors,
+        valid_rows,
     })
 }
 
@@ -703,6 +717,7 @@ pub(super) fn replicate(plane: &[u16], width: u32, height: u32, c: &Component, m
     out
 }
 
+/// Gives the end of the scan and the number of rows above the first damaged one.
 #[expect(clippy::too_many_arguments)]
 fn decode_scan(
     data: &[u8],
@@ -716,7 +731,7 @@ fn decode_scan(
     pt: u8,
     restart_interval: usize,
     partial: bool,
-) -> Result<usize> {
+) -> Result<(usize, usize)> {
     let (w, h) = (width as usize, height as usize);
     let mcus_per_row = w;
     if restart_interval != 0 && !restart_interval.is_multiple_of(mcus_per_row) {
@@ -730,7 +745,7 @@ fn decode_scan(
             return Err(unsupported("Hasselblad scan layout"));
         }
         decode_two_apart(&data[start..], &scan[0].1, &mut planes[scan[0].0], w, h)?;
-        return Ok(data.len());
+        return Ok((data.len(), h));
     }
     let mut rows: Vec<Vec<i32>> = vec![vec![0; w]; scan.len()];
     let mut prev: Vec<Vec<i32>> = vec![vec![0; w]; scan.len()];
@@ -739,6 +754,7 @@ fn decode_scan(
     let max = i32::from(crate::max_value(precision));
     let mut y = 0;
     let mut resynced = false;
+    let mut first_failed_row = None;
     while y < h {
         if restart_rows != 0 && y != 0 && y % restart_rows == 0 && !core::mem::take(&mut resynced) {
             if !partial {
@@ -746,7 +762,7 @@ fn decode_scan(
             } else if bits.restart(next_rst).is_err() {
                 match bits.skip_to_restart() {
                     Some(n) => next_rst = n,
-                    None => return Ok(bits.end()),
+                    None => return Ok((bits.end(), first_failed_row.unwrap_or(y))),
                 }
             }
             next_rst = (next_rst + 1) & 7;
@@ -764,12 +780,13 @@ fn decode_scan(
             if !partial {
                 return Err(e);
             }
+            let failed_row = *first_failed_row.get_or_insert(y);
             if restart_rows == 0 {
-                return Ok(bits.end());
+                return Ok((bits.end(), failed_row));
             }
             match bits.skip_to_restart() {
                 Some(n) => next_rst = (n + 1) & 7,
-                None => return Ok(bits.end()),
+                None => return Ok((bits.end(), failed_row)),
             }
             y = (y / restart_rows + 1) * restart_rows;
             first_row = true;
@@ -780,7 +797,7 @@ fn decode_scan(
         first_row = false;
         y += 1;
     }
-    Ok(bits.end())
+    Ok((bits.end(), first_failed_row.unwrap_or(h)))
 }
 
 fn store_row(

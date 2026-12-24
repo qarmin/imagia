@@ -4,6 +4,7 @@ use super::hf_dequant::SamplePlane;
 use crate::{
     Error, Result,
     codecs::jxl_dec::{frame::EpfParams, headers::CustomTransformData},
+    prelude::*,
     threading::{for_each_chunk_mut, resolve},
 };
 

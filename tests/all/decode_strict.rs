@@ -147,6 +147,22 @@ fn tiff_strips_and_tiles_must_lie_inside_the_file() {
 }
 
 #[test]
+fn bigtiff_with_long8_tables_passes_and_is_checked() {
+    let (w, h) = (70u32, 40u32);
+    let samples = (0..w * h * 3).map(|i| (i * 31 % 256) as u8).collect();
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, samples).unwrap();
+    for tile in [None, Some(16)] {
+        let how = imagia::Encode::BigTiff {
+            compression: imagia::TiffCompression::None,
+            tile,
+        };
+        let bytes = image.encode(how).unwrap();
+        assert_eq!(Decode::new(&bytes).strict(true).run().unwrap(), image, "{tile:?}");
+        assert!(!strict_ok(&bytes[..bytes.len() - 2]), "{tile:?}");
+    }
+}
+
+#[test]
 fn box_containers_are_checked() {
     let mut checked = 0;
     for (dir, extension) in [("avif", "avif"), ("heif", "heic"), ("jxl", "jxl"), ("jpeg2000", "jp2")] {
@@ -390,6 +406,50 @@ fn jp2_header_must_agree_with_the_codestream() {
         checked += 1;
     }
     assert!(checked > 3, "{checked}");
+}
+
+/// `file` with its codestream box, the last one, replaced; the box runs to the end of the file.
+#[cfg(feature = "jpeg2000")]
+fn with_codestream(file: &[u8], codestream: &[u8]) -> Vec<u8> {
+    let at = file.windows(4).position(|w| w == b"jp2c").unwrap();
+    [&file[..at - 4], &[0; 4], b"jp2c", codestream].concat()
+}
+
+#[cfg(feature = "jpeg2000")]
+#[test]
+fn the_codestream_of_a_jp2_file_has_every_tile_part_and_its_end() {
+    const SOT: &[u8] = &[0xFF, 0x90, 0, 10];
+    let mut checked = 0;
+    let mut several_tiles = 0;
+    for (name, file) in corpus("jpeg2000", "jp2") {
+        let Some(at) = file.windows(4).position(|w| w == b"jp2c") else {
+            continue;
+        };
+        let stream = &file[at + 4..];
+        if !stream.ends_with(&[0xFF, 0xD9]) {
+            continue;
+        }
+        assert!(strict_ok(&with_codestream(&file, stream)), "{name}");
+        let without_end = &stream[..stream.len() - 2];
+        assert!(!strict_ok(&with_codestream(&file, without_end)), "{name} without EOC");
+        let closed = [&stream[..stream.len() * 9 / 10], &[0xFF, 0xD9]].concat();
+        assert!(!strict_ok(&with_codestream(&file, &closed)), "{name} cut and closed");
+        let longer = [stream, &[1, 2]].concat();
+        assert!(!strict_ok(&with_codestream(&file, &longer)), "{name} with more data");
+        let sots: Vec<_> = (0..stream.len() - 12)
+            .filter(|&i| stream[i..].starts_with(SOT))
+            .collect();
+        if let [.., last_but_one, last] = sots[..] {
+            let missing = [&stream[..last_but_one], &stream[last..]].concat();
+            assert!(
+                !strict_ok(&with_codestream(&file, &missing)),
+                "{name} without a tile-part"
+            );
+            several_tiles += 1;
+        }
+        checked += 1;
+    }
+    assert!(checked > 5 && several_tiles > 0, "{checked} {several_tiles}");
 }
 
 #[cfg(any(feature = "avif", feature = "heif"))]

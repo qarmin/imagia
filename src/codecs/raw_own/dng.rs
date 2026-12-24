@@ -5,7 +5,7 @@ use super::{
     Calibration, Cfa, RawMosaic, corrupt,
     opcodes::{self, Opcode},
     samples::{self, Format},
-    tiff::{Ifd, Tiff, first_uint, floats, text, uints},
+    tiff::{Ifd, Tiff, first_uint, floats, pixel_count, text, uints},
     unsupported,
 };
 use crate::{Result, codecs::DecodeOptions};
@@ -22,7 +22,7 @@ fn raw_area(tiff: &Tiff<'_>, ifd: &Ifd) -> Option<u64> {
     if !matches!(photometric, PHOTOMETRIC_CFA | PHOTOMETRIC_LINEAR_RAW) {
         return None;
     }
-    Some(first_uint(tiff, ifd, 256)? * first_uint(tiff, ifd, 257)?)
+    Some(pixel_count(tiff, ifd))
 }
 
 struct Chunk {
@@ -79,8 +79,8 @@ fn chunks(
     let stride = (cw * spp * usize::from(bits)).div_ceil(8);
     let mut list = Vec::with_capacity(expected);
     for (i, &offset) in offsets.iter().enumerate() {
-        let (plane, i) = (i / per_plane, i % per_plane);
-        let (x, y) = ((i % across) * cw, (i / across) * ch);
+        let (plane, in_plane) = (i / per_plane, i % per_plane);
+        let (x, y) = ((in_plane % across) * cw, (in_plane / across) * ch);
         let given = counts.get(i).copied().and_then(|c| usize::try_from(c).ok());
         let len = match (compressed, given) {
             (_, Some(len)) => len,
@@ -116,7 +116,7 @@ fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
         [r, c] => (usize::try_from(*r).unwrap_or(0), usize::try_from(*c).unwrap_or(0)),
         _ => return Err(corrupt("CFARepeatPatternDim")),
     };
-    if rows == 0 || cols == 0 || rows * cols != pattern.len() || rows > 16 || cols > 16 {
+    if rows == 0 || cols == 0 || rows > 16 || cols > 16 || rows * cols != pattern.len() {
         return Err(corrupt("CFAPattern size"));
     }
     if let Some(layout) = first_uint(tiff, ifd, 50711)
@@ -234,7 +234,6 @@ pub(super) fn read_cfa_image(
     read_image(tiff, raw, w, h, 1, bits, Wide::default(), options)
 }
 
-/// Parses a DNG into its mosaic. `main` is the directory chain walker of the whole file.
 /// The colour description of a DNG or of a DNG-like TIFF (Hasselblad 3FR and FFF): calibrations, analog balance, the
 /// as-shot neutral and its chromaticity, each looked up in the raw directory first and then in the root.
 pub(super) struct ColourTags {
@@ -288,6 +287,7 @@ pub(super) fn colour_tags(tiff: &Tiff<'_>, raw: &Ifd, root: &Ifd, colour_planes:
     }
 }
 
+/// Parses a DNG into its mosaic.
 pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifds = tiff.all_ifds()?;
     let root = ifds
@@ -341,7 +341,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             if float {
                 1.0
             } else {
-                f64::from((1_u32 << bits.min(31)) - 1)
+                f64::from(u32::MAX >> (32 - u32::from(bits)))
             };
             spp
         ];
@@ -418,7 +418,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
 
     let repeat = lookup_uints(50713);
     let black_repeat = match repeat.as_slice() {
-        [r, c] if *r > 0 && *c > 0 && r * c <= 256 => [*r as usize, *c as usize],
+        [r, c] if *r > 0 && *c > 0 && r.saturating_mul(*c) <= 256 => [*r as usize, *c as usize],
         _ => [1, 1],
     };
     let mut black = lookup_floats(50714);

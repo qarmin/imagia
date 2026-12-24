@@ -55,7 +55,7 @@ fn locate(bytes: &[u8]) -> Result<Located> {
     };
     let mut at = start;
     while at < end {
-        if bytes.get(at..at + 4) != Some(RESOURCE_SIGNATURE) {
+        if !super::RESOURCE_SIGNATURES.iter().any(|s| bytes[at..].starts_with(*s)) {
             return Err(malformed());
         }
         let id = bytes
@@ -67,8 +67,9 @@ fn locate(bytes: &[u8]) -> Result<Located> {
         let size = be32(bytes, size_at).ok_or_else(malformed)?;
         let data_start = size_at + LEN_FIELD;
         let next = data_start
-            .checked_add(size.next_multiple_of(2))
+            .checked_add(size)
             .filter(|&n| n <= end)
+            .map(|n| (n + size % 2).min(end))
             .ok_or_else(malformed)?;
         located.resources.push(Resource {
             id,

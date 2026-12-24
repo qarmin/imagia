@@ -23,7 +23,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | PNG / APNG | yes | yes (`png`) |
 | TIFF / BigTIFF | yes (strips, tiles, LZW, Deflate, JPEG, CCITT, planar, float) | yes (`tiff`) |
 | WebP | lossy and lossless decode, lossless encode, lossy encode, animation | decode lossy and lossless, lossless encode (`image-webp`) |
-| AVIF | decode (pure Rust `rav1d`), no encoder | encode (`ravif`), decode only with C `dav1d` |
+| AVIF | decode (pure Rust `rav1d`), encode (`rav1e`), animation | encode (`ravif`), decode only with C `dav1d` |
 | HEIC / HEIF | decode, uncompressed and JPEG item encode | no |
 | Camera RAW | own decoder (`docs/FORMATS.md`), DNG encode | no |
 | SVG | decode (own interpreter of the static subset, see `docs/FORMATS.md`; compared with resvg on its test suite) | no (a separate crate, `resvg`, is needed) |
@@ -173,7 +173,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - `transforms-odd.heic` and `transforms-alpha.heic` (odd `clap`, then `irot`/`imir`) differ from libheif by a mean of 13/255. Checked by rewriting the properties: without transforms we match libheif (0.1/255); our rotated and mirrored output is an exact permutation of that, while libheif's is not (difference 38 summed over channels for a mirror alone, same for a rotation alone). libheif transforms the 4:2:0 planes before upsampling, so on odd dimensions the chroma moves by one luma sample relative to the luma. We transform after the conversion, which keeps chroma and luma aligned; the standard leaves the output of non-essential transformative properties to the reader, so we keep our behaviour (`docs/DECISIONS.md`). Even-sized files are identical.
 - `C005.heic` and `invalid_id.heic`: the primary item is the `thmb` thumbnail of another image; libheif returns the main image. ISO/IEC 23008-12 only recommends against such files; we now follow libheif (pixels match within rounding).
 - Grids: the standard requires equal tile sizes and a canvas covered by `rows*columns` tiles, trimmed right and bottom; cropping oversized tiles by their `clap` is lenient behaviour shared with libheif.
-- Extras libheif has that we lack: HEIC with JPEG 2000 and VVC payloads, HTJ2K, `unci` with brotli/zlib compression, depth and gain-map handling, sequences (`msf1`), encoding.
+- Extras libheif has that we lack: HEIC with JPEG 2000 and VVC payloads, HTJ2K, `unci` with brotli/zlib compression, depth and gain-map handling, encoding.
 
 #### imazen-heic / zune-heic
 - Fuzz samples from zune-heic (`transforms-odd`, `transforms-alpha`) are among our open differences.

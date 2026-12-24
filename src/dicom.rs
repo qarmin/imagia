@@ -295,6 +295,12 @@ impl Photometric {
         matches!(self, Self::YbrFull422 | Self::YbrPartial420 | Self::YbrPartial422)
     }
 
+    /// Whether native frames hold luma and chroma samples.
+    #[cfg(feature = "dicom-rs")]
+    pub(crate) const fn is_ybr(self) -> bool {
+        self.is_subsampled() || matches!(self, Self::YbrFull)
+    }
+
     /// Accepts DICOM's trailing space padding.
     pub fn from_dicom(value: &str) -> Self {
         match value.trim_end_matches(['\0', ' ']) {
@@ -351,7 +357,7 @@ impl FrameShape {
     }
 }
 
-/// Decodes one frame. Native frames must have Bits Allocated 8 or 16; Explicit VR Big Endian samples are swapped.
+/// Decodes one frame. Native frames must have Bits Allocated 8 or 16 (a frame twice as long as Bits Stored asks for has 16); Explicit VR Big Endian samples are swapped.
 /// A stream whose own precision is above Bits Stored (writers often put P = 16) comes back with
 /// `bits_stored` when every sample fits. Signed JPEG 2000 and HTJ2K components come back as two's complement in
 /// Bits Stored bits, as the other codecs store signed data.
@@ -404,7 +410,7 @@ pub fn decode_frame(ts: TransferSyntax, frame: &[u8], shape: FrameShape) -> Resu
 
 /// Big endian 16-bit samples to little endian; 8-bit frames are unchanged.
 fn swap_16(frame: &[u8], shape: FrameShape) -> Cow<'_, [u8]> {
-    if shape.bits_stored <= 8 {
+    if !has_wide_samples(frame, shape) {
         return Cow::Borrowed(frame);
     }
     let mut swapped = frame.to_vec();
@@ -418,7 +424,7 @@ fn swap_16(frame: &[u8], shape: FrameShape) -> Cow<'_, [u8]> {
 
 /// Planar Configuration 1 samples (all of one channel, then the next) as interleaved pixels.
 fn interleave(data: &[u8], channels: usize, bytes: usize) -> Vec<u8> {
-    let plane = data.len() / channels;
+    let plane = (data.len() / channels).max(1);
     let mut out = vec![0u8; data.len()];
     for (channel, samples) in data.chunks_exact(plane).enumerate() {
         for (pixel, sample) in samples.chunks_exact(bytes).enumerate() {
@@ -429,13 +435,42 @@ fn interleave(data: &[u8], channels: usize, bytes: usize) -> Vec<u8> {
     out
 }
 
+fn frame_len(shape: FrameShape, bytes_per_pixel: usize) -> Result<usize> {
+    (shape.width as usize)
+        .checked_mul(shape.height as usize)
+        .and_then(|pixels| pixels.checked_mul(bytes_per_pixel))
+        .ok_or_else(|| Error::corrupt("native", format!("a frame of {}x{} pixels", shape.width, shape.height)))
+}
+
+/// Whether a native frame stores 16-bit words: more than 8 bits stored, or up to 8 in words (Bits Allocated 16), which
+/// shows in the length of the frame.
+fn has_wide_samples(frame: &[u8], shape: FrameShape) -> bool {
+    let samples = if shape.color == ColorType::Rgb && shape.photometric.is_subsampled() {
+        subsampled_len(shape)
+    } else {
+        frame_len(shape, shape.color.channels())
+    };
+    shape.bits_stored > 8 || samples.is_ok_and(|n| n > 0 && frame.len() / 2 >= n)
+}
+
+/// Samples of a frame with subsampled chroma.
+fn subsampled_len(shape: FrameShape) -> Result<usize> {
+    let full = frame_len(shape, 3)?;
+    Ok(if shape.photometric == Photometric::YbrPartial420 {
+        full / 2
+    } else {
+        full / 3 * 2
+    })
+}
+
 fn decode_native(frame: &[u8], shape: FrameShape) -> Result<Image> {
     if shape.color == ColorType::Rgb && shape.photometric.is_subsampled() {
         return decode_native_subsampled(frame, shape);
     }
-    let bytes = if shape.bits_stored <= 8 { 1 } else { 2 };
+    let wide = has_wide_samples(frame, shape);
+    let bytes = if wide { 2 } else { 1 };
     let channels = shape.color.channels();
-    let len = shape.width as usize * shape.height as usize * channels * bytes;
+    let len = frame_len(shape, channels * bytes)?;
     let data = frame
         .get(..len)
         .ok_or_else(|| Error::corrupt("native", format!("{} bytes, {len} expected", frame.len())))?;
@@ -446,13 +481,7 @@ fn decode_native(frame: &[u8], shape: FrameShape) -> Result<Image> {
     } else {
         data
     };
-    let image = Image::from_le_bytes(
-        shape.width,
-        shape.height,
-        if shape.bits_stored <= 8 { 8 } else { 16 },
-        shape.color,
-        data,
-    )?;
+    let image = Image::from_le_bytes(shape.width, shape.height, if wide { 16 } else { 8 }, shape.color, data)?;
     ybr_to_rgb(retag(image, shape.bits_stored), shape)
 }
 
@@ -467,8 +496,8 @@ fn decode_native_subsampled(frame: &[u8], shape: FrameShape) -> Result<Image> {
             "subsampled YBR frame with an odd number of columns or rows",
         ));
     }
-    let wide = shape.bits_stored > 8;
-    let len = if quad { w * h * 3 / 2 } else { w * h * 2 } * if wide { 2 } else { 1 };
+    let wide = has_wide_samples(frame, shape);
+    let len = subsampled_len(shape)?.saturating_mul(if wide { 2 } else { 1 });
     let data = frame
         .get(..len)
         .ok_or_else(|| Error::corrupt("native", format!("{} bytes, {len} expected", frame.len())))?;
@@ -517,7 +546,7 @@ fn decode_native_subsampled(frame: &[u8], shape: FrameShape) -> Result<Image> {
 /// Deflated Image Frame Compression: a raw deflate stream (RFC 1951), zlib-wrapped ones are accepted too.
 #[cfg(feature = "dicom-rs")]
 fn inflate_frame(frame: &[u8], shape: FrameShape) -> Result<Vec<u8>> {
-    let limit = (shape.width as usize * shape.height as usize * shape.color.channels() * 2).max(1);
+    let limit = frame_len(shape, shape.color.channels() * size_of::<u16>())?.max(1);
     miniz_oxide::inflate::decompress_to_vec_with_limit(frame, limit)
         .or_else(|_| miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(frame, limit))
         .map_err(|e| Error::corrupt("deflate", format!("{e:?}")))
@@ -671,6 +700,7 @@ fn deflate_frame(_bytes: &[u8]) -> Result<Vec<u8>> {
 
 #[cfg(feature = "rle")]
 fn decode_rle(frame: &[u8], shape: FrameShape) -> Result<Image> {
+    crate::Limits::default().check(shape.width, shape.height, shape.color.channels(), size_of::<u16>())?;
     crate::codecs::rle::decode(frame, shape.width, shape.height, shape.bits_stored, shape.color)
 }
 
@@ -765,6 +795,45 @@ mod tests {
             .collect();
         let image = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &frame, wide).unwrap();
         assert_eq!(image.samples_u16(), vec![1, 10, 100, 2, 20, 200]);
+    }
+
+    #[test]
+    fn eight_stored_bits_in_sixteen_bit_words() {
+        let gray = FrameShape::new(2, 2, 8, ColorType::Gray);
+        for (ts, frame) in [
+            (TransferSyntax::ExplicitVrLittleEndian, [7, 0, 9, 0, 255, 0, 1, 0]),
+            (TransferSyntax::ExplicitVrBigEndian, [0, 7, 0, 9, 0, 255, 0, 1]),
+        ] {
+            let image = decode_frame(ts, &frame, gray).unwrap();
+            assert_eq!((image.bits(), image.samples_u16()), (8, vec![7, 9, 255, 1]));
+        }
+        let ybr = FrameShape {
+            photometric: Photometric::YbrFull422,
+            ..FrameShape::new(2, 1, 8, ColorType::Rgb)
+        };
+        let frame = [10, 0, 200, 0, 128, 0, 128, 0];
+        let image = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &frame, ybr).unwrap();
+        assert_eq!(image.samples_u16(), vec![10, 10, 10, 200, 200, 200]);
+    }
+
+    #[test]
+    fn frames_of_impossible_or_no_size_do_not_panic() {
+        for photometric in [Photometric::Rgb, Photometric::YbrFull422, Photometric::YbrPartial420] {
+            for (width, height) in [(u32::MAX - 1, u32::MAX - 1), (0, 0), (0, 2)] {
+                let shape = FrameShape {
+                    photometric,
+                    planar: true,
+                    ..FrameShape::new(width, height, 16, ColorType::Rgb)
+                };
+                decode_frame(TransferSyntax::ExplicitVrLittleEndian, &[0; 64], shape).unwrap_err();
+                #[cfg(feature = "rle")]
+                {
+                    let mut header = [0; 64];
+                    header[0] = 6;
+                    decode_frame(TransferSyntax::RleLossless, &header, shape).unwrap_err();
+                }
+            }
+        }
     }
 
     #[test]

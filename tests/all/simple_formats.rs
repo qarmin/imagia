@@ -128,6 +128,78 @@ fn ico_picks_the_largest_image_and_applies_the_mask() {
     );
 }
 
+fn icon_of(entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut ico = vec![0, 0, 1, 0, entries.len() as u8, 0];
+    let mut offset = 6 + 16 * entries.len();
+    for payload in entries {
+        ico.extend_from_slice(&[8, 1, 0, 0, 1, 0, 0, 0]);
+        ico.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += payload.len();
+    }
+    ico.extend(entries.concat());
+    ico
+}
+
+#[test]
+fn a_masked_black_and_white_icon_keeps_its_white() {
+    let mut dib = Vec::new();
+    for v in [40u32, 8, 2] {
+        dib.extend_from_slice(&v.to_le_bytes());
+    }
+    dib.extend_from_slice(&[1, 0, 1, 0]);
+    dib.extend_from_slice(&[0; 24]);
+    dib.extend_from_slice(&[0, 0, 0, 0, 255, 255, 255, 0]);
+    dib.extend_from_slice(&[0b1010_0000, 0, 0, 0]);
+    dib.extend_from_slice(&[0b0000_1111, 0, 0, 0]);
+    let img = imagia::decode(&icon_of(&[dib])).unwrap();
+    assert_eq!((img.color(), img.bits()), (ColorType::Rgba, 8));
+    let pixels: Vec<_> = img
+        .as_u8()
+        .unwrap()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| (p[0], p[3]))
+        .collect();
+    assert_eq!(
+        pixels,
+        [
+            (255, 255),
+            (0, 255),
+            (255, 255),
+            (0, 255),
+            (0, 0),
+            (0, 0),
+            (0, 0),
+            (0, 0)
+        ]
+    );
+}
+
+#[test]
+fn the_png_in_an_icon_is_read_as_strictly_as_a_png_file() {
+    let mut png = image(8, 1, 8, ColorType::Rgb, 3).encode(Encode::Png).unwrap();
+    png.extend_from_slice(b"rest");
+    let ico = icon_of(&[png]);
+    imagia::decode(&ico).unwrap();
+    let error = Decode::new(&ico).strict(true).run().unwrap_err().to_string();
+    assert!(error.contains("after IEND"), "{error}");
+}
+
+#[test]
+fn a_partial_icon_gives_the_image_that_is_still_there() {
+    let small = image(4, 1, 8, ColorType::Rgb, 3);
+    let large = image(8, 1, 8, ColorType::Rgb, 5).encode(Encode::Png).unwrap();
+    let mut dib = small.encode(Encode::Bmp).unwrap().split_off(14);
+    dib[8] *= 2;
+    let mut ico = icon_of(&[dib, large.clone()]);
+    ico[6] = 4;
+    ico.truncate(ico.len() - large.len());
+    imagia::decode(&ico).unwrap_err();
+    assert_eq!(Decode::new(&ico).partial(true).run().unwrap(), small);
+}
+
 #[test]
 fn qoi_runs_and_every_chunk_type() {
     let flat = Image::from_u8(200, 3, ColorType::Rgb, vec![9; 200 * 3 * 3]).unwrap();
@@ -579,7 +651,7 @@ fn exr_encoder_round_trips() {
         (ColorType::Rgba, 7, 1),
     ] {
         let n = w * h * color.channels();
-        let data: Vec<u16> = (0..n).map(|i| ((i * 2654435761usize) >> 7) as u16).collect();
+        let data: Vec<u16> = (0..n).map(|i| ((i as u64 * 2_654_435_761) >> 7) as u16).collect();
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
         let bytes = image.encode(Encode::Exr).unwrap();
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
@@ -1048,6 +1120,33 @@ fn dpx_10_bit_luma_fills_words_from_the_bottom_and_rgb_from_the_top() {
         let word = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap());
         assert_eq!(word, first_word, "{color:?}");
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
+    }
+}
+
+#[test]
+fn dpx_samples_without_padding_fill_words_from_the_low_bits() {
+    const WIDTH: u32 = 5;
+    for bits in [10u8, 12] {
+        for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+            let row = WIDTH as usize * color.channels();
+            let data: Vec<u16> = (0..row * 2).map(|i| (i * 531 % (1 << bits)) as u16).collect();
+            let image = Image::from_u16(WIDTH, 2, bits, color, data.clone()).unwrap();
+            let mut bytes = image.encode(Encode::Dpx).unwrap();
+            let offset = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+            bytes.truncate(offset);
+            bytes[804..806].fill(0);
+            for samples in data.chunks(row) {
+                let mut words = vec![0u32; (row * usize::from(bits)).div_ceil(32)];
+                for bit in 0..row * usize::from(bits) {
+                    let set = samples[bit / usize::from(bits)] >> (bit % usize::from(bits)) & 1;
+                    words[bit / 32] |= u32::from(set) << (bit % 32);
+                }
+                bytes.extend(words.iter().flat_map(|w| w.to_be_bytes()));
+            }
+            let size = bytes.len() as u32;
+            bytes[16..20].copy_from_slice(&size.to_be_bytes());
+            assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{bits} bits, {color:?}");
+        }
     }
 }
 

@@ -73,6 +73,7 @@ fn visit<'t>(group: &'t Group, parent: Transform, opacity: f32, id: Option<&'t s
         match node {
             Node::Group(g) => visit(g, ts, opacity, id, out),
             Node::Path(p) => out.extend(shape(p, ts, opacity, id)),
+            Node::Unpainted(_) => {}
         }
     }
 }

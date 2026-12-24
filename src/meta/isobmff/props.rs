@@ -1,11 +1,11 @@
-use super::{BoxAt, Parsed, be, boxes, corrupt, find, is_icc, put, wrap};
+use super::{BoxAt, Items, be, boxes, corrupt, find, is_icc, put, wrap};
 use crate::Result;
 
 const ESSENTIAL: u64 = 1;
 
 /// The `iprp` box (with header) without the ICC profile properties; the properties after a removed one move up, so the
 /// associations of every `ipma` box are renumbered. `None` when the file has no ICC profile.
-pub(super) fn iprp_without_icc(bytes: &[u8], p: &Parsed) -> Result<Option<Vec<u8>>> {
+pub(super) fn iprp_without_icc(bytes: &[u8], p: &Items) -> Result<Option<Vec<u8>>> {
     let Some(iprp) = find(&p.children, *b"iprp") else {
         return Ok(None);
     };

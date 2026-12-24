@@ -13,10 +13,9 @@
 //! | `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
 //! | `dicom-object` | `dicom_rs::display`: a frame of a parsed `dicom-object` dataset decoded, windowed or palette expanded for display (implies `dicom-rs`) |
 //! | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
-//! | `std` | on by default: files (`decode_file`, `read_file`, `Image::save`, `*_file` functions), scoped threads, the global decoder registry, runtime CPU detection through `std`; without it the crate is `no_std` + `alloc` and needs the `alloc` feature |
-//! | `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, the professional formats, `metadata`); a feature that needs `std` is refused at compile time |
+//! | `std` | on by default: files (`decode_file`, `read_file`, `Image::save`, `*_file` functions), scoped threads, the global decoder registry, runtime CPU detection through `std`; without it the crate is `no_std` + `alloc` and needs the `alloc` feature (implied by every format feature) |
+//! | `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, JPEG XL, the professional formats, `metadata`); a feature that needs `std` (`svg`, `avif`, `heif`, `resize`, `raw`, `proc`, ...) turns it on |
 //! | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
-//! | `all` | every format and `raw`; functions and adapters (`resize`, `metadata`, `dicom-rs`) and `catch-panics` are separate |
 //!
 //! A tour of the API is in `examples/readme.rs`.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -30,7 +29,7 @@
 
 extern crate alloc;
 
-#[cfg(not(feature = "std"))]
+#[cfg(all(not(feature = "std"), any(feature = "jpeg", feature = "jpeg-ls")))]
 use prelude::*;
 // with `std` the standard library does what these crates do for a build without it
 #[cfg(all(feature = "std", feature = "alloc"))]
@@ -47,6 +46,7 @@ mod auxiliary;
 mod avx2;
 pub mod codecs;
 mod collections;
+#[cfg(target_arch = "x86_64")]
 mod cpu;
 mod custom;
 mod decode;
@@ -111,6 +111,7 @@ mod report;
 mod save;
 #[cfg(feature = "avif")]
 mod simd;
+mod slices;
 mod sync;
 mod threading;
 mod yuv;
@@ -134,6 +135,8 @@ pub use animation::{
     BlendMode, DisposeMode, Frame, FrameIter, PlacedFrame, animation_loops, encode_frames, encode_placed_frames,
 };
 pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
+#[cfg(feature = "avif-encode")]
+pub use codecs::avif::grid::encode_avif_grid;
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
@@ -143,6 +146,9 @@ pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
 pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>, u32) {
     codecs::j2k_own::ht_enc::encode_block(coefficients, w, h)
 }
+#[cfg(all(feature = "fuzzing", feature = "heif", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::heif::hevc::fuzz_inter_avx2 as fuzz_hevc_inter_avx2;
 #[cfg(feature = "jpeg2000")]
 pub use codecs::j2k_own::components::{Jpeg2000Colour, Jpeg2000Components, Jpeg2000Request};
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
@@ -181,7 +187,7 @@ pub use decode::{MAX_SVG_FRAMES, SvgFrames};
 #[cfg(feature = "std")]
 pub use decode::{decode_file, read_file};
 pub use encode::{
-    BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
+    AvifAlpha, BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
@@ -248,7 +254,7 @@ pub fn decode_jpeg2000_components(bytes: &[u8], request: Jpeg2000Request) -> Res
 /// YCCK JPEG, like `decode_jpeg_cmyk` but also for 12-bit extended sequential streams.
 #[cfg(feature = "jpeg")]
 pub fn decode_jpeg_cmyk16(bytes: &[u8]) -> Result<(u32, u32, u8, Vec<u16>)> {
-    let (w, h, bits, data) = codecs::jpeg::decode_cmyk16(bytes, &Limits::default())?;
+    let (w, h, bits, data) = codecs::jpeg::decode_cmyk16(bytes, &Limits::default(), false)?;
     Ok((w as u32, h as u32, bits as u8, data))
 }
 

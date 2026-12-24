@@ -5,9 +5,12 @@
 use alloc::borrow::Cow;
 use std::collections::HashMap;
 
+use roxmltree::Node;
+
 use super::{
     css::{Declaration, Keyframes, StyleSheet},
-    smil::value,
+    css_initial,
+    smil::{transform, value},
 };
 
 const SHORTHAND: &str = "animation";
@@ -330,7 +333,7 @@ fn declared(frames: &[(f64, Vec<Declaration<'_>>)], property: &str) -> Vec<Point
     out
 }
 
-fn value_at(points: &[Point], progress: f64, easing: Easing) -> Option<String> {
+fn value_at(property: &str, points: &[Point], progress: f64, easing: Easing) -> Option<String> {
     let first = points.first()?;
     let last = points.last()?;
     if progress <= first.0 {
@@ -343,7 +346,16 @@ fn value_at(points: &[Point], progress: f64, easing: Easing) -> Option<String> {
     let (from, to) = (&points[at], points.get(at + 1)?);
     let span = to.0 - from.0;
     let t = if span > 0.0 { (progress - from.0) / span } else { 1.0 };
-    Some(value::lerp(&from.1, &to.1, from.2.unwrap_or(easing).apply(t), false))
+    Some(lerp(property, &from.1, &to.1, from.2.unwrap_or(easing).apply(t)))
+}
+
+fn lerp(property: &str, from: &str, to: &str, t: f64) -> String {
+    let transformed = match property {
+        "transform" => transform::lerp(from, to, t),
+        "translate" | "rotate" | "scale" => transform::lerp_individual(property, from, to, t),
+        _ => None,
+    };
+    transformed.unwrap_or_else(|| value::lerp(from, to, t, false))
 }
 
 fn keyframes_named<'s, 'a>(sheet: &'s StyleSheet<'a>, name: &str) -> Option<&'s Keyframes<'a>> {
@@ -351,7 +363,12 @@ fn keyframes_named<'s, 'a>(sheet: &'s StyleSheet<'a>, name: &str) -> Option<&'s 
 }
 
 /// Replaces the animated properties in `map` by their values at `time`.
-pub(super) fn apply<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, sheet: &StyleSheet<'a>, time: f64) {
+pub(super) fn apply<'a>(
+    map: &mut HashMap<&'static str, Cow<'a, str>>,
+    node: Node<'a, 'a>,
+    sheet: &StyleSheet<'a>,
+    time: f64,
+) {
     for spec in specs(map) {
         let Some(frames) = keyframes_named(sheet, &spec.name) else {
             continue;
@@ -369,16 +386,21 @@ pub(super) fn apply<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, sheet: &S
         properties.dedup();
         for property in properties {
             let mut points = declared(&frames.frames, property);
-            let base = super::props::current(map, property).map(str::to_owned);
-            if let Some(base) = base {
-                if points.first().is_none_or(|p| p.0 > 0.0) {
+            let no_start = points.first().is_none_or(|p| p.0 > 0.0);
+            let no_end = points.last().is_none_or(|p| p.0 < 1.0);
+            if (no_start || no_end)
+                && let Some(base) = super::props::current(map, property)
+                    .map(str::to_owned)
+                    .or_else(|| css_initial::inherited_or_initial(node, sheet, property))
+            {
+                if no_start {
                     points.insert(0, (0.0, base.clone(), None));
                 }
-                if points.last().is_none_or(|p| p.0 < 1.0) {
+                if no_end {
                     points.push((1.0, base, None));
                 }
             }
-            if let Some(value) = value_at(&points, position, spec.easing) {
+            if let Some(value) = value_at(property, &points, position, spec.easing) {
                 super::props::set(map, property, value);
             }
         }

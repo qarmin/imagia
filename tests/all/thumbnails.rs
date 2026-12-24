@@ -199,6 +199,17 @@ fn a_thumbnail_of_a_wide_gamut_photo_is_converted_to_srgb() {
     assert_ne!(converted, untouched);
 }
 
+#[test]
+fn the_profile_of_a_picture_with_alpha_is_applied_once() {
+    let plain = Image::from_u8(128, 128, ColorType::Rgba, [40u8, 160, 60, 255].repeat(128 * 128))
+        .unwrap()
+        .encode(Encode::Png)
+        .unwrap();
+    let [converted, expected, untouched] = tagged_and_untagged_centres(&plain);
+    assert_eq!(converted, expected);
+    assert_ne!(converted, untouched);
+}
+
 #[cfg(all(feature = "avif", feature = "avif-encode"))]
 #[test]
 fn an_avif_thumbnail_is_converted_too() {

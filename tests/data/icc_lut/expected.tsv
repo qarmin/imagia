@@ -1,0 +1,161 @@
+# profile	direction	input	output of lcms2 (relative colorimetric, no optimization)
+mab-lab-rgb	to-srgb	0 0 0	22 33 28
+mab-lab-rgb	to-srgb	37 160 255	0 109 143
+mab-lab-rgb	to-srgb	37 37 37	28 46 35
+mab-lab-rgb	to-srgb	101 255 101	28 139 78
+mab-lab-rgb	to-srgb	101 101 101	58 80 63
+mab-lab-rgb	to-srgb	160 37 255	109 84 153
+mab-lab-rgb	to-srgb	160 160 160	105 124 106
+mab-lab-rgb	to-srgb	222 160 101	161 144 107
+mab-lab-rgb	to-srgb	222 222 222	181 184 179
+mab-lab-rgb	to-srgb	255 255 255	235 218 232
+mab-lab-rgb	to-srgb	0 37 101	23 45 43
+mab-xyz-rgb-bytes	to-srgb	0 0 0	77 39 121
+mab-xyz-rgb-bytes	to-srgb	37 160 255	118 196 248
+mab-xyz-rgb-bytes	to-srgb	37 37 37	89 99 125
+mab-xyz-rgb-bytes	to-srgb	101 255 101	146 242 149
+mab-xyz-rgb-bytes	to-srgb	101 101 101	138 154 147
+mab-xyz-rgb-bytes	to-srgb	160 37 255	194 89 248
+mab-xyz-rgb-bytes	to-srgb	160 160 160	190 197 181
+mab-xyz-rgb-bytes	to-srgb	222 160 101	229 199 149
+mab-xyz-rgb-bytes	to-srgb	222 222 222	225 234 224
+mab-xyz-rgb-bytes	to-srgb	255 255 255	243 247 249
+mab-xyz-rgb-bytes	to-srgb	0 37 101	81 97 146
+mab-xyz-matrix-only	to-srgb	0 0 0	39 38 44
+mab-xyz-matrix-only	to-srgb	37 160 255	6 207 240
+mab-xyz-matrix-only	to-srgb	37 37 37	58 100 58
+mab-xyz-matrix-only	to-srgb	101 255 101	105 250 108
+mab-xyz-matrix-only	to-srgb	101 101 101	116 158 105
+mab-xyz-matrix-only	to-srgb	160 37 255	169 105 240
+mab-xyz-matrix-only	to-srgb	160 160 160	166 205 156
+mab-xyz-matrix-only	to-srgb	222 160 101	218 204 109
+mab-xyz-matrix-only	to-srgb	222 222 222	215 239 212
+mab-xyz-matrix-only	to-srgb	255 255 255	240 251 242
+mab-xyz-matrix-only	to-srgb	0 37 101	29 101 103
+mab-lab-cmyk	to-srgb	0 0 0 0	239 240 241
+mab-lab-cmyk	to-srgb	37 160 255 37	244 145 49
+mab-lab-cmyk	to-srgb	37 37 37 37	231 217 224
+mab-lab-cmyk	to-srgb	101 255 101 255	146 7 87
+mab-lab-cmyk	to-srgb	101 101 101 101	197 164 175
+mab-lab-cmyk	to-srgb	160 37 255 160	137 148 39
+mab-lab-cmyk	to-srgb	160 160 160 160	154 105 114
+mab-lab-cmyk	to-srgb	222 160 101 37	142 140 189
+mab-lab-cmyk	to-srgb	222 222 222 222	97 46 41
+mab-lab-cmyk	to-srgb	255 255 255 255	58 15 0
+mab-lab-cmyk	to-srgb	0 37 101 160	191 171 161
+mab-lab-gray	to-srgb	0	12 32 6
+mab-lab-gray	to-srgb	37	55 67 53
+mab-lab-gray	to-srgb	101	112 115 114
+mab-lab-gray	to-srgb	160	162 156 168
+mab-lab-gray	to-srgb	222	214 197 223
+mab-lab-gray	to-srgb	255	241 219 252
+mft1-lab-rgb	to-srgb	0 0 0	23 23 23
+mft1-lab-rgb	to-srgb	37 160 255	14 107 152
+mft1-lab-rgb	to-srgb	37 37 37	41 40 42
+mft1-lab-rgb	to-srgb	101 255 101	86 158 110
+mft1-lab-rgb	to-srgb	101 101 101	86 84 89
+mft1-lab-rgb	to-srgb	160 37 255	133 84 172
+mft1-lab-rgb	to-srgb	160 160 160	140 134 142
+mft1-lab-rgb	to-srgb	222 160 101	189 149 135
+mft1-lab-rgb	to-srgb	222 222 222	206 195 207
+mft1-lab-rgb	to-srgb	255 255 255	244 230 247
+mft1-lab-rgb	to-srgb	0 37 101	24 38 57
+mft2-lab-cmyk	to-srgb	0 0 0 0	242 242 242
+mft2-lab-cmyk	to-srgb	37 160 255 37	246 165 55
+mft2-lab-cmyk	to-srgb	37 37 37 37	231 227 225
+mft2-lab-cmyk	to-srgb	101 255 101 255	136 0 70
+mft2-lab-cmyk	to-srgb	101 101 101 101	195 179 171
+mft2-lab-cmyk	to-srgb	160 37 255 160	133 158 46
+mft2-lab-cmyk	to-srgb	160 160 160 160	149 120 105
+mft2-lab-cmyk	to-srgb	222 160 101 37	139 155 184
+mft2-lab-cmyk	to-srgb	222 222 222 222	90 51 31
+mft2-lab-cmyk	to-srgb	255 255 255 255	57 13 0
+mft2-lab-cmyk	to-srgb	0 37 101 160	199 183 153
+mft2-xyz-rgb	to-srgb	0 0 0	39 38 44
+mft2-xyz-rgb	to-srgb	37 160 255	50 188 240
+mft2-xyz-rgb	to-srgb	37 37 37	74 76 76
+mft2-xyz-rgb	to-srgb	101 255 101	122 250 137
+mft2-xyz-rgb	to-srgb	101 101 101	133 138 134
+mft2-xyz-rgb	to-srgb	160 37 255	181 83 240
+mft2-xyz-rgb	to-srgb	160 160 160	178 186 180
+mft2-xyz-rgb	to-srgb	222 160 101	223 185 137
+mft2-xyz-rgb	to-srgb	222 222 222	220 229 221
+mft2-xyz-rgb	to-srgb	255 255 255	240 251 242
+mft2-xyz-rgb	to-srgb	0 37 101	31 78 133
+mba-lab-rgb	from-srgb	0 0 0	1 14 6
+mba-lab-rgb	from-srgb	37 160 255	90 137 187
+mba-lab-rgb	from-srgb	37 37 37	11 41 15
+mba-lab-rgb	from-srgb	101 255 101	103 243 76
+mba-lab-rgb	from-srgb	101 101 101	55 100 50
+mba-lab-rgb	from-srgb	160 37 255	142 51 172
+mba-lab-rgb	from-srgb	160 160 160	112 164 102
+mba-lab-rgb	from-srgb	222 160 101	148 184 63
+mba-lab-rgb	from-srgb	222 222 222	187 221 161
+mba-lab-rgb	from-srgb	255 255 255	232 241 186
+mba-lab-rgb	from-srgb	0 37 101	16 32 44
+mba-xyz-matrix-only	from-srgb	0 0 0	0 0 0
+mba-xyz-matrix-only	from-srgb	37 160 255	21 71 161
+mba-xyz-matrix-only	from-srgb	37 37 37	1 4 1
+mba-xyz-matrix-only	from-srgb	101 255 101	77 198 6
+mba-xyz-matrix-only	from-srgb	101 101 101	8 25 3
+mba-xyz-matrix-only	from-srgb	160 37 255	21 31 155
+mba-xyz-matrix-only	from-srgb	160 160 160	38 72 20
+mba-xyz-matrix-only	from-srgb	222 160 101	73 84 5
+mba-xyz-matrix-only	from-srgb	222 222 222	135 183 92
+mba-xyz-matrix-only	from-srgb	255 255 255	234 244 184
+mba-xyz-matrix-only	from-srgb	0 37 101	1 5 3
+mba-lab-cmyk-bytes	from-srgb	0 0 0	170 255 82 131
+mba-lab-cmyk-bytes	from-srgb	37 160 255	33 131 2 23
+mba-lab-cmyk-bytes	from-srgb	37 37 37	122 240 55 103
+mba-lab-cmyk-bytes	from-srgb	101 255 101	9 27 19 4
+mba-lab-cmyk-bytes	from-srgb	101 101 101	51 206 19 54
+mba-lab-cmyk-bytes	from-srgb	160 37 255	19 243 3 49
+mba-lab-cmyk-bytes	from-srgb	160 160 160	15 142 5 20
+mba-lab-cmyk-bytes	from-srgb	222 160 101	3 162 25 15
+mba-lab-cmyk-bytes	from-srgb	222 222 222	2 88 1 5
+mba-lab-cmyk-bytes	from-srgb	255 255 255	0 64 0 0
+mba-lab-cmyk-bytes	from-srgb	0 37 101	121 240 24 100
+mba-lab-gray	from-srgb	0 0 0	2
+mba-lab-gray	from-srgb	37 160 255	110
+mba-lab-gray	from-srgb	37 37 37	14
+mba-lab-gray	from-srgb	101 255 101	162
+mba-lab-gray	from-srgb	101 101 101	58
+mba-lab-gray	from-srgb	160 37 255	88
+mba-lab-gray	from-srgb	160 160 160	113
+mba-lab-gray	from-srgb	222 160 101	127
+mba-lab-gray	from-srgb	222 222 222	181
+mba-lab-gray	from-srgb	255 255 255	222
+mba-lab-gray	from-srgb	0 37 101	18
+mft1-lab-cmyk-out	from-srgb	0 0 0	194 255 139 138
+mft1-lab-cmyk-out	from-srgb	37 160 255	65 123 2 28
+mft1-lab-cmyk-out	from-srgb	37 37 37	157 237 111 110
+mft1-lab-cmyk-out	from-srgb	101 255 101	26 23 49 4
+mft1-lab-cmyk-out	from-srgb	101 101 101	88 184 61 61
+mft1-lab-cmyk-out	from-srgb	160 37 255	43 242 2 55
+mft1-lab-cmyk-out	from-srgb	160 160 160	38 131 24 24
+mft1-lab-cmyk-out	from-srgb	222 160 101	13 147 70 16
+mft1-lab-cmyk-out	from-srgb	222 222 222	9 83 5 5
+mft1-lab-cmyk-out	from-srgb	255 255 255	0 61 0 0
+mft1-lab-cmyk-out	from-srgb	0 37 101	156 236 53 107
+mft2-lab-rgb-out	from-srgb	0 0 0	7 3 16
+mft2-lab-rgb-out	from-srgb	37 160 255	111 111 218
+mft2-lab-rgb-out	from-srgb	37 37 37	22 18 35
+mft2-lab-rgb-out	from-srgb	101 255 101	130 238 112
+mft2-lab-rgb-out	from-srgb	101 101 101	71 71 86
+mft2-lab-rgb-out	from-srgb	160 37 255	154 27 209
+mft2-lab-rgb-out	from-srgb	160 160 160	136 136 146
+mft2-lab-rgb-out	from-srgb	222 160 101	178 154 101
+mft2-lab-rgb-out	from-srgb	222 222 222	190 201 191
+mft2-lab-rgb-out	from-srgb	255 255 255	220 238 214
+mft2-lab-rgb-out	from-srgb	0 37 101	28 12 80
+mft2-xyz-rgb-out	from-srgb	0 0 0	0 1 1
+mft2-xyz-rgb-out	from-srgb	37 160 255	36 51 166
+mft2-xyz-rgb-out	from-srgb	37 37 37	1 2 2
+mft2-xyz-rgb-out	from-srgb	101 255 101	85 160 22
+mft2-xyz-rgb-out	from-srgb	101 101 101	11 14 10
+mft2-xyz-rgb-out	from-srgb	160 37 255	36 20 157
+mft2-xyz-rgb-out	from-srgb	160 160 160	47 53 41
+mft2-xyz-rgb-out	from-srgb	222 160 101	80 66 14
+mft2-xyz-rgb-out	from-srgb	222 222 222	142 153 120
+mft2-xyz-rgb-out	from-srgb	255 255 255	227 242 191
+mft2-xyz-rgb-out	from-srgb	0 37 101	2 3 9

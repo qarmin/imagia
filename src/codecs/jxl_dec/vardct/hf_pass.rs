@@ -7,6 +7,7 @@ use crate::{
         bitreader::{BitReader, U32Dist},
         entropy::{Decoder, read_permutation},
     },
+    prelude::*,
     sync::OnceLock,
 };
 

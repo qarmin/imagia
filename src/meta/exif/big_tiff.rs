@@ -1,7 +1,7 @@
 //! `BigTIFF` files as EXIF blocks: the tags of the primary, Exif, GPS and interoperability directories are copied into a
 //! classic block, and the difference after an edit is turned into changes of the file's directories.
 
-use super::{Endian, Exif, Ifd, KeptEntry, Value, pointer_tag_id, tags, type_size};
+use super::{Endian, Exif, Ifd, KeptEntry, Value, is_structural, pointer_tag_id, type_size};
 use crate::{
     Result,
     collections::HashMap,
@@ -89,7 +89,7 @@ fn remove(tag: u16) -> Change {
 }
 
 fn is_copied(ifd: Ifd, id: u16) -> bool {
-    ifd != Ifd::Thumbnail && pointer_tag_id(id).is_none() && !tags::is_structural(id, ifd)
+    ifd != Ifd::Thumbnail && pointer_tag_id(id).is_none() && !is_structural(id, ifd)
 }
 
 fn kept_entries(bytes: &[u8], ifd: Ifd, at: usize) -> Vec<KeptEntry> {

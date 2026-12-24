@@ -8,6 +8,7 @@ use crate::{
         headers::{ImageHeader, colour_space},
         icc::{context, predict_header},
     },
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

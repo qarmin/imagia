@@ -17,7 +17,7 @@ mod resize_suite;
 #[global_allocator]
 static ALLOC: alloc::Counting = alloc::Counting;
 
-use std::{path::PathBuf, time::Duration};
+use std::{fmt::Write as _, path::PathBuf, time::Duration};
 
 use crate::error::{BenchError, Result, ensure};
 
@@ -192,7 +192,7 @@ fn main() -> Result<()> {
                 use dicom_pixeldata::PixelDecoder as _;
                 let theirs = obj.decode_pixel_data_frame(0).map(|d| d.data().to_vec());
                 let lossy = !imagia::dicom::TransferSyntax::from_uid(obj.meta().transfer_syntax())
-                    .is_some_and(|ts| ts.is_lossless());
+                    .is_some_and(imagia::dicom::TransferSyntax::is_lossless);
                 match (ours_ok, theirs) {
                     (Ok(()), Ok(t)) if t == ours => same += 1,
                     (Ok(()), Ok(t)) if lossy && t.len() == ours.len() => {
@@ -211,7 +211,7 @@ fn main() -> Result<()> {
                             "DIFFER {} ({}): ours {:?} theirs {:?}",
                             path.display(),
                             obj.meta().transfer_syntax(),
-                            a.map(|_| ours.len()).map_err(|e| e.to_string()),
+                            a.map(|()| ours.len()).map_err(|e| e.to_string()),
                             b.map(|v| v.len()).map_err(|e| e.to_string())
                         );
                     }
@@ -259,7 +259,7 @@ fn main() -> Result<()> {
                     *n += 1;
                     let name = format!("{:02}.jpg", *n);
                     std::fs::write(dir.join(&name), jpeg)?;
-                    manifest.push_str(&format!("{category}\t{category}/{name}\n"));
+                    writeln!(manifest, "{category}\t{category}/{name}")?;
                 }
             }
             std::fs::write(args.out.join("manifest.tsv"), manifest)?;
@@ -454,7 +454,6 @@ fn main() -> Result<()> {
                     .filter(|b| imagia::Format::detect(b) == Some(imagia::Format::Jpeg));
                 sources.push((sample.id.clone(), sample.image.to_imagia(), original));
             }
-            #[allow(unused_mut)]
             let mut inputs = jpeg_suite::inputs(&sources)?;
             #[cfg(feature = "c-reference")]
             inputs.extend(jpeg_suite::turbo_progressive_variants(&inputs)?);

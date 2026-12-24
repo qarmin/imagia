@@ -1,6 +1,6 @@
 use core::cell::Cell;
 
-use crate::{Decode, Error, Image, prelude::*};
+use crate::{Decode, Error, ErrorKind, Image, Result, prelude::*};
 
 crate::sync::local_static! {
     static EXTENT: Cell<Option<Option<Extent>>> = Cell::new(None);
@@ -18,9 +18,14 @@ crate::sync::local_static! {
         feature = "bmp",
         feature = "dpx",
         feature = "hdr",
+        feature = "gif",
         feature = "jpeg",
+        feature = "jpeg-lossless",
+        feature = "jpeg-ls",
         feature = "tiff",
         feature = "webp",
+        feature = "heif",
+        feature = "avif",
         feature = "jpeg2000"
     )),
     allow(dead_code, reason = "no reporting codec enabled")
@@ -35,7 +40,7 @@ pub(crate) fn record_rows(valid_rows: usize, total_rows: usize) {
 
 /// Like [`record_rows`] for files that store the bottom row first: the rows read are the last ones of the picture.
 #[cfg_attr(
-    not(any(feature = "bmp", feature = "tga")),
+    not(any(feature = "bmp", feature = "tga", feature = "hdr", feature = "pnm")),
     allow(dead_code, reason = "no bottom-up codec enabled")
 )]
 pub(crate) fn record_rows_from_bottom(valid_rows: usize, total_rows: usize) {
@@ -46,7 +51,17 @@ pub(crate) fn record_rows_from_bottom(valid_rows: usize, total_rows: usize) {
     });
 }
 
-fn record_extent(extent: Extent) {
+/// For a picture that was turned after its rows were recorded; `None` when rows became columns.
+#[cfg(any(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
+pub(crate) fn change_extent(change: impl FnOnce(Extent) -> Option<Extent>) {
+    EXTENT.with(|cell| {
+        if let Some(Some(extent)) = cell.get() {
+            cell.set(Some(change(extent)));
+        }
+    });
+}
+
+pub(crate) fn record_extent(extent: Extent) {
     EXTENT.with(|cell| {
         if cell.get().is_some() {
             cell.set(Some(Some(extent)));
@@ -54,17 +69,68 @@ fn record_extent(extent: Extent) {
     });
 }
 
+/// Runs one of several attempts at a picture and gives the extent it recorded, so that it can be compared before [`keep_extent`].
+pub(crate) fn separately<T>(attempt: impl FnOnce() -> T) -> (T, Option<Extent>) {
+    let outer = EXTENT.with(|cell| cell.replace(Some(None)));
+    let result = attempt();
+    let extent = EXTENT.with(|cell| cell.replace(outer)).flatten();
+    (result, extent)
+}
+
+/// Replaces what was recorded so far.
+pub(crate) fn keep_extent(extent: Option<Extent>) {
+    EXTENT.with(|cell| {
+        if cell.get().is_some() {
+            cell.set(Some(extent));
+        }
+    });
+}
+
 /// How many rows of a partially decoded picture were read from the file; the others are filled in.
+///
+/// Rows that are only coarse count as read: those of an interlaced PNG or GIF whose first pass was read (later passes are replaced by blocks or repeated rows), and those of a progressive JPEG whose first scan was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Extent {
     /// Rows decoded from real data: the leading rows of the picture (rows after a cut, a deflate error or a bad filter type are not counted), or the last ones when `bottom_up` is set.
     pub valid_rows: usize,
     pub total_rows: usize,
-    /// The file stores the bottom row first (bottom-up BMP and TGA), so the rows read are the last `valid_rows` of the picture and the missing ones are at the top.
+    /// The file stores the bottom row first (bottom-up BMP, TGA and HDR, PFM), so the rows read are the last `valid_rows` of the picture and the missing ones are at the top.
     pub bottom_up: bool,
 }
 
 impl Extent {
+    /// The extent of the picture upside down.
+    #[cfg(any(
+        feature = "jpeg",
+        feature = "png",
+        feature = "webp",
+        feature = "tiff",
+        feature = "heif",
+        feature = "avif"
+    ))]
+    pub(crate) fn upside_down(self) -> Self {
+        Self {
+            bottom_up: !self.bottom_up && self.valid_rows < self.total_rows,
+            ..self
+        }
+    }
+
+    /// The extent of `height` rows cut out from row `top` on.
+    #[cfg(any(feature = "heif", feature = "avif"))]
+    pub(crate) fn cropped(self, top: usize, height: usize) -> Self {
+        let missing = self.total_rows - self.valid_rows.min(self.total_rows);
+        let valid_rows = if self.bottom_up {
+            height - missing.saturating_sub(top).min(height)
+        } else {
+            self.valid_rows.saturating_sub(top).min(height)
+        };
+        Self {
+            valid_rows,
+            total_rows: height,
+            bottom_up: self.bottom_up && valid_rows < height,
+        }
+    }
+
     /// Share of rows read from the file, 0.0 to 1.0 (1.0 for an empty picture).
     pub fn fraction(&self) -> f64 {
         if self.total_rows == 0 {
@@ -126,7 +192,7 @@ pub enum Verdict {
     Intact,
     /// Decodes completely by default, but strict checks fail (a bad checksum, trailing data, a missing end marker).
     Tolerated,
-    /// Only [`Decode::partial`] gets a picture, parts of it are missing or concealed.
+    /// Parts of the picture are missing or concealed: only [`Decode::partial`] gets one, or the default decode fills the rest of a cut file in silence like libjpeg does for a JPEG.
     Partial,
     /// Not even a partial picture.
     Lost,
@@ -140,11 +206,11 @@ pub struct DecodeReport {
     pub image: Option<Image>,
     /// The error of the strict decode, `None` for `Intact`.
     pub strict_error: Option<Error>,
-    /// The error of the default decode, `None` for `Intact` and `Tolerated`.
+    /// The error of the default decode, `None` for `Intact` and `Tolerated` and for a cut file that the default decode takes.
     pub error: Option<Error>,
     /// The error of the partial decode, `Some` only for `Lost`.
     pub partial_error: Option<Error>,
-    /// For `Partial`: the decoded extent, when the codec reports it (PNG without interlacing so far).
+    /// For `Partial`: the decoded extent, when the codec reports it; `None` when [`Decode::orient`] or the file itself (HEIF) turned the picture by 90 or 270 degrees, because the rows read are columns then.
     pub extent: Option<Extent>,
 }
 
@@ -212,6 +278,19 @@ impl Decode<'_> {
         };
         let error = match self.clone().strict(false).partial(false).run() {
             Ok(image) => {
+                if strict_error.kind() == ErrorKind::Truncated
+                    && let (Ok(image), Some(extent)) = self.run_partial()
+                    && extent.valid_rows < extent.total_rows
+                {
+                    return DecodeReport {
+                        verdict: Verdict::Partial,
+                        image: Some(image),
+                        strict_error: Some(strict_error),
+                        error: None,
+                        partial_error: None,
+                        extent: Some(extent),
+                    };
+                }
                 return DecodeReport {
                     verdict: Verdict::Tolerated,
                     image: Some(image),
@@ -223,9 +302,7 @@ impl Decode<'_> {
             }
             Err(e) => e,
         };
-        EXTENT.with(|cell| cell.set(Some(None)));
-        let result = self.strict(false).partial(true).run();
-        let extent = EXTENT.with(|cell| cell.replace(None)).flatten();
+        let (result, extent) = self.run_partial();
         match result {
             Ok(image) => DecodeReport {
                 verdict: Verdict::Partial,
@@ -244,5 +321,12 @@ impl Decode<'_> {
                 extent: None,
             },
         }
+    }
+
+    fn run_partial(self) -> (Result<Image>, Option<Extent>) {
+        EXTENT.with(|cell| cell.set(Some(None)));
+        let result = self.strict(false).partial(true).run();
+        let extent = EXTENT.with(|cell| cell.replace(None)).flatten();
+        (result, extent)
     }
 }

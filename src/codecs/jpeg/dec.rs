@@ -8,6 +8,8 @@
 //! (one interleaved scan streamed, several scans through a coefficient buffer) and progressive, 8-bit, gray or
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
 //! caller needs another decoder.
+use core::{cell::Cell, num::Wrapping};
+
 use crate::prelude::*;
 
 mod output;
@@ -1003,6 +1005,7 @@ fn prepare(
         luma_strip: frame.comps[0].strip_rows,
         gray,
         rgb,
+        keep_ycc: target == Target::YccStored,
         rgba,
         staging: if rgba || cmyk.is_some() {
             vec![0; out_w * color_channels]
@@ -1152,7 +1155,12 @@ pub(super) fn read_coefficients_with(data: &[u8], limits: &Limits, damage: Damag
         mcus_y,
     };
     let zigzag = frame.process == Process::Progressive;
-    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, damage)?;
+    let Collected {
+        planes,
+        quant: latched,
+        widths,
+        ..
+    } = collect_coefficients(&frame, &geo, &mut parser, first, limits, damage)?;
     let comps = frame
         .comps
         .iter()
@@ -1377,16 +1385,21 @@ fn decode_sequential<const AVX2: bool>(
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
     if partial {
-        let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
-        let upsampling_reach = usize::from(frame.comps.iter().any(|c| c.v < max_v));
-        let valid = first_failed_row.map_or(out.height, |row| {
-            (row * frame.comps[0].strip_rows)
-                .saturating_sub(upsampling_reach)
-                .min(out.height)
-        });
-        crate::report::record_rows(valid, out.height);
+        record_extent(frame, first_failed_row, out.height);
     }
     Ok(())
+}
+
+/// Reports the output rows above the first MCU row that was not read.
+fn record_extent(frame: &Frame, first_failed_row: Option<usize>, height: usize) {
+    let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
+    let upsampling_reach = usize::from(frame.comps.iter().any(|c| c.v < max_v));
+    let valid = first_failed_row.map_or(height, |row| {
+        (row * frame.comps[0].strip_rows)
+            .saturating_sub(upsampling_reach)
+            .min(height)
+    });
+    crate::report::record_rows(valid, height);
 }
 
 fn gcd(a: usize, b: usize) -> usize {
@@ -1549,6 +1562,17 @@ fn gray_mcu(frame: &mut Frame, geo: &Geometry, (mx, my): (usize, usize)) {
 
 /// Runs every scan into whole-image coefficient planes (progressive ones in zigzag order); also returns the
 /// quantisation table each component had when its first scan started and the blocks per row of every plane.
+/// The coefficients of a whole file.
+struct Collected {
+    planes: Vec<Plane>,
+    /// The quantisation table each component had at its first scan.
+    quant: Vec<Option<[u16; 64]>>,
+    /// Blocks per row of every plane.
+    widths: Vec<usize>,
+    /// Leading MCU rows of which the first scan of every component was read.
+    valid_mcu_rows: usize,
+}
+
 fn collect_coefficients(
     frame: &Frame,
     geo: &Geometry,
@@ -1556,7 +1580,7 @@ fn collect_coefficients(
     first: Scan,
     limits: &Limits,
     damage: Damage,
-) -> Result<(Vec<Plane>, Vec<Option<[u16; 64]>>, Vec<usize>)> {
+) -> Result<Collected> {
     let partial = damage.keeps();
     let widths: Vec<usize> = frame.comps.iter().map(|c| geo.mcus_x * geo.mcu_blocks(c).0).collect();
     let blocks: u64 = frame
@@ -1589,6 +1613,7 @@ fn collect_coefficients(
     let mut scan = Some(first);
     let mut scans = 0;
     let mut broken = vec![false; frame.comps.len()];
+    let mut valid_mcu_rows = vec![0; frame.comps.len()];
     while let Some(s) = scan {
         scans += 1;
         if scans > MAX_SCANS {
@@ -1609,7 +1634,27 @@ fn collect_coefficients(
                 marker: None,
                 padded: 0,
             };
-            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits, partial);
+            let failed_row = Cell::new(None);
+            let decoded = decode_scan(
+                frame,
+                geo,
+                &parser.stream,
+                &s,
+                &widths,
+                &mut coefs,
+                &mut bits,
+                partial.then_some(&failed_row),
+            );
+            if s.ss == 0 && s.ah == 0 {
+                let rows = match (failed_row.get(), &decoded) {
+                    (Some(row), _) => row,
+                    (None, Ok(())) => geo.mcus_y,
+                    (None, Err(_)) => 0,
+                };
+                for &ci in &s.comps {
+                    valid_mcu_rows[ci] = rows;
+                }
+            }
             if partial && (decoded.is_err() || bits.overrun()) {
                 for &ci in &s.comps {
                     broken[ci] = true;
@@ -1633,7 +1678,12 @@ fn collect_coefficients(
             }
         };
     }
-    Ok((coefs, latched, widths))
+    Ok(Collected {
+        planes: coefs,
+        quant: latched,
+        widths,
+        valid_mcu_rows: valid_mcu_rows.into_iter().min().unwrap_or(0),
+    })
 }
 
 /// Every scan into a whole-image coefficient buffer (progressive in zigzag order, sequential with several scans in
@@ -1650,10 +1700,14 @@ fn decode_buffered<const AVX2: bool>(
     damage: Damage,
     threads: usize,
 ) -> Result<()> {
-    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, damage)?;
+    let read = collect_coefficients(&*frame, geo, parser, first, limits, damage)?;
     let zigzag = frame.process == Process::Progressive;
-    let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
-    emit_buffered::<AVX2>(frame, geo, &coefs, &quants, &widths, zigzag, out, threads);
+    let quants: Vec<Quant> = read.quant.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
+    emit_buffered::<AVX2>(frame, geo, &read.planes, &quants, &read.widths, zigzag, out, threads);
+    if damage.keeps() {
+        let failed_row = (read.valid_mcu_rows < geo.mcus_y).then_some(read.valid_mcu_rows);
+        record_extent(frame, failed_row, out.height);
+    }
     Ok(())
 }
 
@@ -1983,7 +2037,7 @@ fn decode_scan(
     widths: &[usize],
     coefs: &mut [Plane],
     bits: &mut Bits<'_>,
-    partial: bool,
+    failed_row: Option<&Cell<Option<usize>>>,
 ) -> Result<()> {
     let ns = scan.comps.len();
     let table =
@@ -1994,7 +2048,7 @@ fn decode_scan(
         geo,
         scan,
         widths,
-        partial,
+        failed_row,
     };
     if frame.process == Process::Sequential {
         let mut d = SequentialBlocks {
@@ -2061,14 +2115,27 @@ struct Walk<'s> {
     geo: &'s Geometry,
     scan: &'s Scan,
     widths: &'s [usize],
-    /// A damaged stretch is skipped up to the next restart marker instead of ending the scan.
-    partial: bool,
+    /// A partial decode: a damaged stretch is skipped up to the next restart marker instead of ending the scan, and the
+    /// first MCU row that was not read completely is stored here.
+    failed_row: Option<&'s Cell<Option<usize>>>,
 }
 
 impl Walk<'_> {
+    fn partial(&self) -> bool {
+        self.failed_row.is_some()
+    }
+
+    fn fail(&self, mcu_row: usize) {
+        if let Some(row) = self.failed_row
+            && row.get().is_none()
+        {
+            row.set(Some(mcu_row));
+        }
+    }
+
     /// A partial decode does not take blocks that were read from the zero padding after the end of the data.
     fn check_overrun(&self, bits: &Bits<'_>) -> Result<()> {
-        if self.partial && bits.overrun() {
+        if self.partial() && bits.overrun() {
             return Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated));
         }
         Ok(())
@@ -2115,7 +2182,7 @@ impl Walk<'_> {
             }
             Ok(Some(index))
         };
-        let partial = self.partial;
+        let partial = self.partial();
         let damaged = |bits: &mut Bits<'_>, resync: &mut Resync, error: Error, index: usize| -> Result<()> {
             if !partial || interval == 0 {
                 return Err(error);
@@ -2134,19 +2201,22 @@ impl Walk<'_> {
             let bw = (frame.width * c.h).div_ceil(geo.max_h * 8);
             let bh = (frame.height * c.v).div_ceil(geo.max_v * 8);
             let stride = self.widths[ci];
+            let (_, v) = geo.mcu_blocks(c);
             let plane = &mut coefs[ci];
             for by in 0..bh {
                 let row = by * stride..by * stride + bw;
                 for (block, nz) in plane.blocks[row.clone()].iter_mut().zip(&mut plane.ac_nonzero[row]) {
-                    let Some(index) = enter(bits, d, &mut resync)? else {
+                    let entered = enter(bits, d, &mut resync).inspect_err(|_| self.fail(by / v));
+                    let Some(index) = entered? else {
                         continue;
                     };
                     let step = d.block(bits, block, nz, 0).and_then(|()| self.check_overrun(bits));
                     if let Err(e) = step {
-                        if self.partial && bits.overrun() {
+                        if partial && bits.overrun() {
                             *block = [0; 64];
                             *nz = 0;
                         }
+                        self.fail(by / v);
                         damaged(bits, &mut resync, e, index)?;
                     }
                 }
@@ -2155,7 +2225,7 @@ impl Walk<'_> {
         }
         for my in 0..geo.mcus_y {
             for mx in 0..geo.mcus_x {
-                let Some(index) = enter(bits, d, &mut resync)? else {
+                let Some(index) = enter(bits, d, &mut resync).inspect_err(|_| self.fail(my))? else {
                     continue;
                 };
                 let mcu = (|| -> Result<()> {
@@ -2176,9 +2246,10 @@ impl Walk<'_> {
                     self.check_overrun(bits)
                 })();
                 if let Err(e) = mcu {
-                    if self.partial && bits.overrun() {
+                    if partial && bits.overrun() {
                         self.clear_mcu(coefs, mx, my);
                     }
+                    self.fail(my);
                     damaged(bits, &mut resync, e, index)?;
                 }
             }
@@ -2489,12 +2560,12 @@ pub(super) const PASS1_BITS: i32 = 2;
 
 #[inline(always)]
 pub(super) fn descale(x: i32, n: i32) -> i32 {
-    (x + (1 << (n - 1))) >> n
+    x.wrapping_add(1 << (n - 1)) >> n
 }
 
 #[inline(always)]
 pub(super) fn clamp_sample(x: i32) -> u8 {
-    (x + 128).clamp(0, 255) as u8
+    x.saturating_add(128).clamp(0, 255) as u8
 }
 
 /// Dequantise + inverse DCT of `block` to a `ssize` x `ssize` block at `out` (rows `stride` apart).
@@ -2547,28 +2618,28 @@ fn idct<const AVX2: bool>(
 /// `jpeg_idct_islow` (without the zero shortcuts, which give the same numbers).
 #[inline(always)]
 pub(crate) fn idct_8x8(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
-    const F0_298: i32 = 2446;
-    const F0_390: i32 = 3196;
-    const F0_541: i32 = 4433;
-    const F0_765: i32 = 6270;
-    const F0_899: i32 = 7373;
-    const F1_175: i32 = 9633;
-    const F1_501: i32 = 12299;
-    const F1_847: i32 = 15137;
-    const F1_961: i32 = 16069;
-    const F2_053: i32 = 16819;
-    const F2_562: i32 = 20995;
-    const F3_072: i32 = 25172;
+    const F0_298: Wrapping<i32> = Wrapping(2446);
+    const F0_390: Wrapping<i32> = Wrapping(3196);
+    const F0_541: Wrapping<i32> = Wrapping(4433);
+    const F0_765: Wrapping<i32> = Wrapping(6270);
+    const F0_899: Wrapping<i32> = Wrapping(7373);
+    const F1_175: Wrapping<i32> = Wrapping(9633);
+    const F1_501: Wrapping<i32> = Wrapping(12299);
+    const F1_847: Wrapping<i32> = Wrapping(15137);
+    const F1_961: Wrapping<i32> = Wrapping(16069);
+    const F2_053: Wrapping<i32> = Wrapping(16819);
+    const F2_562: Wrapping<i32> = Wrapping(20995);
+    const F3_072: Wrapping<i32> = Wrapping(25172);
     // One 8-point IDCT; returns the 8 outputs before the final descale.
     #[inline(always)]
-    fn one(i: [i32; 8]) -> [i32; 8] {
+    fn one(i: [Wrapping<i32>; 8]) -> [Wrapping<i32>; 8] {
         let z2 = i[2];
         let z3 = i[6];
         let z1 = (z2 + z3) * F0_541;
         let tmp2 = z1 - z3 * F1_847;
         let tmp3 = z1 + z2 * F0_765;
-        let tmp0 = (i[0] + i[4]) << CONST_BITS;
-        let tmp1 = (i[0] - i[4]) << CONST_BITS;
+        let tmp0 = (i[0] + i[4]) << CONST_BITS as usize;
+        let tmp1 = (i[0] - i[4]) << CONST_BITS as usize;
         let tmp10 = tmp0 + tmp3;
         let tmp13 = tmp0 - tmp3;
         let tmp11 = tmp1 + tmp2;
@@ -2602,22 +2673,22 @@ pub(crate) fn idct_8x8(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride:
             tmp10 - t3,
         ]
     }
-    let mut ws = [[0_i32; 8]; 8];
+    let mut ws = [[Wrapping(0_i32); 8]; 8];
     for col in 0..8 {
-        let mut v = [0_i32; 8];
+        let mut v = [Wrapping(0_i32); 8];
         for r in 0..8 {
-            v[r] = i32::from(block[r * 8 + col]) * q[r * 8 + col];
+            v[r] = Wrapping(i32::from(block[r * 8 + col])) * Wrapping(q[r * 8 + col]);
         }
         let o = one(v);
         for r in 0..8 {
-            ws[r][col] = descale(o[r], CONST_BITS - PASS1_BITS);
+            ws[r][col] = Wrapping(descale(o[r].0, CONST_BITS - PASS1_BITS));
         }
     }
     for r in 0..8 {
         let o = one(ws[r]);
         let dst = &mut out[r * stride..r * stride + 8];
         for c in 0..8 {
-            dst[c] = clamp_sample(descale(o[c], CONST_BITS + PASS1_BITS + 3));
+            dst[c] = clamp_sample(descale(o[c].0, CONST_BITS + PASS1_BITS + 3));
         }
     }
 }
@@ -2625,19 +2696,19 @@ pub(crate) fn idct_8x8(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride:
 /// `jpeg_idct_4x4` (`jidctred.c`).
 #[inline(always)]
 fn idct_4x4(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
-    const F0_211: i32 = 1730;
-    const F0_509: i32 = 4176;
-    const F0_601: i32 = 4926;
-    const F0_765: i32 = 6270;
-    const F0_899: i32 = 7373;
-    const F1_061: i32 = 8697;
-    const F1_451: i32 = 11893;
-    const F1_847: i32 = 15137;
-    const F2_172: i32 = 17799;
-    const F2_562: i32 = 20995;
+    const F0_211: Wrapping<i32> = Wrapping(1730);
+    const F0_509: Wrapping<i32> = Wrapping(4176);
+    const F0_601: Wrapping<i32> = Wrapping(4926);
+    const F0_765: Wrapping<i32> = Wrapping(6270);
+    const F0_899: Wrapping<i32> = Wrapping(7373);
+    const F1_061: Wrapping<i32> = Wrapping(8697);
+    const F1_451: Wrapping<i32> = Wrapping(11893);
+    const F1_847: Wrapping<i32> = Wrapping(15137);
+    const F2_172: Wrapping<i32> = Wrapping(17799);
+    const F2_562: Wrapping<i32> = Wrapping(20995);
     #[inline(always)]
-    fn one(i: [i32; 8]) -> [i32; 4] {
-        let tmp0 = i[0] << (CONST_BITS + 1);
+    fn one(i: [Wrapping<i32>; 8]) -> [Wrapping<i32>; 4] {
+        let tmp0 = i[0] << (CONST_BITS as usize + 1);
         let tmp2 = i[2] * F1_847 - i[6] * F0_765;
         let tmp10 = tmp0 + tmp2;
         let tmp12 = tmp0 - tmp2;
@@ -2646,24 +2717,24 @@ fn idct_4x4(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
         let tmp2 = -z1 * F0_509 - z2 * F0_601 + z3 * F0_899 + z4 * F2_562;
         [tmp10 + tmp2, tmp12 + tmp0, tmp12 - tmp0, tmp10 - tmp2]
     }
-    let mut ws = [[0_i32; 8]; 4];
+    let mut ws = [[Wrapping(0_i32); 8]; 4];
     for col in 0..8 {
         if col == 4 {
             continue;
         }
-        let mut v = [0_i32; 8];
+        let mut v = [Wrapping(0_i32); 8];
         for r in 0..8 {
-            v[r] = i32::from(block[r * 8 + col]) * q[r * 8 + col];
+            v[r] = Wrapping(i32::from(block[r * 8 + col])) * Wrapping(q[r * 8 + col]);
         }
         let o = one(v);
         for r in 0..4 {
-            ws[r][col] = descale(o[r], CONST_BITS - PASS1_BITS + 1);
+            ws[r][col] = Wrapping(descale(o[r].0, CONST_BITS - PASS1_BITS + 1));
         }
     }
     for r in 0..4 {
         let o = one(ws[r]);
         for c in 0..4 {
-            out[r * stride + c] = clamp_sample(descale(o[c], CONST_BITS + PASS1_BITS + 3 + 1));
+            out[r * stride + c] = clamp_sample(descale(o[c].0, CONST_BITS + PASS1_BITS + 3 + 1));
         }
     }
 }
@@ -2671,31 +2742,31 @@ fn idct_4x4(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
 /// `jpeg_idct_2x2` (`jidctred.c`).
 #[inline(always)]
 fn idct_2x2(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
-    const F0_720: i32 = 5906;
-    const F0_850: i32 = 6967;
-    const F1_272: i32 = 10426;
-    const F3_624: i32 = 29692;
+    const F0_720: Wrapping<i32> = Wrapping(5906);
+    const F0_850: Wrapping<i32> = Wrapping(6967);
+    const F1_272: Wrapping<i32> = Wrapping(10426);
+    const F3_624: Wrapping<i32> = Wrapping(29692);
     #[inline(always)]
-    fn one(i: [i32; 8]) -> [i32; 2] {
-        let tmp10 = i[0] << (CONST_BITS + 2);
+    fn one(i: [Wrapping<i32>; 8]) -> [Wrapping<i32>; 2] {
+        let tmp10 = i[0] << (CONST_BITS as usize + 2);
         let tmp0 = -i[7] * F0_720 + i[5] * F0_850 - i[3] * F1_272 + i[1] * F3_624;
         [tmp10 + tmp0, tmp10 - tmp0]
     }
-    let mut ws = [[0_i32; 8]; 2];
+    let mut ws = [[Wrapping(0_i32); 8]; 2];
     for col in [0, 1, 3, 5, 7] {
-        let mut v = [0_i32; 8];
+        let mut v = [Wrapping(0_i32); 8];
         for r in [0, 1, 3, 5, 7] {
-            v[r] = i32::from(block[r * 8 + col]) * q[r * 8 + col];
+            v[r] = Wrapping(i32::from(block[r * 8 + col])) * Wrapping(q[r * 8 + col]);
         }
         let o = one(v);
         for r in 0..2 {
-            ws[r][col] = descale(o[r], CONST_BITS - PASS1_BITS + 2);
+            ws[r][col] = Wrapping(descale(o[r].0, CONST_BITS - PASS1_BITS + 2));
         }
     }
     for r in 0..2 {
         let o = one(ws[r]);
         for c in 0..2 {
-            out[r * stride + c] = clamp_sample(descale(o[c], CONST_BITS + PASS1_BITS + 3 + 2));
+            out[r * stride + c] = clamp_sample(descale(o[c].0, CONST_BITS + PASS1_BITS + 3 + 2));
         }
     }
 }
@@ -2761,6 +2832,27 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
 mod tests {
     use super::*;
     use crate::{ColorType, Subsampling};
+
+    #[test]
+    fn inverse_transforms_take_any_coefficient() {
+        const WIDEST_QUANT: i32 = u16::MAX as i32;
+        let mut wild = [0_i16; 64];
+        for (i, v) in wild.iter_mut().enumerate() {
+            *v = if i % 3 == 0 { i16::MIN } else { i16::MAX };
+        }
+        let mut flat = [0_i16; 64];
+        flat[0] = 80;
+        for (side, transform) in [
+            (8, idct_8x8 as fn(&[i16; 64], &[i32; 64], &mut [u8], usize)),
+            (4, idct_4x4),
+            (2, idct_2x2),
+        ] {
+            let mut out = [0_u8; 64];
+            transform(&wild, &[WIDEST_QUANT; 64], &mut out, side);
+            transform(&flat, &[1; 64], &mut out, side);
+            assert!(out[..side * side].iter().all(|&v| v == 138), "{side}: {out:?}");
+        }
+    }
 
     #[test]
     fn per_pixel_ycc_matches_libjpeg_tables_for_every_input() {

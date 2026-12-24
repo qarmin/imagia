@@ -7,7 +7,7 @@ use super::{
     lf::{LfChannelCorrelation, Quantizer},
     transform::{TransformType, varblock_to_samples},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 
@@ -16,7 +16,7 @@ fn bad(message: &str) -> Error {
 }
 
 /// One channel of a group in float samples, `width` by `height`.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct SamplePlane {
     pub width: usize,
     pub height: usize,

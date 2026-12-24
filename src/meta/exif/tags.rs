@@ -261,35 +261,6 @@ pub fn info(ifd: Ifd, id: u16) -> Option<&'static TagInfo> {
     TAGS.iter().find(|t| t.ifd == ifd && t.id == id)
 }
 
-/// Tags that describe the image data or link the directories; they cannot be changed or removed one by one.
-pub fn is_structural(id: u16, ifd: Ifd) -> bool {
-    match ifd {
-        Ifd::Primary | Ifd::Thumbnail => matches!(
-            id,
-            0x00FE..=0x010A
-                | 0x0111
-                | 0x0115..=0x0119
-                | 0x011C
-                | 0x0122..=0x0125
-                | 0x0140..=0x0145
-                | 0x014A
-                | 0x014C
-                | 0x014E
-                | 0x0150
-                | 0x0152
-                | 0x0153
-                | 0x0201
-                | 0x0202
-                | 0x0211
-                | 0x0212
-                | 0x8769
-                | 0x8825
-        ),
-        Ifd::Exif => id == 0xA005,
-        Ifd::Gps | Ifd::Interop => false,
-    }
-}
-
 /// The directory name used in `"Group:Tag"` keys.
 pub fn group_name(ifd: Ifd) -> &'static str {
     match ifd {

@@ -37,6 +37,15 @@ fn tiff_with(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
     out
 }
 
+/// `info`, which reads no more than the header of the JPEG stream, against the decoded picture.
+fn assert_info_matches(tiff: &[u8]) {
+    let (info, image) = (imagia::info(tiff).unwrap(), imagia::decode(tiff).unwrap());
+    assert_eq!(
+        (info.width, info.height, info.bits, info.channels),
+        (image.width(), image.height(), image.bits(), image.channels())
+    );
+}
+
 #[test]
 fn interchange_stream_is_decoded_like_the_jpeg() {
     let data: Vec<u8> = (0..16 * 16 * 3).map(|i| ((i * 7) ^ (i / 5)) as u8).collect();
@@ -49,6 +58,14 @@ fn interchange_stream_is_decoded_like_the_jpeg() {
         .unwrap();
     let tiff = tiff_with(&jpeg, 16, 16);
     assert_eq!(imagia::decode(&tiff).unwrap(), imagia::decode(&jpeg).unwrap());
+    let gray_jpeg = Encode::Jpeg {
+        quality: 90,
+        subsampling: Subsampling::S444,
+    };
+    let gray = tiff_with(&image.to_gray8().encode(gray_jpeg).unwrap(), 16, 16);
+    for file in [&tiff, &gray] {
+        assert_info_matches(file);
+    }
     let wrong_size = tiff_with(&jpeg, 20, 16);
     imagia::decode(&wrong_size).unwrap_err();
     let mut without = tiff;
@@ -159,6 +176,7 @@ fn tables_and_strip_without_interchange_stream_decode_like_the_jpeg() {
         imagia::decode(&tiff_with_tables(&jpeg, 40, 24, None)).unwrap(),
         expected
     );
+    assert_info_matches(&tiff_with_tables(&jpeg, 40, 24, None));
     let full_range = tiff_with_tables(&jpeg, 40, 24, Some([0, 255, 128, 255, 128, 255]));
     assert_eq!(imagia::decode(&full_range).unwrap(), expected);
     let studio = imagia::decode(&tiff_with_tables(&jpeg, 40, 24, Some([16, 235, 128, 240, 128, 240]))).unwrap();

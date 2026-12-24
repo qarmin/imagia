@@ -8,7 +8,7 @@ use super::{
     color_space::{self, Space},
     exec,
     scratch::Scratch,
-    simple, tree_rect,
+    simple, to_pixel, tree_rect,
 };
 use crate::{
     Error, Result,
@@ -39,8 +39,8 @@ pub(super) struct Pool<'b> {
 }
 
 impl Pool<'_> {
-    pub(super) fn plane(&mut self) -> Result<Vec<u8>> {
-        let bytes = self.len as u64;
+    /// Refuses `bytes` that the budget does not hold; for buffers that are gone when the primitive is done.
+    pub(super) fn check(&self, bytes: u64) -> Result<()> {
         if bytes > *self.left {
             return Err(Error::LimitExceeded {
                 what: "svg filter bytes",
@@ -48,6 +48,12 @@ impl Pool<'_> {
                 limit: *self.left,
             });
         }
+        Ok(())
+    }
+
+    pub(super) fn plane(&mut self) -> Result<Vec<u8>> {
+        let bytes = self.len as u64;
+        self.check(bytes)?;
         *self.left -= bytes;
         Ok(Scratch::take(self.len))
     }
@@ -89,10 +95,10 @@ fn covered(rect: [f32; 4], ts: Transform) -> Cell {
     let [x0, x1] = [x, x + width].map(|v| v * ts.sx + ts.tx);
     let [y0, y1] = [y, y + height].map(|v| v * ts.sy + ts.ty);
     [
-        x0.min(x1).floor() as i64,
-        y0.min(y1).floor() as i64,
-        x0.max(x1).ceil() as i64,
-        y0.max(y1).ceil() as i64,
+        to_pixel(x0.min(x1).floor()),
+        to_pixel(y0.min(y1).floor()),
+        to_pixel(x0.max(x1).ceil()),
+        to_pixel(y0.max(y1).ceil()),
     ]
 }
 

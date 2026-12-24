@@ -70,19 +70,46 @@ fn gif() {
     assert_eq!(imagia::decode(&bytes).unwrap().width(), SIDE);
 }
 
+#[cfg(feature = "jxl")]
+#[test]
+fn jxl_lossless_and_lossy() {
+    for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+        round_trip_exact(Encode::Jxl, color);
+        round_trip_exact(Encode::JxlLosslessWp, color);
+    }
+    let smooth = (0..SIDE * SIDE)
+        .flat_map(|i| [i % SIDE * 3, i / SIDE * 3, i % SIDE + i / SIDE].map(|v| v as u8))
+        .collect();
+    let smooth = Image::from_u8(SIDE, SIDE, ColorType::Rgb, smooth).unwrap();
+    let worst = worst_error(&smooth, Encode::JxlLossy { quality: 95 });
+    assert!(worst <= 24, "worst sample error {worst}");
+}
+
+/// The EXIF of this file of `cjxl` is in a Brotli compressed box.
+#[cfg(feature = "jxl")]
+#[test]
+fn jxl_compressed_exif() {
+    let bytes = include_bytes!("data/jxl_meta/cjxl_brob_exif.jxl");
+    let exif = imagia::metadata(bytes).unwrap().exif.unwrap();
+    assert!(exif.starts_with(b"II*\0") || exif.starts_with(b"MM\0*"));
+}
+
+/// Largest difference of a sample after an RGB round trip.
+#[cfg(any(feature = "jpeg", feature = "jxl"))]
+fn worst_error(image: &Image, how: Encode) -> u8 {
+    let back = imagia::decode(&image.encode(how).unwrap()).unwrap();
+    let (a, b) = (image.as_u8().unwrap(), back.as_u8().unwrap());
+    a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap()
+}
+
 #[cfg(feature = "jpeg")]
 #[test]
 fn jpeg_lossy_stays_close() {
-    let image = picture(ColorType::Rgb);
-    let bytes = image
-        .encode(Encode::Jpeg {
-            quality: 95,
-            subsampling: imagia::Subsampling::S444,
-        })
-        .unwrap();
-    let back = imagia::decode(&bytes).unwrap();
-    let (a, b) = (image.as_u8().unwrap(), back.as_u8().unwrap());
-    let worst = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+    let how = Encode::Jpeg {
+        quality: 95,
+        subsampling: imagia::Subsampling::S444,
+    };
+    let worst = worst_error(&picture(ColorType::Rgb), how);
     assert!(worst <= 24, "worst sample error {worst}");
 }
 

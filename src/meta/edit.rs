@@ -6,7 +6,7 @@ use std::path::Path;
 
 #[cfg(feature = "std")]
 use super::write_atomic;
-use super::{CODEC, Edit, Exif, Iptc, Kind, Segment, Xmp, apply_edits, container_format, inspect, iptc};
+use super::{CODEC, Edit, Exif, Iptc, Kind, Xmp, apply_edits, container_format, inspect, iptc, segment_content};
 #[cfg(feature = "metadata")]
 use super::{Ifd, Tag, Value};
 use crate::{Error, Format, Result, prelude::*};
@@ -20,33 +20,35 @@ pub fn read_exif(bytes: &[u8]) -> Result<Option<Exif>> {
     if report.format == Format::Tiff {
         return tiff_exif(bytes).map(Some);
     }
-    let Some(segment) = report.segments_of(Kind::Exif).find(|s| !s.payload.is_empty()) else {
-        return Ok(None);
-    };
-    Exif::parse(&bytes[segment.payload.clone()]).map(Some)
+    report
+        .segments_of(Kind::Exif)
+        .map(|s| segment_content(bytes, report.format, s))
+        .find(|content| !content.is_empty())
+        .map(|content| Exif::parse(&content))
+        .transpose()
 }
 
 /// The XMP packet of the file, `None` when it has none.
 pub fn read_xmp(bytes: &[u8]) -> Result<Option<Xmp>> {
     let report = inspect(bytes)?;
-    let Some(segment) = report.segments_of(Kind::Xmp).find(|s| is_xmp_packet(bytes, s)) else {
-        return Ok(None);
-    };
-    Xmp::parse(&bytes[segment.payload.clone()]).map(Some)
+    report
+        .segments_of(Kind::Xmp)
+        .map(|s| segment_content(bytes, report.format, s))
+        .find(|content| is_xmp_packet(content))
+        .map(|content| Xmp::parse(&content))
+        .transpose()
 }
 
-/// Extended XMP segments of JPEG files and compressed boxes are not packets.
-fn is_xmp_packet(bytes: &[u8], segment: &Segment) -> bool {
-    bytes
-        .get(segment.payload.clone())
-        .is_some_and(|p| p.trim_ascii_start().starts_with(b"<") || p.starts_with("\u{feff}".as_bytes()))
+/// Extended XMP segments of JPEG files are not packets.
+fn is_xmp_packet(content: &[u8]) -> bool {
+    content.trim_ascii_start().starts_with(b"<") || content.starts_with("\u{feff}".as_bytes())
 }
 
 /// Replaces (or, when the file has none, adds) the one block of `kind` that `select` accepts: `parse` reads it,
 /// `change` edits it, `serialize` and `frame` write it back. Borrowed when the block did not change.
 struct BlockEditor<T> {
     kind: Kind,
-    select: fn(&[u8], &Segment) -> bool,
+    select: fn(&[u8]) -> bool,
     parse: fn(&[u8]) -> Result<T>,
     empty: fn() -> T,
     is_empty: fn(&T) -> bool,
@@ -57,9 +59,12 @@ struct BlockEditor<T> {
 impl<T: Clone + PartialEq> BlockEditor<T> {
     fn run<'a>(&self, bytes: &'a [u8], change: impl FnOnce(&mut T) -> Result<()>) -> Result<Cow<'a, [u8]>> {
         let report = inspect(bytes)?;
-        let existing = report.segments_of(self.kind).find(|s| (self.select)(bytes, s));
-        let mut block = match existing {
-            Some(s) => (self.parse)(&bytes[s.payload.clone()])?,
+        let existing = report
+            .segments_of(self.kind)
+            .map(|s| (s, segment_content(bytes, report.format, s)))
+            .find(|(_, content)| (self.select)(content));
+        let mut block = match &existing {
+            Some((_, content)) => (self.parse)(content)?,
             None => (self.empty)(),
         };
         let before = block.clone();
@@ -68,7 +73,7 @@ impl<T: Clone + PartialEq> BlockEditor<T> {
             return Ok(Cow::Borrowed(bytes));
         }
         let with = (self.frame)(report.format, &(self.serialize)(&block))?;
-        let range = if let Some(s) = existing {
+        let range = if let Some((s, _)) = existing {
             s.range.clone()
         } else {
             let mut at = insert_position(bytes, report.format)?;
@@ -90,7 +95,7 @@ impl<T: Clone + PartialEq> BlockEditor<T> {
 fn exif_editor() -> BlockEditor<Exif> {
     BlockEditor {
         kind: Kind::Exif,
-        select: |_, s| !s.payload.is_empty(),
+        select: |content| !content.is_empty(),
         parse: Exif::parse,
         empty: Exif::empty,
         is_empty: |e| e.entries().is_empty(),
@@ -114,7 +119,7 @@ fn xmp_editor() -> BlockEditor<Xmp> {
 fn iptc_editor() -> BlockEditor<iptc::Photoshop> {
     BlockEditor {
         kind: Kind::Iptc,
-        select: |_, s| !s.payload.is_empty(),
+        select: |content| !content.is_empty(),
         parse: iptc::Photoshop::parse,
         empty: iptc::Photoshop::empty,
         is_empty: |p| p.iptc.is_empty(),
@@ -127,7 +132,7 @@ fn iptc_editor() -> BlockEditor<iptc::Photoshop> {
 fn raw_iptc_editor() -> BlockEditor<Iptc> {
     BlockEditor {
         kind: Kind::Iptc,
-        select: |_, s| !s.payload.is_empty(),
+        select: |content| !content.is_empty(),
         parse: |data| match data.first() {
             #[cfg(feature = "png")]
             _ if super::png::is_iptc_text(data) => super::png::parse_iptc_chunk(data),
@@ -156,6 +161,10 @@ fn frame_raw_iptc(format: Format, datasets: &[u8]) -> Result<Vec<u8>> {
 /// The IPTC datasets of the file (JPEG), `None` when it has none.
 pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
     let report = inspect(bytes)?;
+    if report.format == Format::Exr {
+        // single values of OpenImageIO, no block of datasets
+        return Ok(None);
+    }
     let Some(segment) = report.segments_of(Kind::Iptc).find(|s| !s.payload.is_empty()) else {
         return Ok(None);
     };
@@ -352,9 +361,10 @@ fn edit_heif<T: HeifBlock>(
     let report = inspect(bytes)?;
     let existing = report
         .segments_of(kind)
-        .find(|s| (kind != Kind::Xmp || is_xmp_packet(bytes, s)) && !s.payload.is_empty());
+        .filter_map(|s| bytes.get(s.payload.clone()))
+        .find(|content| !content.is_empty() && (kind != Kind::Xmp || is_xmp_packet(content)));
     let mut block = match existing {
-        Some(s) => T::parse_block(&bytes[s.payload.clone()])?,
+        Some(content) => T::parse_block(content)?,
         None => T::empty_block(),
     };
     let before = block.clone();
@@ -572,6 +582,8 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
         Format::Jxl => super::jxl::insert_position(bytes),
         #[cfg(feature = "gif")]
         Format::Gif => super::gif::insert_position(bytes),
+        #[cfg(feature = "exr")]
+        Format::Exr => super::exr::insert_position(bytes),
         Format::Jpeg2000 | Format::Htj2k => super::jp2::insert_position(bytes),
         _ => None,
     };
@@ -593,6 +605,8 @@ pub(super) fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
         Format::Webp => Some(super::webp::frame_exif(tiff)),
         #[cfg(feature = "jxl")]
         Format::Jxl => super::jxl::frame_exif(tiff),
+        #[cfg(feature = "exr")]
+        Format::Exr => super::exr::frame_exif(tiff),
         Format::Jpeg2000 | Format::Htj2k => super::jp2::frame_exif(tiff),
         _ => None,
     };
@@ -622,24 +636,35 @@ fn frame_xmp(format: Format, xml: &[u8]) -> Result<Vec<u8>> {
         Format::Jxl => super::jxl::frame_xmp(xml),
         #[cfg(feature = "gif")]
         Format::Gif => Some(super::gif::frame_xmp(xml)),
+        #[cfg(feature = "exr")]
+        Format::Exr => super::exr::frame_xmp(xml),
         Format::Jpeg2000 | Format::Htj2k => super::jp2::frame_xmp(xml),
         _ => None,
     };
     framed.ok_or_else(|| Error::unsupported(CODEC, format!("an XMP packet of this size in {format:?} files")))
 }
 
-/// Fixes the container headers (sizes, flags) after blocks were cut out.
+/// Fixes the container headers (sizes, flags, version) after blocks of a file of `old_len` bytes were cut out or added.
 #[allow(
     clippy::unnecessary_wraps,
     clippy::needless_pass_by_ref_mut,
-    reason = "only the WebP fix-up can fail or writes"
+    reason = "only some of the fix-ups can fail or write"
 )]
-pub(super) fn finish(format: Format, out: &mut [u8]) -> Result<()> {
+pub(super) fn finish(format: Format, out: &mut [u8], old_len: usize) -> Result<()> {
     match format {
         #[cfg(feature = "webp")]
-        Format::Webp => super::webp::finish(out),
+        Format::Webp => super::webp::finish(out, old_len),
+        #[cfg(feature = "gif")]
+        Format::Gif => {
+            if out.len() > old_len {
+                super::gif::require_extensions(out);
+            }
+            Ok(())
+        }
+        #[cfg(feature = "exr")]
+        Format::Exr => crate::codecs::exr_attributes::follow_header_size(out, old_len),
         _ => {
-            let _ = out;
+            let _ = (out, old_len);
             Ok(())
         }
     }

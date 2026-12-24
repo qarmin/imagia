@@ -387,18 +387,6 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
     }
 }
 
-#[allow(dead_code, reason = "the fields are read only with the rla feature")]
-pub(crate) struct RlaHeader {
-    pub width: usize,
-    pub height: usize,
-    pub colors: usize,
-    pub mattes: usize,
-    pub bits: usize,
-    pub matte_bits: usize,
-    pub storage: usize,
-    pub matte_storage: usize,
-}
-
 fn is_pnm(bytes: &[u8]) -> bool {
     matches!(
         bytes,
@@ -411,7 +399,7 @@ fn is_bmp(bytes: &[u8]) -> bool {
         && bytes.get(14..18).is_some_and(|h| {
             matches!(
                 u32::from_le_bytes([h[0], h[1], h[2], h[3]]),
-                12 | 40 | 52 | 56 | 64 | 108 | 124
+                12 | 16 | 40 | 52 | 56 | 64 | 108 | 124
             )
         })
 }
@@ -441,7 +429,7 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
     }
     let le = bytes.starts_with(b"II");
     let u16_at = |at: usize| {
-        bytes.get(at..at + 2).map(|b| {
+        crate::slices::part(bytes, at, 2).map(|b| {
             if le {
                 u16::from_le_bytes([b[0], b[1]])
             } else {
@@ -450,7 +438,7 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
         })
     };
     let u32_at = |at: usize| {
-        bytes.get(at..at + 4).map(|b| {
+        crate::slices::part(bytes, at, 4).map(|b| {
             if le {
                 u32::from_le_bytes([b[0], b[1], b[2], b[3]])
             } else {

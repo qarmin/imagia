@@ -19,10 +19,15 @@ const FOREGROUND_INDEX: u16 = 0xFFFF;
 /// Half the side of the area the first frame can paint, in font units.
 const ROOT_EXTENT: f32 = 1.0e5;
 
+/// A fill goes past its clip by this part of an em, or the anti-aliasing of both would thin out the edges they share.
+const EM_PER_MARGIN: f32 = 4.0;
+
 struct Frame {
     group: Group,
-    /// What a fill inside the frame can reach (the clips so far) in the space of the frame; `None` when empty.
+    /// What a fill inside the frame has to cover (the clips so far, with the margin) in the space of the frame; `None` when empty.
     reach: Option<Rect>,
+    /// The margin around clips in the space of the frame.
+    margin: f32,
 }
 
 struct Painter<'a> {
@@ -43,6 +48,7 @@ pub(super) fn color_glyph_group(font: &Font, glyph: u32, foreground: Color) -> O
         frames: vec![Frame {
             group: Group::new(Transform::identity()),
             reach: Some(root),
+            margin: f32::from(font.metrics().raw_units_per_em) / EM_PER_MARGIN,
         }],
     };
     color_glyph.paint(&mut painter).ok()?;
@@ -103,6 +109,10 @@ fn intersection(a: Rect, b: Rect) -> Option<Rect> {
         a.right().min(b.right()),
         a.bottom().min(b.bottom()),
     )
+}
+
+fn outset(rect: Rect, by: f32) -> Option<Rect> {
+    Rect::from_ltrb(rect.left() - by, rect.top() - by, rect.right() + by, rect.bottom() + by)
 }
 
 fn from_matrix(m: skrifa::raw::types::Matrix<f32>) -> Transform {
@@ -166,12 +176,13 @@ impl Painter<'_> {
     }
 
     fn push(&mut self, group: Group, reach: Option<Rect>) {
-        self.frames.push(Frame { group, reach });
+        let margin = self.top().margin;
+        self.frames.push(Frame { group, reach, margin });
     }
 
     fn clipped(&mut self, path: Path) {
-        let reach = self.top().reach;
-        let bounds = path.compute_tight_bounds();
+        let Frame { reach, margin, .. } = *self.top();
+        let bounds = path.compute_tight_bounds().and_then(|b| outset(b, margin));
         let reach = reach.zip(bounds).and_then(|(a, b)| intersection(a, b));
         let mut group = Group::new(Transform::identity());
         let mut children = Group::new(Transform::identity());
@@ -198,11 +209,13 @@ impl Painter<'_> {
 impl PaintSink for Painter<'_> {
     fn push_transform(&mut self, transform: skrifa::raw::types::Matrix<f32>) {
         let ts = from_matrix(transform);
-        let reach = self
-            .top()
-            .reach
-            .and_then(|r| ts.invert().and_then(|inverse| r.transform(inverse)));
-        self.push(Group::new(ts), reach);
+        let inverse = ts.invert();
+        let Frame { reach, margin, .. } = *self.top();
+        let inside = |outer: Rect| inverse.and_then(|inverse| outer.transform(inverse));
+        self.push(Group::new(ts), reach.and_then(inside));
+        if let Some(scaled) = Rect::from_xywh(0.0, 0.0, margin, margin).and_then(inside) {
+            self.top().margin = scaled.width().max(scaled.height());
+        }
     }
 
     fn pop_transform(&mut self) {

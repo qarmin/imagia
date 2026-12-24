@@ -4,7 +4,7 @@
 use super::{
     filter,
     raster::{Budget, FillRule, IRect, Mask, PathBuilder, Pixmap, Rect, Transform, fill_mask},
-    render::{Renderer, object_bbox},
+    render::{Renderer, effect_box, limit_error},
     tree::Group,
 };
 use crate::{Error, Result};
@@ -58,6 +58,11 @@ impl Renderer {
         let Some(area) = limit.and_then(|l| wanted.intersect(&l)) else {
             return Ok(());
         };
+        let pixels = u64::from(area.width) * u64::from(area.height);
+        let kernels = group.filters.iter().map(|f| f.convolution_values()).sum::<u64>();
+        self.work
+            .spend_convolution(pixels.saturating_mul(kernels))
+            .map_err(limit_error)?;
         let mut layer = self.layer(area.width, area.height)?;
         let layer_ts = scaled.post_translate(-area.x as f32, -area.y as f32);
         let adjust = local
@@ -100,7 +105,7 @@ impl Renderer {
             self.layer_budget = budget;
             result
         });
-        let bbox = object_bbox(&group.children).and_then(|b| Rect::from_xywh(b.x, b.y, b.width, b.height));
+        let bbox = effect_box(&group.children);
         let mask = match drawn {
             Ok(()) => self.effect_mask(group, layer_ts, bbox, area.width, area.height),
             Err(e) => Err(e),

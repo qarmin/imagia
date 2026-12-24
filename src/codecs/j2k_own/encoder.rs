@@ -99,6 +99,9 @@ pub(crate) struct Profile {
 /// Coding a block costs far more than a thread start, so even a band of a few blocks is spread over the threads.
 const MIN_PARALLEL_BLOCKS: usize = 4;
 
+/// A tile (or a picture of tiles) with fewer samples is coded faster than threads start.
+const MIN_PARALLEL_SAMPLES: usize = 1 << 14;
+
 fn encode_band(
     plane: &dwt::Band<i32>,
     ht: bool,
@@ -340,264 +343,271 @@ pub(crate) fn encode_with(
     };
     let precinct_sizes = vec![(usize::from(precinct_exponent), usize::from(precinct_exponent)); levels + 1];
 
-    let encode_tile = |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize)| -> Result<Vec<Vec<u8>>> {
-        let level_origin = |l: usize| ((ox + (1 << l) - 1) >> l, (oy + (1 << l) - 1) >> l);
-        let parity_of = |l: usize| {
-            let (x, y) = level_origin(l);
-            (x & 1, y & 1)
-        };
-        let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = if step.is_none() {
-            let mut work: Vec<Vec<i32>> = planes
-                .iter()
-                .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
-                .collect();
-            if mct {
-                forward_rct(&mut work);
-            }
-            let work: Vec<Mutex<Vec<i32>>> = work.into_iter().map(Mutex::new).collect();
-            crate::threading::map_parallel(&work, threads, |cell| {
-                let mut guard = cell.lock();
-                let plane = &mut *guard;
-                {
-                    let (mut cw, mut ch) = (w, h);
-                    let mut details = Vec::new();
-                    for level in 0..levels {
-                        let parity = parity_of(level);
-                        dwt::forward_53_2d(plane, cw, ch, parity);
-                        let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
-                        details.push([hl, lh, hh]);
-                        cw = ll.w;
-                        ch = ll.h;
-                        *plane = ll.data;
+    let encode_tile =
+        |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize), threads: usize| -> Result<Vec<Vec<u8>>> {
+            let threads = if w * h * planes.len() < MIN_PARALLEL_SAMPLES {
+                1
+            } else {
+                threads
+            };
+            let level_origin = |l: usize| ((ox + (1 << l) - 1) >> l, (oy + (1 << l) - 1) >> l);
+            let parity_of = |l: usize| {
+                let (x, y) = level_origin(l);
+                (x & 1, y & 1)
+            };
+            let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = if step.is_none() {
+                let mut work: Vec<Vec<i32>> = planes
+                    .iter()
+                    .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
+                    .collect();
+                if mct {
+                    forward_rct(&mut work);
+                }
+                let work: Vec<Mutex<Vec<i32>>> = work.into_iter().map(Mutex::new).collect();
+                crate::threading::map_parallel(&work, threads, |cell| {
+                    let mut guard = cell.lock();
+                    let plane = &mut *guard;
+                    {
+                        let (mut cw, mut ch) = (w, h);
+                        let mut details = Vec::new();
+                        for level in 0..levels {
+                            let parity = parity_of(level);
+                            dwt::forward_53_2d(plane, cw, ch, parity);
+                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
+                            details.push([hl, lh, hh]);
+                            cw = ll.w;
+                            ch = ll.h;
+                            *plane = ll.data;
+                        }
+                        (
+                            dwt::Band {
+                                w: cw,
+                                h: ch,
+                                data: core::mem::take(plane),
+                            },
+                            details,
+                        )
                     }
-                    (
-                        dwt::Band {
+                })
+            } else {
+                let mut work: Vec<Vec<f32>> = planes
+                    .iter()
+                    .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
+                    .collect();
+                if mct {
+                    forward_ict(&mut work);
+                }
+                let quantise = |band: dwt::Band<f32>, index: usize| {
+                    let (e, m) = steps[index];
+                    let gain = gains[index];
+                    let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
+                    dwt::Band {
+                        w: band.w,
+                        h: band.h,
+                        data: band
+                            .data
+                            .iter()
+                            .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
+                            .collect(),
+                    }
+                };
+                let work: Vec<Mutex<Vec<f32>>> = work.into_iter().map(Mutex::new).collect();
+                crate::threading::map_parallel(&work, threads, |cell| {
+                    let mut guard = cell.lock();
+                    let plane = &mut *guard;
+                    {
+                        let (mut cw, mut ch) = (w, h);
+                        let mut details = Vec::new();
+                        for level in 0..levels {
+                            let parity = parity_of(level);
+                            dwt::forward_97_2d(plane, cw, ch, parity);
+                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
+                            let first = 1 + 3 * (levels - 1 - level);
+                            details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
+                            cw = ll.w;
+                            ch = ll.h;
+                            *plane = ll.data;
+                        }
+                        let ll = dwt::Band {
                             w: cw,
                             h: ch,
                             data: core::mem::take(plane),
-                        },
-                        details,
-                    )
-                }
-            })
-        } else {
-            let mut work: Vec<Vec<f32>> = planes
-                .iter()
-                .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
-                .collect();
-            if mct {
-                forward_ict(&mut work);
-            }
-            let quantise = |band: dwt::Band<f32>, index: usize| {
-                let (e, m) = steps[index];
-                let gain = gains[index];
-                let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
-                dwt::Band {
-                    w: band.w,
-                    h: band.h,
-                    data: band
-                        .data
-                        .iter()
-                        .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
-                        .collect(),
+                        };
+                        (quantise(ll, 0), details)
+                    }
+                })
+            };
+
+            let band_origin = |level: usize, orientation: Orientation| {
+                let (x, y) = level_origin(level);
+                match orientation {
+                    Orientation::Hl => (x >> 1, (y + 1) >> 1),
+                    Orientation::Lh => ((x + 1) >> 1, y >> 1),
+                    _ => (x >> 1, y >> 1),
                 }
             };
-            let work: Vec<Mutex<Vec<f32>>> = work.into_iter().map(Mutex::new).collect();
-            crate::threading::map_parallel(&work, threads, |cell| {
-                let mut guard = cell.lock();
-                let plane = &mut *guard;
-                {
-                    let (mut cw, mut ch) = (w, h);
-                    let mut details = Vec::new();
-                    for level in 0..levels {
-                        let parity = parity_of(level);
-                        dwt::forward_97_2d(plane, cw, ch, parity);
-                        let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
-                        let first = 1 + 3 * (levels - 1 - level);
-                        details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
-                        cw = ll.w;
-                        ch = ll.h;
-                        *plane = ll.data;
-                    }
-                    let ll = dwt::Band {
-                        w: cw,
-                        h: ch,
-                        data: core::mem::take(plane),
+            let tile_rect = (ox, oy, ox + w, oy + h);
+            let grid = ComponentGrid::new(tile_rect, (1, 1), levels, &precinct_sizes);
+            let block_exponents = |r: usize| {
+                let (ppx, ppy) = precinct_sizes[r];
+                let (band_x, band_y) = if r == 0 { (ppx, ppy) } else { (ppx - 1, ppy - 1) };
+                (cb_exp.min(band_x), cb_exp.min(band_y))
+            };
+            let measure = profile.rd_layers && layers > 1 && !ht;
+            let energy_of = |index: usize, level: usize, horizontal: bool, vertical: bool| {
+                measure.then(|| {
+                    let delta = if step.is_some() {
+                        let (e, m) = steps[index];
+                        f64::from(
+                            2f32.powi(i32::from(precision) + gains[index] as i32 - e as i32)
+                                * (1.0 + m as f32 / 2048.0),
+                        )
+                    } else {
+                        1.0
                     };
-                    (quantise(ll, 0), details)
+                    rd::band_energy(level, horizontal, vertical, step.is_none()) * delta * delta
+                })
+            };
+            let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
+            for (ll, details) in &decomposed {
+                let max_planes = max_planes_of;
+                let mut resolutions = Vec::with_capacity(levels + 1);
+                resolutions.push(vec![encode_band(
+                    ll,
+                    ht,
+                    refine,
+                    style,
+                    Orientation::Ll,
+                    max_planes(0),
+                    block_exponents(0).0,
+                    block_exponents(0).1,
+                    level_origin(levels),
+                    layers > 1 && !ht,
+                    energy_of(0, levels, false, false),
+                    threads,
+                )?]);
+                for (r, bands) in details.iter().rev().enumerate() {
+                    let first = 1 + 3 * r;
+                    let orientations = [Orientation::Hl, Orientation::Lh, Orientation::Hh];
+                    let mut encoded = Vec::new();
+                    for (k, band) in bands.iter().enumerate() {
+                        encoded.push(encode_band(
+                            band,
+                            ht,
+                            refine,
+                            style,
+                            orientations[k],
+                            max_planes(first + k),
+                            block_exponents(r + 1).0,
+                            block_exponents(r + 1).1,
+                            band_origin(levels - 1 - r, orientations[k]),
+                            layers > 1 && !ht,
+                            energy_of(first + k, levels - r, k != 1, k != 0),
+                            threads,
+                        )?);
+                    }
+                    resolutions.push(encoded);
                 }
-            })
-        };
-
-        let band_origin = |level: usize, orientation: Orientation| {
-            let (x, y) = level_origin(level);
-            match orientation {
-                Orientation::Hl => (x >> 1, (y + 1) >> 1),
-                Orientation::Lh => ((x + 1) >> 1, y >> 1),
-                _ => (x >> 1, y >> 1),
+                component_packets.push(resolutions);
             }
-        };
-        let tile_rect = (ox, oy, ox + w, oy + h);
-        let grid = ComponentGrid::new(tile_rect, (1, 1), levels, &precinct_sizes);
-        let block_exponents = |r: usize| {
-            let (ppx, ppy) = precinct_sizes[r];
-            let (band_x, band_y) = if r == 0 { (ppx, ppy) } else { (ppx - 1, ppy - 1) };
-            (cb_exp.min(band_x), cb_exp.min(band_y))
-        };
-        let measure = profile.rd_layers && layers > 1 && !ht;
-        let energy_of = |index: usize, level: usize, horizontal: bool, vertical: bool| {
-            measure.then(|| {
-                let delta = if step.is_some() {
-                    let (e, m) = steps[index];
-                    f64::from(
-                        2f32.powi(i32::from(precision) + gains[index] as i32 - e as i32) * (1.0 + m as f32 / 2048.0),
-                    )
-                } else {
-                    1.0
-                };
-                rd::band_energy(level, horizontal, vertical, step.is_none()) * delta * delta
-            })
-        };
-        let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
-        for (ll, details) in &decomposed {
-            let max_planes = max_planes_of;
-            let mut resolutions = Vec::with_capacity(levels + 1);
-            resolutions.push(vec![encode_band(
-                ll,
-                ht,
-                refine,
-                style,
-                Orientation::Ll,
-                max_planes(0),
-                block_exponents(0).0,
-                block_exponents(0).1,
-                level_origin(levels),
-                layers > 1 && !ht,
-                energy_of(0, levels, false, false),
-                threads,
-            )?]);
-            for (r, bands) in details.iter().rev().enumerate() {
-                let first = 1 + 3 * r;
-                let orientations = [Orientation::Hl, Orientation::Lh, Orientation::Hh];
-                let mut encoded = Vec::new();
-                for (k, band) in bands.iter().enumerate() {
-                    encoded.push(encode_band(
-                        band,
-                        ht,
-                        refine,
-                        style,
-                        orientations[k],
-                        max_planes(first + k),
-                        block_exponents(r + 1).0,
-                        block_exponents(r + 1).1,
-                        band_origin(levels - 1 - r, orientations[k]),
-                        layers > 1 && !ht,
-                        energy_of(first + k, levels - r, k != 1, k != 0),
-                        threads,
-                    )?);
-                }
-                resolutions.push(encoded);
-            }
-            component_packets.push(resolutions);
-        }
 
-        let precincts: Vec<Vec<Vec<Vec<BandBlocks>>>> = component_packets
-            .into_iter()
-            .map(|resolutions| {
-                resolutions
-                    .into_iter()
-                    .enumerate()
-                    .map(|(r, mut bands)| split_precincts(&mut bands, &grid.resolutions[r], r))
-                    .collect()
-            })
-            .collect();
-        let top_plane = precincts
-            .iter()
-            .flatten()
-            .flatten()
-            .flatten()
-            .flat_map(|band| band.blocks.iter().map(|b| b.numbps))
-            .max()
-            .unwrap_or(0);
-        let cutoffs = measure.then(|| {
-            let hulls: Vec<Vec<rd::HullPoint>> = precincts
+            let precincts: Vec<Vec<Vec<Vec<BandBlocks>>>> = component_packets
+                .into_iter()
+                .map(|resolutions| {
+                    resolutions
+                        .into_iter()
+                        .enumerate()
+                        .map(|(r, mut bands)| split_precincts(&mut bands, &grid.resolutions[r], r))
+                        .collect()
+                })
+                .collect();
+            let top_plane = precincts
                 .iter()
                 .flatten()
                 .flatten()
                 .flatten()
-                .flat_map(|band| band.blocks.iter())
-                .map(|block| rd::hull(block, style))
+                .flat_map(|band| band.blocks.iter().map(|b| b.numbps))
+                .max()
+                .unwrap_or(0);
+            let cutoffs = measure.then(|| {
+                let hulls: Vec<Vec<rd::HullPoint>> = precincts
+                    .iter()
+                    .flatten()
+                    .flatten()
+                    .flatten()
+                    .flat_map(|band| band.blocks.iter())
+                    .map(|block| rd::hull(block, style))
+                    .collect();
+                rd::thresholds(&hulls, layers)
+            });
+            let mut states: Vec<Vec<Vec<Vec<BandState>>>> = precincts
+                .into_iter()
+                .map(|resolutions| {
+                    resolutions
+                        .into_iter()
+                        .map(|precincts| {
+                            precincts
+                                .into_iter()
+                                .map(|bands| {
+                                    bands
+                                        .into_iter()
+                                        .map(|b| {
+                                            BandState::new(
+                                                b,
+                                                layers,
+                                                top_plane,
+                                                if ht { t1::STYLE_HT } else { style },
+                                                cutoffs.as_deref(),
+                                            )
+                                        })
+                                        .collect()
+                                })
+                                .collect()
+                        })
+                        .collect()
+                })
                 .collect();
-            rd::thresholds(&hulls, layers)
-        });
-        let mut states: Vec<Vec<Vec<Vec<BandState>>>> = precincts
-            .into_iter()
-            .map(|resolutions| {
-                resolutions
-                    .into_iter()
-                    .map(|precincts| {
-                        precincts
-                            .into_iter()
-                            .map(|bands| {
-                                bands
-                                    .into_iter()
-                                    .map(|b| {
-                                        BandState::new(
-                                            b,
-                                            layers,
-                                            top_plane,
-                                            if ht { t1::STYLE_HT } else { style },
-                                            cutoffs.as_deref(),
-                                        )
-                                    })
-                                    .collect()
-                            })
-                            .collect()
-                    })
+            let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
+            let grids = vec![grid; component_count];
+            let sequence = volume_order(
+                order,
+                0..resolution_count,
+                0..component_count,
+                layer_count,
+                tile_rect,
+                &grids,
+            );
+            let boundary_key = |&(layer, r, _, _): &(usize, usize, usize, usize)| match profile.tile_split {
+                TilePartSplit::Even => 0,
+                TilePartSplit::Resolution => r,
+                TilePartSplit::Layer => layer,
+            };
+            let cuts: Vec<usize> = if profile.tile_split == TilePartSplit::Even {
+                let parts = (profile.tile_parts.clamp(1, 255) as usize).min(sequence.len().max(1));
+                let per_part = sequence.len().div_ceil(parts).max(1);
+                (per_part..sequence.len()).step_by(per_part).collect()
+            } else {
+                (1..sequence.len())
+                    .filter(|&i| boundary_key(&sequence[i]) != boundary_key(&sequence[i - 1]))
                     .collect()
-            })
-            .collect();
-        let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
-        let grids = vec![grid; component_count];
-        let sequence = volume_order(
-            order,
-            0..resolution_count,
-            0..component_count,
-            layer_count,
-            tile_rect,
-            &grids,
-        );
-        let boundary_key = |&(layer, r, _, _): &(usize, usize, usize, usize)| match profile.tile_split {
-            TilePartSplit::Even => 0,
-            TilePartSplit::Resolution => r,
-            TilePartSplit::Layer => layer,
+            };
+            if cuts.len() >= MAX_TILE_PARTS {
+                return Err(Error::InvalidArgument(
+                    "this progression order and split need more than 255 tile-parts per tile".into(),
+                ));
+            }
+            let packets: Vec<Vec<u8>> = sequence
+                .into_iter()
+                .map(|(layer, r, c, k)| packet(&mut states[c][r][k], layer, if ht { t1::STYLE_HT } else { style }))
+                .collect();
+            let mut parts = Vec::with_capacity(cuts.len() + 1);
+            let mut start = 0;
+            for end in cuts.into_iter().chain(core::iter::once(packets.len())) {
+                parts.push(packets[start..end].concat());
+                start = end;
+            }
+            Ok(parts)
         };
-        let cuts: Vec<usize> = if profile.tile_split == TilePartSplit::Even {
-            let parts = (profile.tile_parts.clamp(1, 255) as usize).min(sequence.len().max(1));
-            let per_part = sequence.len().div_ceil(parts).max(1);
-            (per_part..sequence.len()).step_by(per_part).collect()
-        } else {
-            (1..sequence.len())
-                .filter(|&i| boundary_key(&sequence[i]) != boundary_key(&sequence[i - 1]))
-                .collect()
-        };
-        if cuts.len() >= MAX_TILE_PARTS {
-            return Err(Error::InvalidArgument(
-                "this progression order and split need more than 255 tile-parts per tile".into(),
-            ));
-        }
-        let packets: Vec<Vec<u8>> = sequence
-            .into_iter()
-            .map(|(layer, r, c, k)| packet(&mut states[c][r][k], layer, if ht { t1::STYLE_HT } else { style }))
-            .collect();
-        let mut parts = Vec::with_capacity(cuts.len() + 1);
-        let mut start = 0;
-        for end in cuts.into_iter().chain(core::iter::once(packets.len())) {
-            parts.push(packets[start..end].concat());
-            start = end;
-        }
-        Ok(parts)
-    };
 
     let tile = profile.tile as usize;
     let (tw, th) = if tile == 0 { (w, h) } else { (tile, tile) };
@@ -610,26 +620,34 @@ pub(crate) fn encode_with(
     if tiles_x * tiles_y > 65535 {
         return Err(Error::InvalidArgument("more than 65535 JPEG 2000 tiles".into()));
     }
-    let mut tile_data = Vec::with_capacity(tiles_x * tiles_y);
-    for ty in 0..tiles_y {
-        for tx in 0..tiles_x {
-            let (x0, y0) = (tx * tw, ty * th);
-            let (cw, ch) = (tw.min(w - x0), th.min(h - y0));
-            let region: Vec<Vec<u16>> = if tiles_x * tiles_y == 1 {
-                planes.to_vec()
-            } else {
-                planes
-                    .iter()
-                    .map(|plane| {
-                        (y0..y0 + ch)
-                            .flat_map(|y| plane[y * w + x0..y * w + x0 + cw].iter().copied())
-                            .collect()
-                    })
-                    .collect()
-            };
-            tile_data.push(encode_tile(&region, cw, ch, (x0, y0))?);
-        }
-    }
+    let positions: Vec<(usize, usize)> = (0..tiles_y)
+        .flat_map(|ty| (0..tiles_x).map(move |tx| (tx, ty)))
+        .collect();
+    let budget = if w * h * planes.len() < MIN_PARALLEL_SAMPLES {
+        1
+    } else {
+        crate::threading::resolve(threads)
+    };
+    let (tile_threads, inner_threads) = crate::threading::split_budget(budget, positions.len());
+    let tile_data = crate::threading::map_parallel(&positions, tile_threads, |&(tx, ty)| {
+        let (x0, y0) = (tx * tw, ty * th);
+        let (cw, ch) = (tw.min(w - x0), th.min(h - y0));
+        let region: Vec<Vec<u16>> = if positions.len() == 1 {
+            planes.to_vec()
+        } else {
+            planes
+                .iter()
+                .map(|plane| {
+                    (y0..y0 + ch)
+                        .flat_map(|y| plane[y * w + x0..y * w + x0 + cw].iter().copied())
+                        .collect()
+                })
+                .collect()
+        };
+        encode_tile(&region, cw, ch, (x0, y0), inner_threads)
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>>>()?;
 
     let mut out = vec![0xFF, 0x4F];
     let mut siz = if ht { vec![0x40, 0] } else { vec![0, 0] };

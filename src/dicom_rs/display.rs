@@ -48,10 +48,22 @@ fn number(obj: &InMemDicomObject, tag: Tag) -> Option<f64> {
 
 fn lut(descriptor: Option<Vec<i32>>, data: Option<Vec<u16>>) -> Option<Lut> {
     let descriptor = descriptor.filter(|d| d.len() == LUT_DESCRIPTOR_VALUES)?;
+    let bits = u8::try_from(descriptor[2]).ok()?;
+    let data = data.filter(|d| !d.is_empty())?;
+    let entries = Palette::entries(descriptor[0] as u16);
+    // entries of 8 bits are stored two to a word, the first one in the low byte (PS3.3 C.7.6.3.1.6)
+    let packed = bits <= 8 && entries > 1 && data.len() == entries.div_ceil(2);
     Some(Lut {
         first: descriptor[1],
-        bits: u8::try_from(descriptor[2]).ok()?,
-        data: data.filter(|d| !d.is_empty())?,
+        bits,
+        data: if packed {
+            data.iter()
+                .flat_map(|word| word.to_le_bytes().map(u16::from))
+                .take(entries)
+                .collect()
+        } else {
+            data
+        },
     })
 }
 
@@ -155,7 +167,7 @@ pub fn display_frame(obj: &DefaultDicomObject, index: u32) -> Result<Image> {
 }
 
 /// Frame `index` for display with `display` instead of the dataset's window: a PALETTE COLOR frame is expanded through
-/// the dataset's palette, a gray frame of more than 8 bits (or MONOCHROME1) windowed to 8 bits, colour returned as is.
+/// the dataset's palette, a gray frame windowed to 8 bits (one of up to 8 unsigned bits without a window and MONOCHROME1 stays as stored), colour returned as is.
 pub fn display_frame_with(obj: &DefaultDicomObject, index: u32, display: &Display) -> Result<Image> {
     let image = decode_object_frame(obj, index)?;
     if image.color() != ColorType::Gray {
@@ -165,8 +177,13 @@ pub fn display_frame_with(obj: &DefaultDicomObject, index: u32, display: &Displa
         let palette = palette(obj).ok_or_else(|| Error::corrupt("dicom", "PALETTE COLOR without its lookup tables"))?;
         return palette.apply(&image);
     }
-    if image.bits() > 8 || display.photometric == Photometric::Monochrome1 {
-        return to_8bit(&image, display);
+    let shown_as_stored = image.bits() <= 8
+        && !display.signed
+        && display.voi == Voi::Auto
+        && display.photometric != Photometric::Monochrome1;
+    if shown_as_stored {
+        Ok(image)
+    } else {
+        to_8bit(&image, display)
     }
-    Ok(image)
 }

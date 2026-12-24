@@ -19,6 +19,20 @@ fn picture() -> Image {
     Image::from_u8(SIZE as u32, SIZE as u32, ColorType::Rgb, data).unwrap()
 }
 
+fn shallow_waves() -> Image {
+    const SIDE: usize = 640;
+    let mut data = Vec::with_capacity(SIDE * SIDE * 3);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            for c in 0..3 {
+                let wave = (x as f32 * 0.013 + c as f32).sin() * (y as f32 * 0.017).cos();
+                data.push((120.0 + 40.0 * wave) as u8);
+            }
+        }
+    }
+    Image::from_u8(SIDE as u32, SIDE as u32, ColorType::Rgb, data).unwrap()
+}
+
 fn psnr(a: &[u8], b: &[u8]) -> f64 {
     let mse = a
         .iter()
@@ -50,6 +64,19 @@ fn higher_quality_lowers_the_error() {
     assert!(error(90) > error(50) + 2.0);
 }
 
+/// A macroblock marked as skipped has to be one that the encoder predicts from as empty, otherwise the error adds up
+/// over the picture.
+#[test]
+fn low_quality_does_not_drift_away_from_the_source() {
+    for (quality, least) in [(0, 30.0), (10, 31.0), (25, 34.0), (40, 36.0), (55, 39.0)] {
+        let source = shallow_waves();
+        let file = source.encode(Encode::WebpLossy { quality }).unwrap();
+        let decoded = Decode::new(&file).run().unwrap().to_color(ColorType::Rgb);
+        let db = psnr(source.as_u8().unwrap(), decoded.as_u8().unwrap());
+        assert!(db > least, "quality {quality}: {db} dB");
+    }
+}
+
 #[test]
 fn odd_sizes_and_alpha_round_trip() {
     for (w, h) in [(1usize, 1usize), (3, 17), (16, 16), (17, 5), (33, 31), (64, 1)] {
@@ -62,6 +89,25 @@ fn odd_sizes_and_alpha_round_trip() {
             let file = source.encode(Encode::WebpLossy { quality: 80 }).unwrap();
             let decoded = Decode::new(&file).run().unwrap();
             assert_eq!((decoded.width(), decoded.height()), (w as u32, h as u32), "{w}x{h}");
+        }
+    }
+}
+
+#[test]
+fn the_last_macroblock_keeps_its_brightness() {
+    const TOLERANCE: u8 = 6;
+    for (w, h) in [(1, 1), (7, 5), (16, 16), (65, 33)] {
+        for level in [0, 40, 200, 255] {
+            for quality in [5, 50, 100] {
+                let source = Image::filled(w, h, 8, ColorType::Rgb, &[u16::from(level); 3]).unwrap();
+                let file = source.encode(Encode::WebpLossy { quality }).unwrap();
+                let decoded = Decode::new(&file).run().unwrap().to_color(ColorType::Rgb);
+                let worst = decoded.as_u8().unwrap().iter().map(|v| v.abs_diff(level)).max();
+                assert!(
+                    worst <= Some(TOLERANCE),
+                    "{w}x{h}, level {level}, quality {quality}: {worst:?}"
+                );
+            }
         }
     }
 }

@@ -4,7 +4,7 @@ use super::{
     headers::CustomTransformData,
     upsample_tables::{UP2, UP4, UP8},
 };
-use crate::threading::map_parallel;
+use crate::{prelude::*, threading::map_parallel};
 
 const PAD: usize = 2;
 

@@ -4,6 +4,8 @@
 pub mod artstudio;
 #[cfg(feature = "astc")]
 pub mod astc;
+#[cfg(any(feature = "degas", feature = "neochrome"))]
+mod atari;
 #[cfg(feature = "avs")]
 pub mod avs;
 #[cfg(feature = "biorad")]

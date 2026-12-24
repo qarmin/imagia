@@ -90,9 +90,7 @@ impl Image {
     /// Fast approximation of [`Image::gaussian_blur`] by three box blurs (running sums, time independent of `sigma`).
     /// Differs from the exact kernel by a few levels at most; the alpha channel is left as it is.
     pub fn fast_blur(&self, sigma: f32) -> Result<Self> {
-        if sigma <= 0.0 || sigma.is_nan() {
-            return Err(crate::Error::InvalidArgument("sigma must be positive".into()));
-        }
+        super::filter::check_sigma(sigma)?;
         let (w, h, c) = (self.width() as usize, self.height() as usize, self.channels());
         self.blur_planes(|source| {
             Ok(box_radii(sigma)

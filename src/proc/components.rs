@@ -211,7 +211,7 @@ fn trace_regions(labels: &[u32], w: usize, h: usize, count: u32) -> Vec<Contour>
         let start = ((i % w) as isize, (i / w) as isize);
         let mut points = vec![(start.0 as usize, start.1 as usize)];
         let (mut cur, mut back) = (start, (start.0 - 1, start.1));
-        let mut second = None;
+        let mut second: Option<(isize, isize)> = None;
         let limit = 4 * w * h + 8;
         'trace: for _ in 0..limit {
             let from = dir_index(back.0 - cur.0, back.1 - cur.1);
@@ -220,7 +220,9 @@ fn trace_regions(labels: &[u32], w: usize, h: usize, count: u32) -> Vec<Contour>
                 let idx = (from + k) % 8;
                 let n = (cur.0 + DIRS[idx].0, cur.1 + DIRS[idx].1);
                 if at(n.0, n.1, label) {
-                    if n == start && second.is_some() {
+                    // the start pixel may join several branches, so only repeating the first step ends the contour
+                    if cur == start && second == Some(n) {
+                        points.pop();
                         break 'trace;
                     }
                     second.get_or_insert(n);

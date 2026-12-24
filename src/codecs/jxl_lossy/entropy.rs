@@ -6,6 +6,7 @@ use super::{
     ans_enc::{self, Table},
     bits::BitSink,
 };
+use crate::prelude::*;
 
 const SPLIT: u32 = 4;
 const MSB: u32 = 2;

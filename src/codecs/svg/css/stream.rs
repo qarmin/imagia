@@ -3,13 +3,15 @@
 
 use core::str;
 
-use super::{Error, TextPos};
+use super::Error;
+
+pub(super) const ESCAPE: char = '\\';
+pub(super) const MAX_HEX_DIGITS: usize = 6;
 
 trait CssCharExt {
     fn is_name_start(&self) -> bool;
     fn is_name_char(&self) -> bool;
     fn is_non_ascii(&self) -> bool;
-    fn is_escape(&self) -> bool;
 }
 
 impl CssCharExt for char {
@@ -17,7 +19,7 @@ impl CssCharExt for char {
     fn is_name_start(&self) -> bool {
         match *self {
             '_' | 'a'..='z' | 'A'..='Z' => true,
-            _ => self.is_non_ascii() || self.is_escape(),
+            _ => self.is_non_ascii(),
         }
     }
 
@@ -25,19 +27,13 @@ impl CssCharExt for char {
     fn is_name_char(&self) -> bool {
         match *self {
             '_' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '-' => true,
-            _ => self.is_non_ascii() || self.is_escape(),
+            _ => self.is_non_ascii(),
         }
     }
 
     #[inline]
     fn is_non_ascii(&self) -> bool {
-        *self as u32 > 237
-    }
-
-    #[inline]
-    fn is_escape(&self) -> bool {
-        // TODO: this
-        false
+        !self.is_ascii()
     }
 }
 
@@ -66,11 +62,6 @@ impl<'a> Stream<'a> {
     #[inline]
     pub fn pos(&self) -> usize {
         self.pos
-    }
-
-    #[inline]
-    pub fn jump_to_end(&mut self) {
-        self.pos = self.end;
     }
 
     #[inline]
@@ -109,11 +100,7 @@ impl<'a> Stream<'a> {
 
     pub fn consume_byte(&mut self, c: u8) -> Result<(), Error> {
         if self.curr_byte()? != c {
-            return Err(Error::InvalidByte {
-                expected: c,
-                actual: self.curr_byte()?,
-                pos: self.gen_text_pos(),
-            });
+            return Err(Error::InvalidByte);
         }
 
         self.advance(1);
@@ -185,6 +172,70 @@ impl<'a> Stream<'a> {
         Ok(())
     }
 
+    /// Skips one character of a name, or an escape: `\\` and a character, or up to six hexadecimal digits and a space.
+    fn skip_name_char(&mut self, allowed: impl Fn(&char) -> bool) -> bool {
+        let mut chars = self.chars();
+        let length = match (chars.next(), chars.next()) {
+            (Some(ESCAPE), Some(digit)) if digit.is_ascii_hexdigit() => {
+                let digits = self
+                    .chars()
+                    .skip(1)
+                    .take(MAX_HEX_DIGITS)
+                    .take_while(char::is_ascii_hexdigit)
+                    .count();
+                let space = self.chars().nth(1 + digits).is_some_and(|c| c.is_ascii_whitespace());
+                1 + digits + usize::from(space)
+            }
+            (Some(ESCAPE), Some(next)) if next != '\n' => ESCAPE.len_utf8() + next.len_utf8(),
+            (Some(c), _) if allowed(&c) => c.len_utf8(),
+            _ => return false,
+        };
+        self.advance(length);
+        true
+    }
+
+    /// Moves to the first of `stops` outside brackets, strings and comments, or to the `}` that ends the enclosing block.
+    pub fn skip_to(&mut self, stops: &[u8]) {
+        let (mut braces, mut brackets) = (0usize, 0usize);
+        while !self.at_end() {
+            let byte = self.curr_byte_unchecked();
+            if braces + brackets == 0 && stops.contains(&byte) || braces == 0 && byte == b'}' {
+                return;
+            }
+            match byte {
+                b'(' | b'[' => brackets += 1,
+                b')' | b']' => brackets = brackets.saturating_sub(1),
+                b'{' => braces += 1,
+                b'}' => {
+                    braces -= 1;
+                    brackets = 0;
+                }
+                _ => {}
+            }
+            self.skip_unit();
+        }
+    }
+
+    /// Skips a comment, a string, an escape or one byte.
+    pub fn skip_unit(&mut self) {
+        let start = self.pos;
+        let skipped = match self.curr_byte_unchecked() {
+            b'/' if self.next_byte() == Ok(b'*') => {
+                let _ = self.skip_comment();
+                return;
+            }
+            b'"' | b'\'' => self.consume_string().is_ok(),
+            b'\\' => {
+                self.pos = (self.pos + 2).min(self.end);
+                true
+            }
+            _ => false,
+        };
+        if !skipped {
+            self.pos = start + 1;
+        }
+    }
+
     pub fn consume_ident(&mut self) -> Result<&'a str, Error> {
         let start = self.pos();
 
@@ -197,25 +248,13 @@ impl<'a> Stream<'a> {
             self.advance(1);
         }
 
-        let mut iter = self.chars();
-        if !custom_property && let Some(c) = iter.next() {
-            if c.is_name_start() {
-                self.advance(c.len_utf8());
-            } else {
-                return Err(Error::InvalidIdent(self.gen_text_pos_from(start)));
-            }
+        if !custom_property && !self.at_end() && !self.skip_name_char(CssCharExt::is_name_start) {
+            return Err(Error::InvalidIdent);
         }
-
-        for c in iter {
-            if c.is_name_char() {
-                self.advance(c.len_utf8());
-            } else {
-                break;
-            }
-        }
+        while self.skip_name_char(CssCharExt::is_name_char) {}
 
         if start == self.pos() {
-            return Err(Error::InvalidIdent(self.gen_text_pos_from(start)));
+            return Err(Error::InvalidIdent);
         }
 
         let name = self.slice_back(start);
@@ -226,24 +265,17 @@ impl<'a> Stream<'a> {
         // Check for opening quote.
         let quote = self.curr_byte()?;
         if quote == b'\'' || quote == b'"' {
-            let mut prev = quote;
             self.advance(1);
 
             let start = self.pos();
 
             while !self.at_end() {
                 let curr = self.curr_byte_unchecked();
-
-                // Advance until the closing quote.
                 if curr == quote {
-                    // Check for escaped quote.
-                    if prev != b'\\' {
-                        break;
-                    }
+                    break;
                 }
-
-                prev = curr;
-                self.advance(1);
+                let escaped = curr == b'\\' && self.next_byte().is_ok();
+                self.advance(if escaped { 2 } else { 1 });
             }
 
             let value = self.slice_back(start);
@@ -258,10 +290,7 @@ impl<'a> Stream<'a> {
     }
 
     pub fn skip_comment(&mut self) -> Result<(), Error> {
-        let start = self.pos();
-        self.skip_comment_impl()
-            .map_err(|_| Error::InvalidComment(self.gen_text_pos_from(start)))?;
-        Ok(())
+        self.skip_comment_impl().map_err(|_| Error::InvalidComment)
     }
 
     fn skip_comment_impl(&mut self) -> Result<(), Error> {
@@ -280,42 +309,5 @@ impl<'a> Stream<'a> {
         self.consume_byte(b'*')?;
         self.consume_byte(b'/')?;
         Ok(())
-    }
-
-    #[inline(never)]
-    pub fn gen_text_pos(&self) -> TextPos {
-        let row = Self::calc_curr_row(self.text, self.pos);
-        let col = Self::calc_curr_col(self.text, self.pos);
-        TextPos::new(row, col)
-    }
-
-    #[inline(never)]
-    pub fn gen_text_pos_from(&self, pos: usize) -> TextPos {
-        let mut s = *self;
-        s.pos = core::cmp::min(pos, self.text.len());
-        s.gen_text_pos()
-    }
-
-    fn calc_curr_row(text: &str, end: usize) -> u32 {
-        let mut row = 1;
-        for c in &text.as_bytes()[..end] {
-            if *c == b'\n' {
-                row += 1;
-            }
-        }
-
-        row
-    }
-
-    fn calc_curr_col(text: &str, end: usize) -> u32 {
-        let mut col = 1;
-        for c in text.get(..end).unwrap_or_default().chars().rev() {
-            if c == '\n' {
-                break;
-            }
-            col += 1;
-        }
-
-        col
     }
 }

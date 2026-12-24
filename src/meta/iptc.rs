@@ -33,7 +33,8 @@ impl Iptc {
     /// Reads the datasets of an IIM block (the content of the Photoshop resource 0x0404 or of the TIFF tag 0x83BB).
     pub fn parse(mut bytes: &[u8]) -> Result<Self> {
         let mut datasets = Vec::new();
-        while !bytes.is_empty() {
+        // TIFF files pad the block with zeros to whole 32-bit words.
+        while bytes.iter().any(|&b| b != 0) {
             let [marker, record, number, hi, lo, rest @ ..] = bytes else {
                 return Err(Error::corrupt(CODEC, "truncated dataset header").with_kind(crate::ErrorKind::Truncated));
             };
@@ -212,7 +213,16 @@ mod edit {
             Ok(())
         }
 
+        /// Marks the texts as UTF-8 and converts those that are not yet.
         fn ensure_utf8(&mut self) {
+            for d in &mut self.datasets {
+                if d.record == 2
+                    && NAMES.iter().any(|&(n, _, _)| n == d.number)
+                    && core::str::from_utf8(&d.data).is_err()
+                {
+                    d.data = d.text().into_bytes();
+                }
+            }
             match self.datasets.iter_mut().find(|d| d.record == 1 && d.number == 90) {
                 Some(d) => d.data = UTF8_ESCAPE.to_vec(),
                 None => self.datasets.insert(
@@ -254,12 +264,15 @@ pub(super) struct Photoshop {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Resource {
+    signature: [u8; 4],
     id: u16,
     name: Vec<u8>,
     data: Vec<u8>,
 }
 
 const IPTC_RESOURCE: u16 = 0x0404;
+/// Photoshop itself, `PhotoDeluxe`, `ImageReady` and the plug-ins that share the resource section.
+pub(crate) const RESOURCE_SIGNATURES: [&[u8; 4]; 5] = [b"8BIM", b"MeSa", b"PHUT", b"AgHg", b"DCSR"];
 
 impl Photoshop {
     pub(super) fn empty() -> Self {
@@ -274,8 +287,8 @@ impl Photoshop {
         let mut iptc = Iptc::default();
         let bad = || Error::corrupt(CODEC, "malformed Photoshop resource block");
         while !bytes.is_empty() {
-            let (sig, rest) = bytes.split_at_checked(4).ok_or_else(bad)?;
-            if sig != b"8BIM" {
+            let (&signature, rest) = bytes.split_first_chunk::<4>().ok_or_else(bad)?;
+            if !RESOURCE_SIGNATURES.contains(&&signature) {
                 return Err(bad());
             }
             let (&id_hi, rest) = rest.split_first().ok_or_else(bad)?;
@@ -286,12 +299,13 @@ impl Photoshop {
             let (size, rest) = rest.split_at_checked(4).ok_or_else(bad)?;
             let size = u32::from_be_bytes(size.try_into().map_err(|_| bad())?) as usize;
             let (data, rest) = rest.split_at_checked(size).ok_or_else(bad)?;
-            let rest = rest.get(size & 1..).ok_or_else(bad)?;
+            let rest = rest.get(size & 1..).unwrap_or_default();
             let id = u16::from_be_bytes([id_hi, id_lo]);
             if id == IPTC_RESOURCE && iptc.is_empty() {
                 iptc = Iptc::parse(data)?;
             }
             resources.push(Resource {
+                signature,
                 id,
                 name: name[..usize::from(name_len)].to_vec(),
                 data: data.to_vec(),
@@ -305,8 +319,8 @@ impl Photoshop {
         let mut out = Vec::new();
         let mut written_iptc = false;
         let iptc = self.iptc.to_bytes();
-        let put = |out: &mut Vec<u8>, id: u16, name: &[u8], data: &[u8]| {
-            out.extend_from_slice(b"8BIM");
+        let put = |out: &mut Vec<u8>, signature: [u8; 4], id: u16, name: &[u8], data: &[u8]| {
+            out.extend_from_slice(&signature);
             out.extend_from_slice(&id.to_be_bytes());
             out.push(name.len() as u8);
             out.extend_from_slice(name);
@@ -322,15 +336,15 @@ impl Photoshop {
         for r in &self.resources {
             if r.id == IPTC_RESOURCE {
                 if !written_iptc && !iptc.is_empty() {
-                    put(&mut out, r.id, &r.name, &iptc);
+                    put(&mut out, r.signature, r.id, &r.name, &iptc);
                 }
                 written_iptc = true;
             } else {
-                put(&mut out, r.id, &r.name, &r.data);
+                put(&mut out, r.signature, r.id, &r.name, &r.data);
             }
         }
         if !written_iptc && !iptc.is_empty() {
-            put(&mut out, IPTC_RESOURCE, b"", &iptc);
+            put(&mut out, *b"8BIM", IPTC_RESOURCE, b"", &iptc);
         }
         out
     }

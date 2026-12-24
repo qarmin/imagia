@@ -25,7 +25,11 @@ pub(super) fn shift_chunk_offsets(
             let count_at = child.body().start + FULL_BOX_HEADER;
             let count = be(bytes, count_at, COUNT_SIZE).ok_or_else(|| corrupt("truncated chunk offset table"))?;
             let first = count_at + COUNT_SIZE;
-            for i in 0..usize::try_from(count).map_err(|_| corrupt("chunk offset table too large"))? {
+            let count = usize::try_from(count)
+                .ok()
+                .filter(|&count| count <= child.end.saturating_sub(first) / entry)
+                .ok_or_else(|| corrupt("chunk offset table too large"))?;
+            for i in 0..count {
                 let at = first + i * entry;
                 let old = be(bytes, at, entry).ok_or_else(|| corrupt("truncated chunk offset table"))?;
                 let new = shift(old)?;

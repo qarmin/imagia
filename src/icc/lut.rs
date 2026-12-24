@@ -1,5 +1,5 @@
 //! Lookup-table ICC profiles for one-channel (gray), three-channel (RGB) or four-channel (CMYK) input: `A2B0` (or `A2B1`) of type `mft1` (lut8), `mft2` (lut16) or
-//! `mAB ` (lutAtoB), evaluated with multilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
+//! `mAB ` (lutAtoB), evaluated with tetrahedral (RGB) or multilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
 
 use super::{CODEC, Curve, be32, curve, fixed};
 use crate::{Error, Result, prelude::*};
@@ -44,7 +44,7 @@ pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<C
             .get(at..)
             .ok_or_else(|| Error::corrupt(CODEC, "curve outside the tag"))?;
         let len = match body.get(..4) {
-            Some(b"curv") => 12 + 2 * be32(body, 8)? as usize,
+            Some(b"curv") => (be32(body, 8)? as usize).saturating_mul(2).saturating_add(12),
             Some(b"para") => {
                 let kind = short(body, 8)?;
                 12 + 4 * [1, 3, 4, 5, 7]
@@ -65,7 +65,7 @@ pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<C
 /// The CLUT of a `lutAtoB` or `lutBtoA` tag at `clut_at`: the grid points per input and the samples scaled to 0..1.
 pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize) -> Result<(Vec<usize>, Vec<f32>)> {
     let points = d
-        .get(clut_at..clut_at + 20)
+        .get(clut_at..clut_at.saturating_add(20))
         .ok_or_else(|| Error::corrupt(CODEC, "short CLUT").with_kind(crate::ErrorKind::Truncated))?;
     let grid: Vec<usize> = points[..inputs].iter().map(|&g| usize::from(g)).collect();
     if grid.iter().any(|&g| g < 2) {
@@ -77,7 +77,8 @@ pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize)
         .try_fold(outputs, |n, &g| n.checked_mul(g))
         .ok_or_else(|| Error::corrupt(CODEC, "CLUT size"))?;
     let raw = d
-        .get(clut_at + 20..clut_at + 20 + count * usize::from(precision))
+        .get(clut_at + 20..)
+        .and_then(|rest| rest.get(..count.checked_mul(usize::from(precision))?))
         .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
     let clut = match precision {
         1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
@@ -92,40 +93,69 @@ pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize)
     Ok((grid, clut))
 }
 
-/// Multilinear interpolation in a CLUT of `grid.len()` inputs and `outputs` (at most four) outputs.
-pub(super) fn interpolate(grid: &[usize], clut: &[f32], outputs: usize, v: &[f64]) -> [f64; MAX_INPUTS] {
+/// How the nodes around a colour are weighted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Interpolation {
+    Multilinear,
+    /// Along the diagonal of the cell: for RGB and XYZ inputs, whose grays lie on it and stay neutral in a small grid.
+    Tetrahedral,
+}
+
+const DIAGONAL_GRAY_INPUTS: usize = 3;
+
+/// Interpolation in a CLUT of `grid.len()` inputs and `outputs` (at most four) outputs.
+pub(super) fn interpolate(
+    grid: &[usize],
+    clut: &[f32],
+    outputs: usize,
+    v: &[f64],
+    interpolation: Interpolation,
+) -> [f64; MAX_INPUTS] {
     let n = grid.len();
     let mut base = 0;
-    let mut steps = [0usize; MAX_INPUTS];
-    let mut frac = [0f64; MAX_INPUTS];
+    let mut axes = [(0f64, 0usize); MAX_INPUTS];
     let mut stride = outputs;
     for i in (0..n).rev() {
         let g = grid[i];
         // non-negative after the clamp, so the cast floors
         let pos = v[i].clamp(0.0, 1.0) * (g - 1) as f64;
         let lo = (pos as usize).min(g - 2);
-        frac[i] = pos - lo as f64;
         base += lo * stride;
-        steps[i] = stride;
+        axes[i] = (pos - lo as f64, stride);
         stride *= g;
     }
+    let axes = &mut axes[..n];
     let mut out = [0f64; MAX_INPUTS];
-    for corner in 0..1usize << n {
-        let mut weight = 1.0;
-        let mut index = base;
-        for i in 0..n {
-            if (corner >> i) & 1 == 1 {
-                weight *= frac[i];
-                index += steps[i];
-            } else {
-                weight *= 1.0 - frac[i];
+    let mut add = |weight: f64, index: usize| {
+        if weight != 0.0 {
+            for (slot, &value) in out.iter_mut().zip(&clut[index..index + outputs]) {
+                *slot += weight * f64::from(value);
             }
         }
-        if weight == 0.0 {
-            continue;
+    };
+    if interpolation == Interpolation::Tetrahedral {
+        axes.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        let mut index = base;
+        let mut above = 1.0;
+        for &(frac, step) in axes.iter() {
+            add(above - frac, index);
+            above = frac;
+            index += step;
         }
-        for (o, slot) in out.iter_mut().enumerate().take(outputs) {
-            *slot += weight * f64::from(clut[index + o]);
+        add(above, index);
+    } else {
+        for corner in 0..1usize << n {
+            let mut weight = 1.0;
+            let mut index = base;
+            for (i, &(frac, step)) in axes.iter().enumerate() {
+                if (corner >> i) & 1 == 1 {
+                    weight *= frac;
+                    index += step;
+                } else {
+                    weight *= 1.0 - frac;
+                }
+            }
+            add(weight, index);
         }
     }
     out
@@ -175,7 +205,8 @@ impl Lut {
         let read = |count: usize, at: &mut usize| -> Result<Vec<f32>> {
             let size = if wide { 2 } else { 1 };
             let raw = d
-                .get(*at..*at + count * size)
+                .get(*at..)
+                .and_then(|rest| rest.get(..count.checked_mul(size)?))
                 .ok_or_else(|| Error::corrupt(CODEC, "lookup table outside the tag"))?;
             *at += count * size;
             Ok(if wide {
@@ -245,7 +276,7 @@ impl Lut {
         let matrix = if matrix_at != 0 {
             let mut m = [0.0; 12];
             for (i, v) in m.iter_mut().enumerate() {
-                *v = fixed(d, matrix_at + 4 * i)?;
+                *v = fixed(d, matrix_at.saturating_add(4 * i))?;
             }
             Some(m)
         } else {
@@ -283,11 +314,19 @@ impl Lut {
         })
     }
 
+    fn interpolation(&self) -> Interpolation {
+        if self.inputs() == DIAGONAL_GRAY_INPUTS {
+            Interpolation::Tetrahedral
+        } else {
+            Interpolation::Multilinear
+        }
+    }
+
     fn interpolate(&self, v: &[f64]) -> [f64; 3] {
         if self.clut.is_empty() {
             return [v[0], v[1], v[2]];
         }
-        let [a, b, c, _] = interpolate(&self.grid, &self.clut, 3, v);
+        let [a, b, c, _] = interpolate(&self.grid, &self.clut, 3, v, self.interpolation());
         [a, b, c]
     }
 
@@ -305,12 +344,12 @@ impl Lut {
     }
 
     /// `to_xyz` of every node of a regular grid with `side` levels per input (the first input changing slowest).
-    /// Multilinear interpolation is separable, so the colour table is resampled one input at a time instead of
-    /// summing all corners of a cell for every node.
+    /// Multilinear interpolation is separable, so the colour table of a CMYK profile is resampled one input at a time instead
+    /// of summing all corners of a cell for every node.
     pub(super) fn grid_to_xyz(&self, side: usize) -> Vec<[f64; 3]> {
         let inputs = self.inputs();
         let level = |step: usize| step as f64 / (side - 1) as f64;
-        if self.clut.is_empty() {
+        if self.interpolation() == Interpolation::Tetrahedral || self.clut.is_empty() {
             let count = side.pow(inputs as u32);
             return (0..count)
                 .map(|index| {

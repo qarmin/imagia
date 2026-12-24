@@ -120,15 +120,18 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
 }
 
 /// The end of the file, or before the codestream box when that one runs to the end of the file; `None` for a bare
-/// codestream, which has no boxes.
+/// codestream, which has no boxes, and when another box has no end.
 pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
     if !bytes.starts_with(SIGNATURE_BOX) {
         return None;
     }
-    let open_codestream = boxes(bytes)
+    let open = boxes(bytes)
         .map_while(Result::ok)
-        .find(|i| &i.tag == b"jp2c" && i.data.end == bytes.len() && be32(bytes, i.start) == Some(0));
-    Some(open_codestream.map_or(bytes.len(), |i| i.start))
+        .find(|i| i.data.end == bytes.len() && be32(bytes, i.start) == Some(0));
+    match open {
+        Some(i) => (&i.tag == b"jp2c").then_some(i.start),
+        None => Some(bytes.len()),
+    }
 }
 
 fn frame(uuid: &[u8; UUID_LEN], payload: &[u8]) -> Option<Vec<u8>> {

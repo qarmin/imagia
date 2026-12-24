@@ -61,27 +61,38 @@ fn gray_and_converted_rgb_are_what_decode_gives() {
 
 #[test]
 fn stored_ycbcr_converts_to_about_the_rgb_of_decode() {
-    let bytes = jpeg(&picture(ColorType::Rgb), Subsampling::S444);
-    let rgb = imagia::decode(&bytes).unwrap();
-    let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Stored).unwrap();
-    assert_eq!(stored.components, 3);
-    assert_ne!(stored.data, rgb.as_u8().unwrap(), "the samples stay YCbCr");
-    for (ycc, rgb) in stored
-        .data
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .zip(rgb.as_u8().unwrap().as_chunks::<3>().0)
-    {
-        let (y, cb, cr) = (f32::from(ycc[0]), f32::from(ycc[1]) - 128.0, f32::from(ycc[2]) - 128.0);
-        let converted = [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb];
-        for (value, expected) in converted.into_iter().zip(rgb) {
-            assert!(
-                (value.clamp(0.0, 255.0) - f32::from(*expected)).abs() <= 3.0,
-                "{ycc:?} -> {rgb:?}"
-            );
+    for subsampling in [Subsampling::S444, Subsampling::S422, Subsampling::S420] {
+        let bytes = jpeg(&picture(ColorType::Rgb), subsampling);
+        let rgb = imagia::decode(&bytes).unwrap();
+        let stored = imagia::decode_jpeg_components(&bytes, YccOutput::Stored).unwrap();
+        assert_eq!(stored.components, 3);
+        assert_ne!(stored.data, rgb.as_u8().unwrap(), "the samples stay YCbCr");
+        for (ycc, rgb) in stored
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(rgb.as_u8().unwrap().as_chunks::<3>().0)
+        {
+            let (y, cb, cr) = (f32::from(ycc[0]), f32::from(ycc[1]) - 128.0, f32::from(ycc[2]) - 128.0);
+            let converted = [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb];
+            for (value, expected) in converted.into_iter().zip(rgb) {
+                assert!(
+                    (value.clamp(0.0, 255.0) - f32::from(*expected)).abs() <= 3.0,
+                    "{ycc:?} -> {rgb:?}"
+                );
+            }
         }
     }
+}
+
+/// The fixture holds the YCbCr samples Pillow 12.1.1 gets from libjpeg-turbo (`Image.draft("YCbCr", size)`).
+#[test]
+fn stored_ycbcr_equals_the_samples_of_libjpeg() {
+    let bytes = include_bytes!("../data/progressive-420-q95.jpg");
+    let stored = imagia::decode_jpeg_components(bytes, YccOutput::Stored).unwrap();
+    assert_eq!((stored.width, stored.height, stored.components), (61, 37, 3));
+    assert!(stored.data == include_bytes!("../data/progressive-420-q95.ycc"));
 }
 
 #[test]
@@ -101,4 +112,27 @@ fn cmyk_and_ycck_keep_the_samples_as_stored() {
             assert_eq!(stored.data, inverted, "plain CMYK is every ink inverted");
         }
     }
+}
+
+#[test]
+fn narrow_subsampled_planes_repeat_their_samples_like_libjpeg() {
+    // Adobe transform 0 makes the subsampled second and third components green and blue
+    const ADOBE_RGB: [u8; 16] = *b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00";
+    let decoded = |width: u32| {
+        let samples = (0..width * 4).flat_map(|i| [(i * 37 % 256) as u8, (i % width * 60) as u8, 128]);
+        let image = Image::from_u8(width, 4, ColorType::Rgb, samples.collect()).unwrap();
+        let mut file = jpeg(&image, Subsampling::S420);
+        file.splice(2..2, ADOBE_RGB);
+        let decoded = imagia::decode(&file).unwrap();
+        assert_eq!(decoded.color(), ColorType::Rgb);
+        decoded.samples_u16()
+    };
+    let greens = |samples: &[u16], width: usize| -> Vec<u16> { (0..width).map(|x| samples[x * 3 + 1]).collect() };
+    let narrow = decoded(4);
+    let row = greens(&narrow, 4);
+    assert_eq!((row[0], row[2]), (row[1], row[3]));
+    assert_ne!(row[0], row[2]);
+    assert_eq!(row, greens(&narrow[12..], 4));
+    let wide = greens(&decoded(6), 6);
+    assert_ne!(wide[1], wide[0], "three samples are interpolated");
 }

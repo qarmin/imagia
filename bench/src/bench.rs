@@ -49,7 +49,7 @@ pub struct Encoded {
     pub seconds: f64,
     pub peak_bytes: usize,
     pub hash: u64,
-    /// JPEG: bytes after the SOS header (independent of APPn and component IDs); JPEG 2000 and HTJ2K: the
+    /// JPEG: bytes after the SOS header (independent of `APPn` and component IDs); JPEG 2000 and HTJ2K: the
     /// codestream without COM segments (encoder name).
     pub normalized_hash: Option<u64>,
 }

@@ -55,9 +55,9 @@ impl ArithmeticEncoder {
 
     // we need to go back and add one to existing values
     fn add_one_to_output(&mut self) {
-        while let Some(value) = self.writer.pop() {
-            if value < 255 {
-                self.writer.push(value + 1);
+        for value in self.writer.iter_mut().rev() {
+            *value = value.wrapping_add(1);
+            if *value != 0 {
                 break;
             }
         }
@@ -221,6 +221,14 @@ mod tests {
         assert_eq!(decoder.read_bool(10).or_accumulate(&mut res), false);
         assert_eq!(decoder.read_bool(5).or_accumulate(&mut res), true);
         decoder.check(res, ()).unwrap();
+    }
+
+    #[test]
+    fn a_carry_passes_through_bytes_of_255() {
+        let mut encoder = ArithmeticEncoder::new();
+        encoder.writer = vec![7, 5, 255, 255];
+        encoder.add_one_to_output();
+        assert_eq!(encoder.writer, [7, 6, 0, 0]);
     }
 
     #[test]

@@ -59,7 +59,7 @@ fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
             continue;
         }
         chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
-        at = (at + 8).saturating_add(size).saturating_add(size & 1);
+        at = (at + 8).saturating_add(size).saturating_add(size & 1).min(bytes.len());
     }
     Ok(chunks)
 }
@@ -232,14 +232,21 @@ fn frame_bounds(bodies: &[&[u8]], options: &DecodeOptions) -> (usize, usize) {
     })
 }
 
-/// Size and layout of a still picture from its headers alone, the same as [`decode`] gives; `None` for animated or
-/// irregular files, which the caller decodes instead.
+/// Size and layout from the headers alone, the same as [`decode`] gives; `None` for irregular files, which the caller decodes instead.
 pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
     const VP8_START_CODE: [u8; 3] = [0x9D, 0x01, 0x2A];
     const VP8L_SIGNATURE: u8 = 0x2F;
     let chunks = riff_chunks(bytes, false).ok()?;
     if animated(&chunks, false) {
-        return None;
+        let head = chunks.first().filter(|c| &c.0 == b"VP8X" && c.1.len() >= 10)?.1;
+        chunks.iter().find(|c| &c.0 == b"ANMF")?;
+        return Some(crate::Info {
+            format: crate::Format::Webp,
+            width: u24(&head[4..]) + 1,
+            height: u24(&head[7..]) + 1,
+            bits: 8,
+            channels: if head[0] & 0x10 != 0 { 4 } else { 3 },
+        });
     }
     let find = |kind: &[u8; 4]| chunks.iter().find(|c| &c.0 == kind).map(|c| c.1);
     let (width, height, bitstream_alpha) = if let Some(lossless) = find(b"VP8L") {
@@ -559,7 +566,10 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     let mut out = Vec::new();
     loop {
         match frames.next_frame() {
-            Ok(Some(frame)) => out.push(frame),
+            Ok(Some(frame)) => {
+                out.push(frame);
+                crate::animation::check_total(out.len(), frames.frame_bytes(), options)?;
+            }
             Ok(None) => return Ok(out),
             Err(_) if options.partial && frames.skippable() => {}
             Err(_) if options.partial && !out.is_empty() => return Ok(out),
@@ -734,7 +744,6 @@ impl Frames {
         if frame.width as usize != rect.width || frame.height as usize != rect.height {
             return Err(corrupt("frame size differs from its header").with_kind(crate::ErrorKind::BadHeader));
         }
-        crate::animation::check_total(self.produced + 1, self.frame_bytes(), &options)?;
         let canvas = &mut self.canvas;
         if self.dispose_previous
             && let Some(p) = &self.previous
@@ -791,9 +800,12 @@ fn riff_sub_chunks(mut bytes: &[u8]) -> Chunks<'_> {
     let mut chunks = Vec::new();
     while let Some(head) = bytes.get(..8) {
         let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let end = (8 + size).min(bytes.len());
-        chunks.push(([head[0], head[1], head[2], head[3]], &bytes[8..end]));
-        bytes = bytes.get(8 + size + (size & 1)..).unwrap_or_default();
+        let body = &bytes[8..];
+        chunks.push(([head[0], head[1], head[2], head[3]], &body[..size.min(body.len())]));
+        bytes = body
+            .get(size..)
+            .and_then(|rest| rest.get(size & 1..))
+            .unwrap_or_default();
     }
     chunks
 }

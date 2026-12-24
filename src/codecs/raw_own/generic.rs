@@ -7,7 +7,7 @@ use super::{
     Maker, RawMosaic,
     bayer::{self, BLUE, Bayer, GREEN, RED},
     corrupt, dng, olympus, samples,
-    tiff::{Ifd, Tiff, first_uint, floats, uints},
+    tiff::{Ifd, Tiff, first_uint, floats, pixel_count, strip_bytes_total, uints},
     unsupported,
 };
 use crate::{Result, codecs::DecodeOptions};
@@ -21,7 +21,7 @@ const SAMSUNG: [u64; 4] = [32769, 32770, 32772, 32773];
 
 /// The CFA directory, or else (Leaf MOS) a single-sample directory coded as lossless JPEG (`99`).
 fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
-    let area = |i: &&Ifd| first_uint(tiff, i, 256).unwrap_or(0) * first_uint(tiff, i, 257).unwrap_or(0);
+    let area = |i: &&Ifd| pixel_count(tiff, i);
     ifds.iter()
         .filter(|i| first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA))
         .max_by_key(area)
@@ -38,6 +38,7 @@ fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
 
 /// Whether the file has a directory this decoder can read as sensor data; a TIFF whose `Make` is a raw maker's but
 /// that has none (a scanner of the same company) is a plain picture.
+#[cfg(feature = "tiff")]
 pub(super) fn has_raw_directory(tiff: &Tiff<'_>) -> bool {
     tiff.all_ifds().is_ok_and(|ifds| raw_ifd(tiff, &ifds).is_some())
 }
@@ -83,7 +84,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
     let bits = first_uint(tiff, raw, 258).map_or(12, |b| b.clamp(8, 16) as u8);
     let pixels = width * height;
     let compression = first_uint(tiff, raw, 259).unwrap_or(1);
-    let total: u64 = uints(tiff, raw, 279).iter().sum();
+    let total = strip_bytes_total(tiff, raw);
     let samples = match (maker, compression) {
         (Maker::SamsungSrw, 32769) if total >= (pixels * 2) as u64 => {
             let data = strip_bytes(tiff, raw)?;
@@ -107,7 +108,6 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
         }
         (Maker::SamsungSrw, c) => return Err(unsupported(format!("Samsung compressed SRW ({c})"))),
         (_, 1) => {
-            let total: u64 = uints(tiff, raw, 279).iter().sum();
             if bits > 8 && total >= (pixels * 2) as u64 {
                 let data = strip_bytes(tiff, raw)?;
                 data.as_chunks::<2>().0[..pixels]

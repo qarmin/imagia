@@ -5,6 +5,7 @@ use roxmltree::Node;
 use crate::collections::HashMap;
 
 const INDEFINITE: &str = "indefinite";
+const CYCLE_TOLERANCE: f64 = 1e-9;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Timing {
@@ -52,6 +53,16 @@ pub(super) fn clock(text: &str) -> Option<f64> {
         .ok()
         .filter(|v| v.is_finite())
         .map(|v| sign * v * scale)
+}
+
+/// A count of repeats without the rounding error of the times it comes from: 0.4 s - 0.3 s is a little more than 0.1 s.
+fn settled(cycles: f64) -> f64 {
+    let whole = cycles.round();
+    if (cycles - whole).abs() <= CYCLE_TOLERANCE * whole.max(1.0) {
+        whole
+    } else {
+        cycles
+    }
 }
 
 fn duration(text: Option<&str>) -> Option<f64> {
@@ -163,7 +174,7 @@ impl Timing {
         };
         let (fraction, iteration) = match self.simple_duration {
             Some(d) => {
-                let cycles = local / d;
+                let cycles = settled(local / d);
                 let part = cycles.fract();
                 if frozen && part == 0.0 && cycles > 0.0 {
                     (1.0, cycles as u32 - 1)
