@@ -68,13 +68,23 @@ impl CodecBackend for Av1Backend {
         let mut data = Vec::with_capacity(config.config_obus.len() + payload.len());
         data.extend_from_slice(config.config_obus);
         data.extend_from_slice(payload);
-        match decoder.send_data(data.into_boxed_slice(), None, None, None) {
-            Ok(()) | Err(Rav1dError::TryAgain) => {}
-            Err(e) => return Err(map_err(e)),
-        }
-        let picture = next_picture(&mut decoder, payload.len())?;
-        picture_to_yuv(&picture)
+        let picture = match decoder.send_data(data.into_boxed_slice(), None, None, None) {
+            Ok(()) | Err(Rav1dError::TryAgain) => next_picture(&mut decoder, payload.len()),
+            Err(e) => Err(map_err(e)),
+        };
+        let picture = match picture {
+            Err(e) if self.threads > 1 => picture_before_damage(&mut decoder).ok_or(e),
+            picture => picture,
+        };
+        picture_to_yuv(&picture?)
     }
+}
+
+/// The picture that worker threads were still decoding when the data behind it turned out to be damaged; a single thread
+/// returns the picture before it reads on.
+fn picture_before_damage(decoder: &mut Decoder) -> Option<Picture> {
+    // the first call only looks for a finished picture, the second one waits for it
+    decoder.get_picture().or_else(|_| decoder.get_picture()).ok()
 }
 
 /// The next shown picture. Each `TryAgain` either consumes more pending data or means the stream holds no picture; the
@@ -155,4 +165,37 @@ fn picture_to_yuv(p: &Picture) -> Result<YuvImage> {
         full_range: p.color_range_is_full(),
     };
     Ok(yuv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::heif::{Container, Limits, Property};
+
+    #[test]
+    fn damage_behind_the_picture_does_not_depend_on_the_threads() {
+        // an OBU of type frame that claims 16383 bytes
+        const CUT_FRAME: [u8; 3] = [0x32, 0xFF, 0x7F];
+        let file = include_bytes!("../../../tests/avif_fixtures/encoded/gradient_33x17.avif");
+        let container = Container::parse(file, Limits::default()).unwrap();
+        let item = container.primary().unwrap();
+        let config = container.find_property(item, |p| match p {
+            Property::CodecConfig { data, .. } => Some(data.clone()),
+            _ => None,
+        });
+        let config = config.unwrap();
+        let mut payload = container.item_data(item).unwrap().to_vec();
+        let whole = Av1Backend::default().decode(&config, &payload).unwrap();
+        payload.extend(CUT_FRAME);
+        for threads in [1, 2, 8] {
+            let backend = Av1Backend {
+                threads,
+                ..Av1Backend::default()
+            };
+            assert!(
+                backend.decode(&config, &payload).unwrap().planes == whole.planes,
+                "{threads} threads"
+            );
+        }
+    }
 }
