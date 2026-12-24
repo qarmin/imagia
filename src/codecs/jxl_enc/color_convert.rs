@@ -60,14 +60,14 @@ where
 
 pub fn fill_row_ga16<T>(pixels: &[u8], oxs: usize, luma: &mut [T], alpha: &mut [T])
 where
-    T: From<i16>,
+    T: TryFrom<i32> + Default,
 {
-    for ((rg, lm), am) in pixels.chunks_exact(4).zip(luma).zip(alpha).take(oxs) {
-        let luma_bits = i16::from_ne_bytes([rg[0], rg[1]]);
-        let alpha_bits = i16::from_ne_bytes([rg[2], rg[3]]);
+    for ((la, lm), am) in pixels.chunks_exact(4).zip(luma).zip(alpha).take(oxs) {
+        let luma_bits = u16::from_ne_bytes([la[0], la[1]]);
+        let alpha_bits = u16::from_ne_bytes([la[2], la[3]]);
 
-        *lm = T::from(luma_bits);
-        *am = T::from(alpha_bits);
+        *lm = T::try_from(i32::from(luma_bits)).unwrap_or_default();
+        *am = T::try_from(i32::from(alpha_bits)).unwrap_or_default();
     }
 }
 

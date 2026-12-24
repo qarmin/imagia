@@ -62,6 +62,8 @@ pub(crate) struct EncoderOptions {
     height: usize,
     colorspace: ColorSpace,
     depth: BitDepth,
+    /// Significant bits per sample the header names; the samples are stored as they are.
+    bits: u8,
     /// CICP colour primaries and transfer characteristics written as the colour encoding (`None` is sRGB).
     cicp: Option<(u8, u8)>,
 }
@@ -73,8 +75,14 @@ impl EncoderOptions {
             height,
             colorspace,
             depth,
+            bits: depth.bit_size() as u8,
             cicp: None,
         }
+    }
+
+    pub(crate) const fn with_bits(mut self, bits: u8) -> Self {
+        self.bits = bits;
+        self
     }
 
     pub(crate) const fn with_cicp(mut self, primaries: u8, transfer: u8) -> Self {
@@ -1617,10 +1625,10 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool,
             BitDepth::Eight => output.put_bits(2, 0),
             _ => {
                 output.put_bits(2, 0b11);
-                output.put_bits(6, (frame.option.depth().bit_size() - 1) as u64);
+                output.put_bits(6, u64::from(frame.option.bits - 1));
             }
         };
-        if frame.option.depth().bit_size() <= 14 {
+        if frame.option.bits <= 14 {
             // 16 bit buffer sufficient
             output.put_bits(1, 1);
         } else {
@@ -1637,7 +1645,7 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool,
                 output.put_bits(2, 0); // type: alpha, enum value 0
                 output.put_bits(1, 0); // integer samples
                 output.put_bits(2, 0b11);
-                output.put_bits(6, (depth.bit_size() - 1) as u64);
+                output.put_bits(6, u64::from(frame.option.bits - 1));
                 output.put_bits(2, 0); // dim_shift 0
                 output.put_bits(2, 0); // no name
                 output.put_bits(1, 0); // not premultiplied

@@ -120,3 +120,22 @@ fn pictures_one_pixel_wide_or_high_survive() {
         }
     }
 }
+
+/// The header names the depth of the picture: 10-bit samples in a file that claims 16 bits would show almost black.
+#[cfg(feature = "jxl")]
+#[test]
+fn lossless_jpeg_xl_keeps_depths_above_8_bits() {
+    for bits in [9u8, 10, 12, 14, 15, 16] {
+        for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+            let max = (1u32 << bits) - 1;
+            let samples: Vec<u16> = (0..23 * 9 * color.channels() as u32)
+                .map(|i| (max - i * 7919 % (max + 1)) as u16)
+                .collect();
+            let image = Image::from_samples(23, 9, bits, color, samples).unwrap();
+            for how in [Encode::Jxl, Encode::JxlLosslessWp] {
+                let back = Decode::new(&image.encode(how).unwrap()).run().unwrap();
+                assert_eq!(back, image, "{how:?} {color:?} {bits}");
+            }
+        }
+    }
+}

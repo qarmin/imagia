@@ -19,7 +19,6 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
         ColorType::Rgb => ColorSpace::RGB,
         ColorType::Rgba | ColorType::Cmyk => ColorSpace::RGBA,
     };
-    // 9-16 bit images go in as 16-bit: the stream keeps the values, a reader gets them back unscaled.
     let (depth, data) = match image.pixels() {
         crate::Pixels::U8(v) => (BitDepth::Eight, v.clone()),
         crate::Pixels::U16(v) => (BitDepth::Sixteen, v.iter().flat_map(|s| s.to_ne_bytes()).collect()),
@@ -75,12 +74,9 @@ pub(crate) fn encode_cicp(image: &Image, primaries: u8, transfer: u8, threads: u
 }
 
 fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>, threads: usize) -> Result<Vec<u8>> {
-    // 16-bit gray-alpha went through RGBA with the previous encoder, which dropped that alpha; kept so streams stay the same
-    if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
-        return encode_with_cicp(&image.to_color(ColorType::Rgba), cicp, threads);
-    }
     let (space, depth, data) = raw_samples(image);
-    let mut options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth);
+    let mut options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth)
+        .with_bits(image.bits().max(8));
     if let Some((primaries, transfer)) = cicp {
         options = options.with_cicp(primaries, transfer);
     }
@@ -95,10 +91,7 @@ fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>, threads: usize) -> Re
 /// Lossless animation; every frame is converted to the colour type of the first and must share its size and depth.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let color = match first.image.color() {
-        ColorType::GrayAlpha if first.image.bits() > 8 => ColorType::Rgba,
-        c => c,
-    };
+    let color = first.image.color();
     let (w, h, bits) = (first.image.width(), first.image.height(), first.image.bits());
     let mut raw = Vec::with_capacity(frames.len());
     let mut shape = None;
@@ -111,7 +104,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
         raw.push((data, f.delay_ms));
     }
     let (space, depth) = shape.ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let options = EncoderOptions::new(w as usize, h as usize, space, depth);
+    let options = EncoderOptions::new(w as usize, h as usize, space, depth).with_bits(bits.max(8));
     let refs: Vec<(&[u8], u32)> = raw.iter().map(|(d, ms)| (d.as_slice(), *ms)).collect();
     let mut out = Vec::new();
     JxlSimpleEncoder::encode_animation(options, &refs, u32::from(loops), &mut out)
