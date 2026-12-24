@@ -1,7 +1,9 @@
 use std::{cell::Cell, path::Path};
 
 use clap::{Args, ValueEnum};
-use imagia::{BlockFormat, Encode, Format, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit};
+use imagia::{
+    AvifAlpha, BlockFormat, Encode, Format, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
+};
 
 use crate::error::{CliError, Result};
 
@@ -94,6 +96,13 @@ pub enum SubsamplingArg {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AlphaModeArg {
+    Straight,
+    Cleaned,
+    Premultiplied,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PngFilterArg {
     Adaptive,
     None,
@@ -146,7 +155,7 @@ pub struct EncodeArgs {
     /// Quality 1-100 of lossy encoders [default: 90]
     #[arg(long)]
     pub quality: Option<u8>,
-    /// Chroma subsampling of JPEG [default: 420]
+    /// Chroma subsampling of JPEG and AVIF [default: 420, avif 444]
     #[arg(long, value_enum)]
     pub subsampling: Option<SubsamplingArg>,
     /// Restart interval in MCUs [default: 8]
@@ -266,6 +275,18 @@ pub struct EncodeArgs {
     /// Lossy JPEG 2000 and HTJ2K: highest quality whose file is at most this many bytes (not with --quality)
     #[arg(long)]
     pub max_bytes: Option<u64>,
+    /// AVIF: 1 (slowest, smallest) to 10 [default: 6]
+    #[arg(long)]
+    pub speed: Option<u8>,
+    /// AVIF: coded bits per sample, 8, 10 or 12 [default: 8]
+    #[arg(long)]
+    pub depth: Option<u8>,
+    /// AVIF: quality of the alpha channel [default: that of --quality]
+    #[arg(long)]
+    pub alpha_quality: Option<u8>,
+    /// AVIF: colour of transparent pixels as it is, smoothed where nothing is visible, or multiplied by alpha [default: straight]
+    #[arg(long, value_enum)]
+    pub alpha_mode: Option<AlphaModeArg>,
 }
 
 const DEFAULT_QUALITY: u8 = 90;
@@ -315,10 +336,14 @@ enum Param {
     RdLayers,
     MaxBytes,
     HtRefine,
+    Speed,
+    Depth,
+    AlphaQuality,
+    AlphaMode,
 }
 
 impl Param {
-    const ALL: [Self; 41] = [
+    const ALL: [Self; 45] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -360,6 +385,10 @@ impl Param {
         Self::RdLayers,
         Self::MaxBytes,
         Self::HtRefine,
+        Self::Speed,
+        Self::Depth,
+        Self::AlphaQuality,
+        Self::AlphaMode,
     ];
 
     const fn flag(self) -> &'static str {
@@ -405,6 +434,10 @@ impl Param {
             Self::RdLayers => "--rd-layers",
             Self::MaxBytes => "--max-bytes",
             Self::HtRefine => "--ht-refine",
+            Self::Speed => "--speed",
+            Self::Depth => "--depth",
+            Self::AlphaQuality => "--alpha-quality",
+            Self::AlphaMode => "--alpha-mode",
         }
     }
 
@@ -457,6 +490,10 @@ impl EncodeArgs {
             Param::RdLayers => self.rd_layers.is_some(),
             Param::MaxBytes => self.max_bytes.is_some(),
             Param::HtRefine => self.ht_refine.is_some(),
+            Param::Speed => self.speed.is_some(),
+            Param::Depth => self.depth.is_some(),
+            Param::AlphaQuality => self.alpha_quality.is_some(),
+            Param::AlphaMode => self.alpha_mode.is_some(),
         }
     }
 
@@ -516,7 +553,11 @@ impl Reader<'_> {
     }
 
     fn subsampling(&self) -> Subsampling {
-        match self.take(Param::Subsampling, self.args.subsampling, SubsamplingArg::S420) {
+        self.subsampling_or(SubsamplingArg::S420)
+    }
+
+    fn subsampling_or(&self, default: SubsamplingArg) -> Subsampling {
+        match self.take(Param::Subsampling, self.args.subsampling, default) {
             SubsamplingArg::S444 => Subsampling::S444,
             SubsamplingArg::S422 => Subsampling::S422,
             SubsamplingArg::S420 => Subsampling::S420,
@@ -879,11 +920,17 @@ impl Reader<'_> {
                 primaries: self.take(Param::Primaries, a.primaries, 1),
                 transfer: self.take(Param::Transfer, a.transfer, 13),
             },
-            Encoder::Avif => Encode::Avif {
+            Encoder::Avif => Encode::AvifWith {
                 quality: self.quality(),
-                speed: AVIF_SPEED,
-                alpha_quality: self.quality(),
-                bits: AVIF_BITS,
+                speed: self.take(Param::Speed, a.speed, AVIF_SPEED),
+                alpha_quality: self.take(Param::AlphaQuality, a.alpha_quality, self.quality()),
+                bits: self.take(Param::Depth, a.depth, AVIF_BITS),
+                subsampling: self.subsampling_or(SubsamplingArg::S444),
+                alpha: match self.take(Param::AlphaMode, a.alpha_mode, AlphaModeArg::Straight) {
+                    AlphaModeArg::Straight => AvifAlpha::Straight,
+                    AlphaModeArg::Cleaned => AvifAlpha::Cleaned,
+                    AlphaModeArg::Premultiplied => AvifAlpha::Premultiplied,
+                },
             },
             Encoder::HeifJpeg => Encode::HeifJpeg {
                 quality: self.quality(),
@@ -1121,7 +1168,7 @@ mod tests {
             Encode::HeifUncompressed => Encoder::HeifUncompressed,
             Encode::Dng => Encoder::Dng,
             Encode::HeifJpeg { .. } => Encoder::HeifJpeg,
-            Encode::Avif { .. } => Encoder::Avif,
+            Encode::Avif { .. } | Encode::AvifWith { .. } => Encoder::Avif,
         }
     }
 

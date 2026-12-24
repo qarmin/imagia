@@ -136,6 +136,8 @@ pub use animation::{
     BlendMode, DisposeMode, Frame, FrameIter, PlacedFrame, animation_loops, encode_frames, encode_placed_frames,
 };
 pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
+#[cfg(feature = "avif-encode")]
+pub use codecs::avif::grid::encode_avif_grid;
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
@@ -183,7 +185,7 @@ pub use decode::{MAX_SVG_FRAMES, SvgFrames};
 #[cfg(feature = "std")]
 pub use decode::{decode_file, read_file};
 pub use encode::{
-    BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
+    AvifAlpha, BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};

@@ -7,7 +7,11 @@ mod config;
 #[cfg(feature = "avif-encode")]
 pub(crate) mod enc;
 #[cfg(feature = "avif-encode")]
+pub(crate) mod grid;
+#[cfg(feature = "avif-encode")]
 mod mux;
+#[cfg(feature = "avif-encode")]
+mod planes;
 
 pub use backend::Av1Backend;
 pub use config::Av1Config;

@@ -1,9 +1,12 @@
-//! AVIF encoder: the picture becomes one AV1 still (4:4:4 or monochrome, full range BT.601) from the vendored rav1e, an alpha
+//! AVIF encoder: the picture becomes one AV1 still (YCbCr or monochrome, full range BT.601) from the vendored rav1e, an alpha
 //! channel a second monochrome AV1 still, both stored by `mux`.
 
-use super::mux::{self, Av1Item};
+use super::{
+    mux::{self, Av1Stream, Picture},
+    planes::{CodedPlanes, Plane, coded_planes},
+};
 use crate::{
-    ColorType, Error, Image, Result,
+    AvifAlpha, Encode, Error, Image, Result, Subsampling,
     rav1e::{
         Frame, Pixel,
         config::{Config, EncoderConfig, SpeedSettings},
@@ -17,25 +20,72 @@ use crate::{
 
 const CODEC: &str = "avif";
 const MIN_TILE_SIDE: usize = 128;
-const BT601_KR: f32 = 0.299;
-const BT601_KB: f32 = 0.114;
 
-/// Settings of [`Image::encode`](crate::Image::encode) with `Encode::Avif`.
+/// Settings of [`Image::encode`](crate::Image::encode) with `Encode::Avif` and `Encode::AvifWith`.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Options {
+pub(super) struct Options {
     pub quality: u8,
     pub speed: u8,
     pub alpha_quality: u8,
     pub bits: u8,
+    pub subsampling: Subsampling,
+    pub alpha: AvifAlpha,
     pub threads: usize,
 }
 
-struct Av1Stream {
-    payload: Vec<u8>,
-    config: Vec<u8>,
+impl Options {
+    /// `None` for the other encoders.
+    pub fn new(how: Encode, threads: usize) -> Option<Self> {
+        let (quality, speed, alpha_quality, bits, subsampling, alpha) = match how {
+            Encode::Avif {
+                quality,
+                speed,
+                alpha_quality,
+                bits,
+            } => (
+                quality,
+                speed,
+                alpha_quality,
+                bits,
+                Subsampling::S444,
+                AvifAlpha::Straight,
+            ),
+            Encode::AvifWith {
+                quality,
+                speed,
+                alpha_quality,
+                bits,
+                subsampling,
+                alpha,
+            } => (quality, speed, alpha_quality, bits, subsampling, alpha),
+            _ => return None,
+        };
+        Some(Self {
+            quality,
+            speed,
+            alpha_quality,
+            bits,
+            subsampling,
+            alpha,
+            threads,
+        })
+    }
+
+    pub fn check(&self) -> Result<()> {
+        if !(1..=100).contains(&self.quality) || !(1..=100).contains(&self.alpha_quality) {
+            return Err(invalid("AVIF quality is 1 to 100"));
+        }
+        if !(1..=10).contains(&self.speed) {
+            return Err(invalid("AVIF speed is 1 (slowest) to 10"));
+        }
+        if !matches!(self.bits, 8 | 10 | 12) {
+            return Err(invalid("AVIF encodes 8, 10 or 12 bits"));
+        }
+        Ok(())
+    }
 }
 
-fn invalid(message: impl Into<String>) -> Error {
+pub(super) fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
 }
 
@@ -59,75 +109,15 @@ fn quality_to_quantizer(quality: u8) -> usize {
     (x * 255.0).round() as usize
 }
 
-fn scale_sample(value: u16, max: u32, target: u32) -> u16 {
-    ((u32::from(value) * target + max / 2) / max) as u16
-}
-
-/// Planes at the coded depth: gray as one plane, colour as Y, Cb, Cr; the alpha plane apart (`None` when all opaque).
-fn coded_planes(image: &Image, bits: u8) -> (Vec<Vec<u16>>, Option<Vec<u16>>) {
-    let max = u32::from(image.max_value()).max(1);
-    let target = (1u32 << bits) - 1;
-    let channels = image.planes();
-    let scaled = |plane: &[u16]| {
-        plane
-            .iter()
-            .map(|&v| scale_sample(v, max, target))
-            .collect::<Vec<u16>>()
-    };
-
-    let (color, alpha) = match image.color() {
-        ColorType::Gray => (&channels[..1], None),
-        ColorType::GrayAlpha => (&channels[..1], Some(&channels[1])),
-        ColorType::Rgb => (&channels[..3], None),
-        ColorType::Rgba | ColorType::Cmyk => (&channels[..3], Some(&channels[3])),
-    };
-    let alpha = alpha
-        .filter(|plane| plane.iter().any(|&v| u32::from(v) != max))
-        .map(|plane| scaled(plane));
-    if color.len() == 1 {
-        return (vec![scaled(&color[0])], alpha);
-    }
-
-    let scale = target as f32 / max as f32;
-    let half = (target as f32 / 2.0).round();
-    let kg = 1.0 - BT601_KR - BT601_KB;
-    let count = color[0].len();
-    let (mut y, mut cb, mut cr) = (
-        Vec::with_capacity(count),
-        Vec::with_capacity(count),
-        Vec::with_capacity(count),
-    );
-    for i in 0..count {
-        let (r, g, b) = (
-            f32::from(color[0][i]) * scale,
-            f32::from(color[1][i]) * scale,
-            f32::from(color[2][i]) * scale,
-        );
-        let luma = BT601_KR * r + kg * g + BT601_KB * b;
-        y.push(luma.round() as u16);
-        cb.push(
-            ((b - luma) * (0.5 / (1.0 - BT601_KB)) + half)
-                .round()
-                .clamp(0.0, target as f32) as u16,
-        );
-        cr.push(
-            ((r - luma) * (0.5 / (1.0 - BT601_KR)) + half)
-                .round()
-                .clamp(0.0, target as f32) as u16,
-        );
-    }
-    (vec![y, cb, cr], alpha)
-}
-
-fn fill_frame<P: Pixel>(frame: &mut Frame<P>, planes: &[Vec<u16>], width: usize) {
+fn fill_frame<P: Pixel>(frame: &mut Frame<P>, planes: &[Plane]) {
     let bytes_per_sample = core::mem::size_of::<P>();
     for (target, source) in frame.planes.iter_mut().zip(planes) {
         let bytes: Vec<u8> = if bytes_per_sample == 1 {
-            source.iter().map(|&v| v as u8).collect()
+            source.samples.iter().map(|&v| v as u8).collect()
         } else {
-            source.iter().flat_map(|v| v.to_le_bytes()).collect()
+            source.samples.iter().flat_map(|v| v.to_le_bytes()).collect()
         };
-        target.copy_from_raw_u8(&bytes, width * bytes_per_sample, bytes_per_sample);
+        target.copy_from_raw_u8(&bytes, source.width * bytes_per_sample, bytes_per_sample);
     }
 }
 
@@ -140,6 +130,7 @@ fn tuned_speed(speed: u8) -> SpeedSettings {
     settings
 }
 
+#[derive(Clone, Copy)]
 struct StreamSpec<'a> {
     width: usize,
     height: usize,
@@ -149,7 +140,7 @@ struct StreamSpec<'a> {
     threads: usize,
     chroma: ChromaSampling,
     color: Option<ColorDescription>,
-    planes: &'a [Vec<u16>],
+    planes: &'a [Plane],
 }
 
 fn encode_stream<P: Pixel>(spec: &StreamSpec) -> Result<Av1Stream> {
@@ -181,7 +172,7 @@ fn encode_stream<P: Pixel>(spec: &StreamSpec) -> Result<Av1Stream> {
         .new_context()
         .map_err(|e| invalid(format!("AV1 configuration: {e}")))?;
     let mut frame = context.new_frame();
-    fill_frame(&mut frame, spec.planes, spec.width);
+    fill_frame(&mut frame, spec.planes);
     context.send_frame(frame).map_err(|e| encode_failed("send", e))?;
     context.flush();
 
@@ -211,19 +202,13 @@ fn encode_planes(spec: &StreamSpec) -> Result<Av1Stream> {
     }
 }
 
-pub(crate) fn encode(image: &Image, options: Options) -> Result<Vec<u8>> {
-    if !(1..=100).contains(&options.quality) || !(1..=100).contains(&options.alpha_quality) {
-        return Err(invalid("AVIF quality is 1 to 100"));
-    }
-    if !(1..=10).contains(&options.speed) {
-        return Err(invalid("AVIF speed is 1 (slowest) to 10"));
-    }
-    if options.bits != 8 && options.bits != 10 {
-        return Err(invalid("AVIF encodes 8 or 10 bits"));
-    }
-    let (width, height) = (image.width() as usize, image.height() as usize);
+/// The colour stream and the one of the alpha channel, of checked `options`.
+pub(super) fn encode_streams(
+    (width, height): (usize, usize),
+    CodedPlanes { color: planes, alpha }: CodedPlanes,
+    options: &Options,
+) -> Result<(Av1Stream, Option<Av1Stream>)> {
     let threads = crate::threading::resolve(options.threads);
-    let (planes, alpha) = coded_planes(image, options.bits);
     let monochrome = planes.len() == 1;
     let matrix = MatrixCoefficients::BT601;
     let color_spec = StreamSpec {
@@ -236,7 +221,11 @@ pub(crate) fn encode(image: &Image, options: Options) -> Result<Vec<u8>> {
         chroma: if monochrome {
             ChromaSampling::Cs400
         } else {
-            ChromaSampling::Cs444
+            match options.subsampling {
+                Subsampling::S444 => ChromaSampling::Cs444,
+                Subsampling::S422 => ChromaSampling::Cs422,
+                Subsampling::S420 => ChromaSampling::Cs420,
+            }
         },
         color: Some(ColorDescription {
             color_primaries: ColorPrimaries::BT709,
@@ -246,42 +235,42 @@ pub(crate) fn encode(image: &Image, options: Options) -> Result<Vec<u8>> {
         planes: &planes,
     };
     let alpha_planes = alpha.map(|plane| vec![plane]);
-    let (color, alpha) = std::thread::scope(|scope| {
-        let alpha_job = alpha_planes.as_ref().map(|planes| {
-            let spec = StreamSpec {
-                quantizer: quality_to_quantizer(options.alpha_quality),
-                chroma: ChromaSampling::Cs400,
-                color: None,
-                planes,
-                ..color_spec
-            };
-            scope.spawn(move || encode_planes(&spec))
-        });
-        let color = encode_planes(&color_spec);
-        let alpha = alpha_job.map(|job| {
-            job.join()
-                .unwrap_or_else(|_| Err(encode_failed("alpha", "thread panicked")))
-        });
-        (color, alpha)
-    });
-    let (color, alpha) = (color?, alpha.transpose()?);
+    let mut specs = vec![color_spec];
+    specs.extend(alpha_planes.as_ref().map(|planes| StreamSpec {
+        quantizer: quality_to_quantizer(options.alpha_quality),
+        chroma: ChromaSampling::Cs400,
+        color: None,
+        planes,
+        ..color_spec
+    }));
+    let mut streams = crate::threading::map_parallel(&specs, threads, encode_planes).into_iter();
+    let color = streams
+        .next()
+        .unwrap_or_else(|| Err(encode_failed("colour", "no stream")))?;
+    Ok((color, streams.next().transpose()?))
+}
 
-    let color_item = Av1Item {
-        av1c: &color.config,
-        payload: &color.payload,
+pub(super) fn write_file(picture: &Picture) -> Result<Vec<u8>> {
+    mux::write(picture).ok_or_else(|| Error::Unsupported {
+        codec: CODEC,
+        message: "the file would be larger than 4 GiB".into(),
+    })
+}
+
+pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
+    let options = Options::new(how, threads).ok_or_else(|| invalid("not an AVIF encoder"))?;
+    options.check()?;
+    let planes = coded_planes(image, options.bits, options.subsampling, options.alpha);
+    let color_channels = planes.color.len() as u8;
+    let size = (image.width() as usize, image.height() as usize);
+    let (color, alpha) = encode_streams(size, planes, &options)?;
+    write_file(&Picture {
+        cell: (image.width(), image.height()),
+        color: core::slice::from_ref(&color),
+        alpha: alpha.as_slice(),
+        columns: 1,
         bits: options.bits,
-        channels: planes.len() as u8,
-    };
-    let alpha_item = alpha.as_ref().map(|stream| Av1Item {
-        av1c: &stream.config,
-        payload: &stream.payload,
-        bits: options.bits,
-        channels: 1,
-    });
-    Ok(mux::write(
-        image.width(),
-        image.height(),
-        &color_item,
-        alpha_item.as_ref(),
-    ))
+        color_channels,
+        premultiplied: options.alpha == AvifAlpha::Premultiplied,
+    })
 }
