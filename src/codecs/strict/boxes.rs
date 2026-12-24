@@ -3,12 +3,11 @@
 use super::broken;
 use crate::{Format, Result};
 
-/// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every box has a sane size inside its parent (nested ones of HEIF/AVIF `meta`, `moov` and friends and JP2 `jp2h` too) and the last top-level one ends at the end of the file; bare codestreams are not checked.
+/// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every box has a sane size inside its parent (nested ones of HEIF/AVIF `meta`, `moov` and friends and JP2 `jp2h` too) and the last top-level one ends at the end of the file. Bare JPEG XL codestreams are left to the decoder.
 pub(super) fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
-    let codec = format.feature();
     #[cfg(feature = "jpeg2000")]
     if bytes.starts_with(&[0xFF, 0x4F]) {
-        return super::jp2::codestream(codec, bytes);
+        return super::jp2::codestream(format.feature(), bytes);
     }
     if bytes.starts_with(&[0xFF, 0x0A]) {
         return Ok(());
@@ -16,11 +15,11 @@ pub(super) fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
     walk(format, bytes, true, 0)?;
     #[cfg(any(feature = "avif", feature = "heif"))]
     if matches!(format, Format::Avif | Format::Heif) {
-        super::iloc::check(codec, bytes)?;
+        super::iloc::check(format.feature(), bytes)?;
     }
     #[cfg(feature = "jpeg2000")]
     if format == Format::Jpeg2000 {
-        super::jp2::check(codec, bytes)?;
+        super::jp2::check(format.feature(), bytes)?;
     }
     #[cfg(feature = "jxl")]
     if format == Format::Jxl {

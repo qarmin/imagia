@@ -2,7 +2,7 @@
 //! codestream (bare or in `jp2c`) has every tile-part of every tile up to the EOC marker that ends it.
 
 use super::broken;
-use crate::Result;
+use crate::{Result, prelude::*};
 
 const BOX_HEADER: usize = 8;
 const LONG_BOX_HEADER: usize = 16;
