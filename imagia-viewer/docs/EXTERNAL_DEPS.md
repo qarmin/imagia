@@ -4,7 +4,7 @@
 
 ### Needed: commits that have to be in zelazo
 
-Without them the viewer does not compile. They are on the branch `imagia-viewer` of a clone of zelazo, based on its commit `b435b301`, and exported to `patches/zelazo/`. To put them into a checkout of zelazo: `git am <imagia>/imagia-viewer/patches/zelazo/*.patch`. Delete a patch and its row once zelazo has it.
+Without them the viewer does not compile. They are on the branch `imagia-viewer` of a clone of zelazo, based on its commit `b435b301`, and exported to `patches/zelazo/`. To put them into a checkout of zelazo: `git am <imagia>/imagia-viewer/patches/zelazo/*.patch`. Delete a patch and its row once zelazo has it. The patches fit zelazo at `b435b301` only: newer versions get the same abilities in another shape (`App::window_changed` with the scale instead of `window_scaled`), so the viewer has to follow that API before it builds against a current checkout.
 
 | Patch | What it adds | Why | Used in | Status |
 |---|---|---|---|---|
