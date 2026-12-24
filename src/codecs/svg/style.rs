@@ -4,11 +4,11 @@ use alloc::sync::Arc;
 use core::str::FromStr;
 
 use super::{
-    attr::{Color, LengthUnit, Paint, PaintFallback, length_list, parse_color, parse_paint},
+    attr::{Color, Paint, PaintFallback, parse_color, parse_paint},
     props::Props,
     raster::{BlendMode, FillRule, LineCap, LineJoin},
     tree::Pointer,
-    units::{self, Axis, Metrics, Units, Viewport},
+    units::{self, Axis, Document, Metrics, Units, Viewport},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -38,6 +38,12 @@ pub(super) enum PaintItem {
 }
 
 const DEFAULT_PAINT_ORDER: [PaintItem; 3] = [PaintItem::Fill, PaintItem::Stroke, PaintItem::Markers];
+
+/// What percentages and `vw` refer to in a root element without a `viewBox`, before its size is known.
+pub(super) const UNKNOWN_SIZE: Viewport = Viewport {
+    width: 100.0,
+    height: 100.0,
+};
 
 pub(super) const DEFAULT_MITER_LIMIT: f32 = 4.0;
 const OPAQUE_BLACK: Color = Color {
@@ -112,7 +118,7 @@ pub(super) struct Style {
     pub options: &'static super::options::SvgOptions,
     pub paint_order: [PaintItem; 3],
     pub markers: [Option<Arc<str>>; 3],
-    pub dpi: f64,
+    pub document: Document,
 }
 
 impl Default for Style {
@@ -124,7 +130,11 @@ impl Default for Style {
 impl Style {
     pub(super) fn new(metrics: Metrics) -> Self {
         Self {
-            dpi: metrics.dpi,
+            document: Document {
+                dpi: metrics.dpi,
+                size: UNKNOWN_SIZE,
+                font_size: None,
+            },
             context: None,
             fill: PaintSpec::Color(OPAQUE_BLACK),
             fill_opacity: 1.0,
@@ -227,21 +237,20 @@ impl Style {
             let parent = Units {
                 viewport,
                 font_size: self.font_size,
-                dpi: self.dpi,
+                document: self.document,
             };
-            let size = match units::parse(text) {
-                Some(v) if v.unit == LengthUnit::Percent => Some(self.font_size * v.number / 100.0),
-                Some(v) => Some(parent.resolve(v, Axis::Diagonal)),
-                None => named_font_size(text, self.font_size),
-            };
+            let size = parent
+                .text_against(text, self.font_size)
+                .or_else(|| named_font_size(text, self.font_size));
             if let Some(size) = size {
                 self.font_size = size.max(0.0);
             }
         }
+        self.document.font_size.get_or_insert(self.font_size);
         let units = Units {
             viewport,
             font_size: self.font_size,
-            dpi: self.dpi,
+            document: self.document,
         };
         if let Some(p) = props.get("fill").and_then(PaintSpec::parse) {
             self.fill = p;
@@ -374,8 +383,8 @@ fn dash_array(text: &str, units: Units) -> Option<Vec<f64>> {
         return None;
     }
     let mut values = Vec::new();
-    for item in length_list(text) {
-        values.push(units.resolve(item?, Axis::Diagonal));
+    for item in units.list(text, Axis::Diagonal) {
+        values.push(item?);
     }
     if values.is_empty() || values.iter().any(|v| *v < 0.0 || !v.is_finite()) || values.iter().sum::<f64>() <= 0.0 {
         return None;

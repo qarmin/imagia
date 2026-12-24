@@ -8,7 +8,7 @@ use super::{
     spec::{self, FontSpec, FontStretch, FontStyle, NamedFamily, VariationSetting},
 };
 use crate::codecs::svg::{
-    attr::{Length, LengthUnit},
+    attr::Length,
     props::Props,
     units::{self, Axis},
 };
@@ -60,7 +60,7 @@ impl<'a> Walk<'_, 'a> {
             if let Some(frame) = &self.frames[i]
                 && let Some(value) = frame.props.get(name)
             {
-                return Some(length_of(value).map_or(0.0, |l| frame.scope.units().resolve(l, Axis::X) as f32));
+                return Some(frame.scope.units().text(value, Axis::X).map_or(0.0, |v| v as f32));
             }
             at = self.tree.entries[i].parent;
         }
@@ -68,7 +68,7 @@ impl<'a> Walk<'_, 'a> {
         self.outer
             .iter()
             .find_map(|p| p.get(name))
-            .map(|v| length_of(v).map_or(0.0, |l| units.resolve(l, Axis::X) as f32))
+            .map(|v| units.text(v, Axis::X).map_or(0.0, |v| v as f32))
     }
 
     pub fn element_node(&self, index: usize) -> Option<Node<'a, 'a>> {
@@ -158,11 +158,9 @@ pub(super) fn shifts_of(walk: &Walk, index: usize) -> Vec<Shift> {
             break;
         }
         if let Some(value) = frame.props.get("baseline-shift") {
-            shifts.push(match length_of(value) {
-                Some(len) if len.unit == LengthUnit::Percent => {
-                    Shift::Number(frame.scope.style.font_size as f32 * len.number as f32 / 100.0)
-                }
-                Some(len) => Shift::Number(frame.scope.units().resolve(len, Axis::Diagonal) as f32),
+            let units = frame.scope.units();
+            shifts.push(match units.text_against(value, units.font_size) {
+                Some(shift) => Shift::Number(shift as f32),
                 None => match value {
                     "sub" => Shift::Subscript,
                     "super" => Shift::Superscript,

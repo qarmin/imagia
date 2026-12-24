@@ -10,6 +10,7 @@ use roxmltree::Node;
 use super::{
     css::{Declaration, Keyframes, StyleSheet},
     css_initial,
+    css_words::{split_list, split_words},
     smil::{transform, value},
 };
 
@@ -18,6 +19,7 @@ const MS_PER_SECOND: f64 = 1000.0;
 const STEP_START: &str = "step-start";
 const STEP_END: &str = "step-end";
 const INFINITE: &str = "infinite";
+const PAUSED: &str = "paused";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Direction {
@@ -135,6 +137,7 @@ struct Spec {
     direction: Direction,
     fill: Fill,
     easing: Easing,
+    paused: bool,
 }
 
 impl Default for Spec {
@@ -147,6 +150,7 @@ impl Default for Spec {
             direction: Direction::Normal,
             fill: Fill::None,
             easing: Easing::Bezier([0.25, 0.1, 0.25, 1.0]),
+            paused: false,
         }
     }
 }
@@ -158,24 +162,6 @@ fn time_value(word: &str) -> Option<f64> {
         return ms.parse::<f64>().ok().map(|v| v / MS_PER_SECOND);
     }
     word.strip_suffix('s')?.parse().ok()
-}
-
-/// A comma list that is not split inside parentheses.
-fn split_list(text: &str) -> Vec<&str> {
-    let (mut depth, mut start, mut out) = (0usize, 0usize, Vec::new());
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
-                out.push(text.get(start..i).unwrap_or_default().trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(text.get(start..).unwrap_or_default().trim());
-    out
 }
 
 fn shorthand(item: &str) -> Spec {
@@ -199,34 +185,13 @@ fn shorthand(item: &str) -> Spec {
             spec.direction = d;
         } else if let Some(f) = Fill::parse(word) {
             spec.fill = f;
-        } else if !matches!(word, "running" | "paused" | "none") {
+        } else if word == PAUSED {
+            spec.paused = true;
+        } else if !matches!(word, "running" | "none") {
             spec.name = word.to_owned();
         }
     }
     spec
-}
-
-/// Words split at spaces outside parentheses.
-fn split_words(text: &str) -> Vec<&str> {
-    let (mut depth, mut start, mut out) = (0usize, None, Vec::new());
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            c if c.is_whitespace() && depth == 0 => {
-                if let Some(s) = start.take() {
-                    out.push(text.get(s..i).unwrap_or_default());
-                }
-                continue;
-            }
-            _ => {}
-        }
-        start.get_or_insert(i);
-    }
-    if let Some(s) = start {
-        out.push(text.get(s..).unwrap_or_default());
-    }
-    out
 }
 
 fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
@@ -269,12 +234,15 @@ fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
     each(&mut specs, "animation-timing-function", &|s, v| {
         s.easing = Easing::parse(v).unwrap_or(s.easing);
     });
+    each(&mut specs, "animation-play-state", &|s, v| s.paused = v == PAUSED);
     specs.retain(|s| !s.name.is_empty() && s.name != "none");
     specs
 }
 
 /// The progress (0 to 1) of the keyframe timeline at `time`, `None` when the animation does not apply then.
 fn progress(spec: &Spec, time: f64) -> Option<f64> {
+    // a paused animation stays where it is when the document starts
+    let time = if spec.paused { 0.0 } else { time };
     let local = time - spec.delay;
     let total = spec.duration * spec.iterations;
     if local < 0.0 {
@@ -413,7 +381,9 @@ pub(super) fn end_time(map: &HashMap<&'static str, Cow<'_, str>>, sheet: &StyleS
         .into_iter()
         .filter(|spec| keyframes_named(sheet, &spec.name).is_some())
         .map(|spec| {
-            if spec.fill.after() || spec.duration > 0.0 {
+            if spec.paused {
+                0.0
+            } else if spec.fill.after() || spec.duration > 0.0 {
                 spec.delay + spec.duration * spec.iterations
             } else {
                 spec.delay

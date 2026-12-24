@@ -1,6 +1,6 @@
 //! SMIL animation (`animate`, `set`, `animateTransform`) evaluated at one moment.
 //!
-//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: event and `accessKey` begins, `restart` other than `always`.
+//! The document is written back as text with the animated attributes replaced by their values at that time, so the builder needs no notion of time. Not supported: event and `accessKey` begins.
 
 pub(super) mod motion;
 mod timing;
@@ -107,7 +107,7 @@ pub(super) fn end_time(doc: &Document) -> Option<f64> {
     let animations = collect(doc);
     animations
         .iter()
-        .filter_map(|a| a.timing.begins.last().map(|b| a.timing.active_end(*b)))
+        .filter_map(|a| a.timing.last_begin(f64::INFINITY).map(|b| a.timing.active_end(b)))
         .reduce(f64::max)
 }
 

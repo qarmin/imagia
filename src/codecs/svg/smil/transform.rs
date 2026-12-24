@@ -1,6 +1,9 @@
 //! Interpolation of transforms: the parameters of `animateTransform` and the function lists of CSS.
 
-use super::value;
+use super::{
+    super::css_words::{split_arguments, split_at_closing},
+    value,
+};
 
 const NONE: &str = "none";
 
@@ -84,12 +87,8 @@ fn functions(text: &str) -> Option<Vec<Function>> {
     }
     while !rest.is_empty() {
         let (name, after) = rest.split_once('(')?;
-        let (arguments, after) = after.split_once(')')?;
-        let arguments: Vec<&str> = arguments
-            .split(|c: char| c.is_whitespace() || c == ',')
-            .filter(|a| !a.is_empty())
-            .collect();
-        out.push(Function::new(name.trim(), &arguments)?);
+        let (arguments, after) = split_at_closing(after)?;
+        out.push(Function::new(name.trim(), &split_arguments(arguments))?);
         rest = after.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
     }
     Some(out)
@@ -141,6 +140,14 @@ mod tests {
         assert_eq!(half("none", "none").as_deref(), Some(""));
         assert_eq!(half("rotate(1deg)", "scale(2)"), None);
         assert_eq!(half("unknown(1)", "none"), None);
+        assert_eq!(
+            lerp("translate(-50%)", "translateX(20px) rotate(4deg)", 0.25).as_deref(),
+            Some("translate(calc(-50% * 0.75 + 20px * 0.25) 0) rotate(1deg)")
+        );
+        assert_eq!(
+            half("translate(calc(100% - 4px), 2px)", "none").as_deref(),
+            Some("translate(calc(calc(100% - 4px) * 0.5 + 0 * 0.5) 1px)")
+        );
         assert_eq!(lerp_individual("scale", "none", "3", 0.5).as_deref(), Some("2 2"));
         assert_eq!(
             lerp_individual("translate", "10px", "0 6px", 0.5).as_deref(),

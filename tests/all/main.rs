@@ -224,6 +224,7 @@ mod svg_hostile;
 mod svg_stroke;
 mod svg_text;
 mod svg_tree;
+mod svg_units;
 mod target_size;
 #[cfg(all(feature = "png", feature = "tiff"))]
 mod threading;

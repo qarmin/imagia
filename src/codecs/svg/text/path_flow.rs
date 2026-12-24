@@ -16,7 +16,7 @@ use crate::{
         attr::LengthUnit,
         build::{self, Builder, Scope, href},
         raster::{Path, Point, Segment, Transform},
-        units::{self, Axis},
+        units,
     },
 };
 
@@ -58,17 +58,19 @@ impl<'a> Builder<'a> {
             (path, author)
         };
         let length = path.length();
-        let offset = match node.attribute("startOffset").and_then(units::parse) {
-            Some(l) if l.unit == LengthUnit::Percent => length * (l.number as f32 / 100.0),
-            Some(l) => {
-                let offset = scope.units().resolve(l, Axis::X) as f32;
+        let start = node.attribute("startOffset").unwrap_or_default();
+        let whole = author_length.filter(|l| *l > 0.0).unwrap_or(length);
+        let offset = match (units::parse(start), scope.units().text_against(start, f64::from(whole))) {
+            (Some(l), _) if l.unit == LengthUnit::Percent => length * (l.number as f32 / 100.0),
+            (_, Some(offset)) => {
+                let offset = offset as f32;
                 match author_length {
                     Some(author) if author > 0.0 => offset * length / author,
                     Some(_) if offset != 0.0 => f32::MAX.copysign(offset),
                     _ => offset,
                 }
             }
-            None => 0.0,
+            _ => 0.0,
         };
         Ok(Some(Flow::Path(Arc::new(PathFlow {
             path,

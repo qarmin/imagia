@@ -172,3 +172,46 @@ fn three_dimensional_transforms_keep_their_flat_part() {
     assert_eq!(alpha(moved, 0.0, 17, 1), 255);
     assert_eq!(alpha(moved, 0.0, 9, 1), 0);
 }
+
+#[test]
+fn smil_restart_and_the_limits_of_the_active_duration() {
+    let grown = |attributes: &str, time: f64| {
+        let svg = animated_rect(&format!(
+            r#"<animate attributeName="width" from="4" to="20" dur="4s" {attributes}/>"#
+        ));
+        (0..20).filter(|x| alpha(&svg, time, *x, 1) == 255).count()
+    };
+    let begins = |restart: &str| format!(r#"begin="0;2s;5s" {restart}"#);
+    // 3 s: 1 s after the second begin, or 3 s after the first
+    assert_eq!(grown(&begins(""), 3.0), 8);
+    assert_eq!(grown(&begins(r#"restart="whenNotActive""#), 3.0), 16);
+    assert_eq!(grown(&begins(r#"restart="never""#), 3.0), 16);
+    // the third begin comes when the first interval is over
+    assert_eq!(grown(&begins(r#"restart="whenNotActive""#), 6.0), 8);
+    assert_eq!(grown(&begins(r#"restart="never""#), 6.0), 4);
+    assert_eq!(grown(r#"max="2s" fill="freeze""#, 3.0), 12);
+    assert_eq!(grown(r#"max="2s""#, 3.0), 4);
+    // a longer minimum holds the end only with `freeze`, and an `end` cannot cut it short
+    assert_eq!(grown(r#"min="6s""#, 5.0), 4);
+    assert_eq!(grown(r#"min="3s" end="1s""#, 2.0), 12);
+    assert_eq!(
+        grown(r#"min="3s" max="2s""#, 3.0),
+        16,
+        "contradicting limits are ignored"
+    );
+}
+
+#[test]
+fn a_paused_animation_stays_at_its_delay() {
+    let bar = |animation: &str| {
+        let svg = format!(
+            "<style>@keyframes w {{ from {{ width: 0 }} to {{ width: 20px }} }} rect {{ {animation} }}</style><rect width=\"4\" height=\"4\"/>"
+        );
+        (0..20).filter(|x| alpha(&svg, 3.0, *x, 1) == 255).count()
+    };
+    assert_eq!(bar("animation: w 4s linear"), 15);
+    assert_eq!(bar("animation: w 4s linear -1s paused"), 5);
+    assert_eq!(bar("animation: w 4s linear -2s; animation-play-state: paused"), 10);
+    assert_eq!(bar("animation: w 4s linear 1s paused"), 4, "not started yet");
+    assert_eq!(bar("animation: w 4s linear paused; animation-play-state: running"), 15);
+}

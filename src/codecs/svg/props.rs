@@ -9,9 +9,13 @@ use roxmltree::Node;
 use super::{
     build::in_svg_namespace,
     css::{DeclarationTokenizer, StyleSheet},
-    css_media, css_var, font_shorthand,
+    css_media, css_var,
+    css_words::split_words,
+    font_shorthand,
     xml_element::XmlElement,
 };
+
+const NONE: &str = "none";
 
 /// The properties that can come from CSS; everything else is read from attributes only.
 const PRESENTATION: &[&str] = &[
@@ -55,6 +59,7 @@ const PRESENTATION: &[&str] = &[
     "animation-iteration-count",
     "animation-direction",
     "animation-fill-mode",
+    "animation-play-state",
     "animation-timing-function",
     "vector-effect",
     "overflow",
@@ -127,6 +132,7 @@ const CSS_ONLY: &[&str] = &[
     "animation-iteration-count",
     "animation-direction",
     "animation-fill-mode",
+    "animation-play-state",
     "animation-timing-function",
     "mix-blend-mode",
     "isolation",
@@ -354,11 +360,11 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Opti
     Props(map)
 }
 
-/// CSS `translate`, `rotate`, `scale` and the motion path (`offset-*`) apply before `transform`, in that order; only the plain forms are handled.
+/// CSS `translate`, `rotate`, `scale` and the motion path (`offset-*`) apply before `transform`, in that order.
 fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) {
-    let translate = map.remove("translate").and_then(|v| individual("translate", &v, 1..=2));
-    let rotate = map.remove("rotate").and_then(|v| individual("rotate", &v, 1..=1));
-    let scale = map.remove("scale").and_then(|v| individual("scale", &v, 1..=2));
+    let translate = map.remove("translate").and_then(|v| individual("translate", &v));
+    let rotate = map.remove("rotate").and_then(|v| individual_rotate(&v));
+    let scale = map.remove("scale").and_then(|v| individual("scale", &v));
     let offset = map.remove("offset-path").and_then(|path| {
         let distance = map.remove("offset-distance");
         let turn = map.remove("offset-rotate");
@@ -376,9 +382,41 @@ fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) 
     map.insert("transform", Cow::Owned(composed));
 }
 
-fn individual(function: &str, value: &str, count: core::ops::RangeInclusive<usize>) -> Option<String> {
-    let value = value.trim();
-    let words = value.split_whitespace().count();
-    (count.contains(&words) && !value.contains(['(', ',', ';']))
-        .then(|| format!("{function}({})", value.split_whitespace().collect::<Vec<_>>().join(" ")))
+/// `translate` or `scale` as a transform function; the third dimension has no effect on a flat picture.
+fn individual(function: &str, value: &str) -> Option<String> {
+    let words = split_words(value);
+    if words == [NONE] || !words.iter().all(|w| is_plain_word(w)) {
+        return None;
+    }
+    let flat = words
+        .get(..words.len().min(2))
+        .filter(|_| (1..=3).contains(&words.len()))?;
+    Some(format!("{function}({})", flat.join(" ")))
+}
+
+/// `rotate` in the plane of the picture: an angle alone, with the axis `z` or with a vector along it.
+fn individual_rotate(value: &str) -> Option<String> {
+    let words = split_words(value);
+    let (angle, axis) = match words.as_slice() {
+        [angle] | [angle, "z"] | ["z", angle] => (*angle, 1.0),
+        [x, y, z, angle] | [angle, x, y, z] if [x, y, z].iter().all(|w| w.parse::<f64>().is_ok()) => {
+            let parsed = |w: &str| w.parse::<f64>().ok();
+            if parsed(x)? != 0.0 || parsed(y)? != 0.0 {
+                return None;
+            }
+            (*angle, parsed(z)?)
+        }
+        _ => return None,
+    };
+    if angle == NONE || axis == 0.0 || !is_plain_word(angle) {
+        return None;
+    }
+    let sign = if axis < 0.0 { "scale(-1 1) " } else { "" };
+    let back = if axis < 0.0 { " scale(-1 1)" } else { "" };
+    Some(format!("{sign}rotate({angle}){back}"))
+}
+
+/// A word that stays one argument inside a transform function.
+fn is_plain_word(word: &str) -> bool {
+    super::css_calc::is_function(word) || !word.contains(['(', ')', ',', ';'])
 }

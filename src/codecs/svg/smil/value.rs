@@ -1,14 +1,19 @@
 //! Values of animated attributes: interpolation and addition of numbers, number lists, lengths, transforms and colours.
 
-use super::super::attr::parse_color;
+use super::super::{
+    attr::{LengthUnit, parse_color, parse_length},
+    css_calc,
+};
 
 const DECIMALS: usize = 6;
 
 /// Units that join a number; others (`s`, `h`) are also path commands.
-const UNITS: [&str; 15] = [
-    "px", "%", "em", "rem", "ex", "ch", "pt", "pc", "mm", "cm", "in", "deg", "grad", "rad", "turn",
+const UNITS: [&str; 19] = [
+    "px", "%", "em", "rem", "ex", "ch", "pt", "pc", "mm", "cm", "in", "deg", "grad", "rad", "turn", "vw", "vh", "vmin",
+    "vmax",
 ];
 const PIXELS: &str = "px";
+const CALC: &str = "calc(";
 const DEGREES: &str = "deg";
 
 #[derive(Clone, Copy)]
@@ -155,6 +160,20 @@ fn format_number(value: f64) -> String {
     }
 }
 
+/// Whether the two are lengths that only a math function can add up (`10px` and `50%`, or a math function already).
+fn need_math(a: &str, b: &str) -> bool {
+    let unit = |text: &str| parse_length(text).map(|l| l.unit);
+    match (css_calc::is_function(a), css_calc::is_function(b)) {
+        (true, true) => true,
+        (true, false) => unit(b).is_some(),
+        (false, true) => unit(a).is_some(),
+        (false, false) => matches!(
+            (unit(a), unit(b)),
+            (Some(a), Some(b)) if a != b && a != LengthUnit::None && b != LengthUnit::None
+        ),
+    }
+}
+
 fn combine(a: &str, b: &str, f: impl Fn(f64, f64) -> f64) -> Option<String> {
     let (ta, tb) = (tokens(a), tokens(b));
     if ta.len() != tb.len() || !ta.iter().any(|t| matches!(t, Token::Number(_))) {
@@ -235,17 +254,44 @@ fn color_text(a: &str, b: &str, linear: bool, f: impl Fn(f64, f64) -> f64) -> Op
     })
 }
 
+fn weighted(a: &str, b: &str, t: f64) -> String {
+    format!("calc({a} * {} + {b} * {})", format_number(1.0 - t), format_number(t))
+}
+
 /// The value `t` of the way from `a` to `b` (0 to 1); numbers and colours are interpolated, anything else switches halfway.
 pub(in crate::codecs::svg) fn lerp(a: &str, b: &str, t: f64, linear: bool) -> String {
     let mix = |x: f64, y: f64| x + (y - x) * t;
+    let (a, b) = (a.trim(), b.trim());
+    if css_calc::is_function(a) || css_calc::is_function(b) {
+        return if need_math(a, b) {
+            weighted(a, b, t)
+        } else {
+            if t < 0.5 { a } else { b }.to_owned()
+        };
+    }
     color_text(a, b, linear, mix)
         .or_else(|| combine(a, b, mix))
+        .or_else(|| need_math(a, b).then(|| weighted(a, b, t)))
         .unwrap_or_else(|| if t < 0.5 { a } else { b }.to_owned())
 }
 
 /// `base` plus `delta` (numbers, lists and colours); `None` when the two do not have the same shape.
 pub(super) fn add(base: &str, delta: &str) -> Option<String> {
-    color_text(base, delta, false, |x, y| x + y).or_else(|| combine(base, delta, |x, y| x + y))
+    let (base, delta) = (base.trim(), delta.trim());
+    let is_math = css_calc::is_function(base) || css_calc::is_function(delta);
+    let plain = (!is_math)
+        .then(|| color_text(base, delta, false, |x, y| x + y).or_else(|| combine(base, delta, |x, y| x + y)))
+        .flatten();
+    plain.or_else(|| {
+        need_math(base, delta).then(|| {
+            // a repeated sum must not nest deeper with every term
+            let terms = base
+                .strip_prefix(CALC)
+                .and_then(|b| b.strip_suffix(')'))
+                .unwrap_or(base);
+            format!("{CALC}{terms} + {delta})")
+        })
+    })
 }
 
 /// A cubic Bezier easing `(x1, y1, x2, y2)` of the progress `x`.
@@ -303,7 +349,14 @@ mod tests {
         assert_eq!(half("translate(10px,0)", "translate(20px, 4px)"), "translate(15px 2px)");
         assert_eq!(half("0.5turn", "0deg"), "90deg");
         assert_eq!(half("auto 0deg", "auto 90deg"), "auto 45deg");
-        assert_eq!(half("1em", "2px"), "2px");
+        assert_eq!(half("1em", "2px"), "calc(1em * 0.5 + 2px * 0.5)");
+        assert_eq!(
+            half("calc(1em + 1px)", "2px"),
+            "calc(calc(1em + 1px) * 0.5 + 2px * 0.5)"
+        );
+        assert_eq!(half("0.2", "50%"), "50%", "a fraction and a percentage are no lengths");
+        assert_eq!(add("1em", "2%").as_deref(), Some("calc(1em + 2%)"));
+        assert_eq!(add("calc(1em + 2%)", "2%").as_deref(), Some("calc(1em + 2% + 2%)"));
         assert_eq!(add("1 2", "3,4").as_deref(), Some("4 6"));
     }
 }

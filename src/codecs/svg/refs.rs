@@ -121,7 +121,7 @@ impl<'a> Builder<'a> {
         }
         let bbox_units = attr("gradientUnits", false) != Some("userSpaceOnUse");
         let units = scope.units();
-        let transform = parsed("gradientTransform", false, &|v| build::transform(v).is_some());
+        let transform = parsed("gradientTransform", false, &|v| build::transform(v, units).is_some());
         let origin = parsed("transform-origin", false, &|_| true);
         let transform = transform
             .map(|text| build::transform_at_origin(Some(text), origin, units))
@@ -132,7 +132,6 @@ impl<'a> Builder<'a> {
             Some("repeat") => SpreadMode::Repeat,
             _ => SpreadMode::Pad,
         };
-        let units = scope.units();
         let value = |name: &str, axis: Axis, percent: f64| -> f64 {
             let found = parsed(name, true, &|v| {
                 if bbox_units {
@@ -250,7 +249,7 @@ impl<'a> Builder<'a> {
         if !(rect.width > 0.0 && rect.height > 0.0 && rect.width.is_finite() && rect.height.is_finite()) {
             return Ok(None);
         }
-        let transform = attr_if("patternTransform", &|v| build::transform(v).is_some())
+        let transform = attr_if("patternTransform", &|v| build::transform(v, units).is_some())
             .map(|text| build::transform_at_origin(Some(text), attr_if("transform-origin", &|_| true), units))
             .filter(Transform::is_valid)
             .unwrap_or_else(Transform::identity);
@@ -302,13 +301,14 @@ impl<'a> Builder<'a> {
     pub(super) fn ancestors_scope(&self, node: Node<'a, 'a>, scope: &Scope) -> Scope {
         let mut inner = Scope {
             style: Style::new(Metrics {
-                dpi: scope.style.dpi,
+                dpi: scope.style.document.dpi,
                 font_size: DEFAULT_FONT_SIZE,
                 options: scope.style.options,
                 time: None,
             }),
             viewport: scope.viewport,
         };
+        inner.style.document = scope.style.document;
         let mut chain: Vec<_> = node.ancestors().filter(Node::is_element).collect();
         chain.reverse();
         for ancestor in chain {
