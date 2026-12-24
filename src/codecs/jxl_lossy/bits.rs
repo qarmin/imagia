@@ -87,6 +87,14 @@ impl BitSink {
         }
     }
 
+    /// Calls `part` with the bit count and the value of each piece, in order.
+    pub(crate) fn for_each_part(&self, mut part: impl FnMut(u32, u64)) {
+        for &byte in &self.bytes {
+            part(8, u64::from(byte));
+        }
+        part(self.used, self.acc);
+    }
+
     pub(crate) fn finish(mut self) -> Vec<u8> {
         self.pad_to_byte();
         self.bytes

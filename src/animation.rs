@@ -45,7 +45,7 @@ pub struct PlacedFrame {
 }
 
 /// Encodes an animation of `canvas` (width, height) from frames placed by the caller, without composing or comparing
-/// them. WebP, WebP lossy, GIF and PNG (APNG) only; WebP offsets must be even (the container stores them halved). GIF frames get a
+/// them. WebP, WebP lossy, GIF, PNG (APNG) and JPEG XL (lossless and lossy; a delay of 0 becomes 1 ms) only; WebP offsets must be even (the container stores them halved). GIF frames get a
 /// local palette each (median cut over 256 colours), alpha below 128 is transparent and `BlendMode::Source` with
 /// transparent pixels is refused. `loops` is the repeat count (0 = forever).
 pub fn encode_placed_frames(
@@ -65,13 +65,27 @@ pub fn encode_placed_frames(
         }
         #[cfg(feature = "png")]
         crate::Encode::Png => crate::codecs::png_encode_placed(canvas, frames, loops),
+        #[cfg(feature = "jxl")]
+        crate::Encode::Jxl | crate::Encode::JxlLosslessWp | crate::Encode::JxlLossy { .. } => {
+            crate::codecs::jxl_encode_placed(canvas, frames, loops, jxl_coder(how))
+        }
         _ => {
             let _ = (canvas, frames, loops);
             Err(crate::Error::unsupported(
                 "animation",
-                "placed frames are written as WebP, GIF or PNG only",
+                "placed frames are written as WebP, GIF, PNG or JPEG XL only",
             ))
         }
+    }
+}
+
+#[cfg(feature = "jxl")]
+const fn jxl_coder(how: crate::Encode) -> crate::codecs::JxlCoder {
+    use crate::codecs::JxlCoder;
+    match how {
+        crate::Encode::JxlLossy { quality } => JxlCoder::Lossy { quality },
+        crate::Encode::JxlLosslessWp => JxlCoder::WeightedPredictor,
+        _ => JxlCoder::Fast,
     }
 }
 
@@ -271,7 +285,7 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     Ok(frames?.into_iter().map(|frame| finish.apply(frame)).collect())
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP, JPEG XL and AVIF (inter coded frames of at least 16x16 pixels, a delay of 0 becomes 1 ms) have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP, JPEG XL (lossless and lossy; a delay of 0 becomes 1 ms) and AVIF (inter coded frames of at least 16x16 pixels, a delay of 0 becomes 1 ms) have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
@@ -283,7 +297,9 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
         #[cfg(feature = "webp")]
         crate::Encode::WebpLossy { quality } => crate::codecs::webp_encode_frames(frames, loops, Some(quality)),
         #[cfg(feature = "jxl")]
-        crate::Encode::Jxl => crate::codecs::jxl_encode_frames(frames, loops),
+        crate::Encode::Jxl | crate::Encode::JxlLosslessWp | crate::Encode::JxlLossy { .. } => {
+            crate::codecs::jxl_encode_frames(frames, loops, jxl_coder(how))
+        }
         #[cfg(feature = "avif-encode")]
         crate::Encode::Avif { .. } | crate::Encode::AvifWith { .. } => {
             crate::codecs::avif_encode_frames(frames, how, loops)

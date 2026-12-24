@@ -77,6 +77,8 @@ pub(crate) mod jxl_dec;
 mod jxl_enc;
 #[cfg(feature = "jxl")]
 mod jxl_lossy;
+#[cfg(feature = "jxl")]
+mod jxl_sequence;
 #[cfg(feature = "tiff")]
 mod lzma;
 #[cfg(any(feature = "gif", feature = "png"))]
@@ -339,8 +341,21 @@ pub(crate) fn avif_encode_frames(frames: &[crate::Frame], how: Encode, plays: u1
 }
 
 #[cfg(feature = "jxl")]
-pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    guard("jxl", || jxl::encode_frames(frames, loops))
+pub(crate) use jxl_sequence::Coder as JxlCoder;
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16, coder: JxlCoder) -> Result<Vec<u8>> {
+    guard("jxl", || jxl_sequence::encode_frames(frames, loops, coder))
+}
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_encode_placed(
+    canvas: (u32, u32),
+    frames: &[crate::PlacedFrame],
+    loops: u16,
+    coder: JxlCoder,
+) -> Result<Vec<u8>> {
+    guard("jxl", || jxl_sequence::encode_placed(canvas, frames, loops, coder))
 }
 
 #[cfg(feature = "jxl")]

@@ -4,10 +4,11 @@ use super::{
     GROUP_PIXELS, LF_GROUP_PIXELS,
     bits::BitSink,
     modular::{self, Channel, Transform, Tree},
-    sections::{by_error_tree, image_header_with, modular_frame_header},
+    sections::{ImageHead, by_error_tree, image_header, modular_frame_header},
 };
 use crate::{
     Error, Result,
+    codecs::jxl_sequence::FramePlace,
     collections::{HashMap, HashSet},
     prelude::*,
 };
@@ -106,8 +107,7 @@ fn plan_palette(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Option<Plan> {
     })
 }
 
-fn write_plan(plan: &Plan, w: usize, h: usize, bits: u8, gray: bool, has_alpha: bool, threads: usize) -> Vec<u8> {
-    let mut out = image_header_with(w, h, bits, gray, has_alpha, false).finish();
+fn write_plan(plan: &Plan, w: usize, h: usize, has_alpha: bool, place: FramePlace, threads: usize) -> Vec<u8> {
     let groups = (w.div_ceil(GROUP_PIXELS), h.div_ceil(GROUP_PIXELS));
     let global_head = |sink: &mut BitSink| {
         sink.flag(true);
@@ -132,7 +132,7 @@ fn write_plan(plan: &Plan, w: usize, h: usize, bits: u8, gray: bool, has_alpha: 
             .collect();
         modular::write_adaptive_stream_with(&mut body, &channels, tree, plan.transform);
         let body = body.finish();
-        out.extend(modular_frame_header(&[body.len()], has_alpha).finish());
+        let mut out = modular_frame_header(&[body.len()], has_alpha, place).finish();
         out.extend(body);
         return out;
     }
@@ -174,7 +174,7 @@ fn write_plan(plan: &Plan, w: usize, h: usize, bits: u8, gray: bool, has_alpha: 
         modular::write_adaptive_stream_with(&mut sink, &channels, tree, Transform::None);
         sink.finish()
     }));
-    out.extend(modular_frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), has_alpha).finish());
+    let mut out = modular_frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), has_alpha, place).finish();
     for s in sections {
         out.extend(s);
     }
@@ -189,16 +189,38 @@ pub(crate) fn encode(
     bits: u8,
     threads: usize,
 ) -> Result<Vec<u8>> {
+    let frame = encode_frame(planes, alpha, (w, h), bits, FramePlace::STILL, threads)?;
+    let mut out = image_header(&ImageHead {
+        width: w,
+        height: h,
+        bits,
+        gray: planes.len() == 1,
+        alpha: alpha.is_some(),
+        xyb: false,
+        loops: None,
+    });
+    out.extend(frame);
+    Ok(out)
+}
+
+/// One frame with its header, without the header of the image.
+pub(crate) fn encode_frame(
+    planes: &[Vec<u16>],
+    alpha: Option<&[u16]>,
+    (w, h): (usize, usize),
+    bits: u8,
+    place: FramePlace,
+    threads: usize,
+) -> Result<Vec<u8>> {
     if !matches!(planes.len(), 1 | 3) || w == 0 || h == 0 || !(1..=16).contains(&bits) || w > 1 << 24 || h > 1 << 24 {
         return Err(Error::unsupported(
             "jxl",
             "lossless modular encoding needs one or three colour channels",
         ));
     }
-    let gray = planes.len() == 1;
     let has_alpha = alpha.is_some();
-    let plain = write_plan(&plan_plain(planes, alpha), w, h, bits, gray, has_alpha, threads);
-    let palette = plan_palette(planes, alpha).map(|plan| write_plan(&plan, w, h, bits, gray, has_alpha, threads));
+    let plain = write_plan(&plan_plain(planes, alpha), w, h, has_alpha, place, threads);
+    let palette = plan_palette(planes, alpha).map(|plan| write_plan(&plan, w, h, has_alpha, place, threads));
     Ok(match palette {
         Some(palette) if palette.len() < plain.len() => palette,
         _ => plain,

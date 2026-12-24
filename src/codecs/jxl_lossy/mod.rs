@@ -10,19 +10,23 @@ pub(crate) mod lossless;
 mod modular;
 mod sections;
 
-use bits::BitSink;
+pub(crate) use bits::BitSink;
 use blocks::{Coefficients, group_tokens, transform_blocks};
 use entropy::Coder;
-use sections::{AlphaPlane, frame_header, image_header, lf_global, lf_group};
+use sections::{AlphaPlane, frame_header, lf_global, lf_group};
+pub(crate) use sections::{ImageHead, image_header};
 
 use crate::{
     Error, Result,
-    codecs::jxl_dec::{
-        headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES},
-        vardct::{
-            dequant::DequantMatrices,
-            transform::{TransformType, fdct_2d},
+    codecs::{
+        jxl_dec::{
+            headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES},
+            vardct::{
+                dequant::DequantMatrices,
+                transform::{TransformType, fdct_2d},
+            },
         },
+        jxl_sequence::FramePlace,
     },
 };
 
@@ -312,9 +316,32 @@ pub(crate) fn encode(
     quality: u8,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    let gray = planes.len() == 1;
+    let frame = encode_frame(planes, alpha, (w, h), bits, quality, FramePlace::STILL, threads)?;
+    let mut out = image_header(&ImageHead {
+        width: w,
+        height: h,
+        bits,
+        gray: planes.len() == 1,
+        alpha: alpha.is_some(),
+        xyb: true,
+        loops: None,
+    });
+    out.extend(frame);
+    Ok(out)
+}
+
+/// One frame with its header, without the header of the image.
+pub(crate) fn encode_frame(
+    planes: &[Vec<u16>],
+    alpha: Option<&[u16]>,
+    (w, h): (usize, usize),
+    bits: u8,
+    quality: u8,
+    place: FramePlace,
+    threads: usize,
+) -> Result<Vec<u8>> {
     let expanded;
-    let planes = if gray {
+    let planes = if planes.len() == 1 {
         expanded = [planes[0].clone(), planes[0].clone(), planes[0].clone()];
         &expanded[..]
     } else {
@@ -372,7 +399,6 @@ pub(crate) fn encode(
         .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0))
         .collect();
 
-    let mut out = image_header(w, h, bits, gray, alpha.is_some()).finish();
     if groups.0 * groups.1 == 1 {
         let mut single = global;
         let mut lf = lf_sections;
@@ -381,8 +407,9 @@ pub(crate) fn encode(
         single = join(single, hf_global);
         single = join(single, gs.remove(0));
         let body = single.finish();
-        out.extend(frame_header(&[body.len()], alpha.is_some()).finish());
+        let mut out = frame_header(&[body.len()], alpha.is_some(), place).finish();
         out.extend(body);
+        Ok(out)
     } else {
         let sections: Vec<Vec<u8>> = core::iter::once(global)
             .chain(lf_sections)
@@ -390,12 +417,13 @@ pub(crate) fn encode(
             .chain(group_sections)
             .map(BitSink::finish)
             .collect();
-        out.extend(frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), alpha.is_some()).finish());
+        let lengths: Vec<usize> = sections.iter().map(Vec::len).collect();
+        let mut out = frame_header(&lengths, alpha.is_some(), place).finish();
         for s in sections {
             out.extend(s);
         }
+        Ok(out)
     }
-    Ok(out)
 }
 
 /// Appends `tail`'s bits to `head` without padding between them.

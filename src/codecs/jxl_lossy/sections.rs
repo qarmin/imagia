@@ -4,7 +4,10 @@ use super::{
     B_QM_SCALE, Coefficients, EPF_ITERATIONS, EPF_SHARPNESS, GROUP_PIXELS, LF_GROUP_BLOCKS, X_QM_SCALE, bits::BitSink,
     entropy, modular,
 };
-use crate::{codecs::jxl_dec::modular::predictor::Predictor, prelude::*};
+use crate::{
+    codecs::{jxl_dec::modular::predictor::Predictor, jxl_sequence::FramePlace},
+    prelude::*,
+};
 
 pub(super) fn lf_global(global_scale: u32, dc_quant: u32, alpha: Option<&AlphaPlane>) -> BitSink {
     let mut out = BitSink::new();
@@ -194,20 +197,49 @@ pub(super) fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usi
     out
 }
 
-pub(super) fn image_header(w: usize, h: usize, bits: u8, gray: bool, alpha: bool) -> BitSink {
-    image_header_with(w, h, bits, gray, alpha, true)
+/// What the image header says about the file.
+pub(crate) struct ImageHead {
+    pub width: usize,
+    pub height: usize,
+    pub bits: u8,
+    pub gray: bool,
+    pub alpha: bool,
+    pub xyb: bool,
+    /// Repeat count of an animation with ticks of a millisecond (0 = forever); `None` for a still image.
+    pub loops: Option<u32>,
 }
 
-pub(super) fn image_header_with(w: usize, h: usize, bits: u8, gray: bool, alpha: bool, xyb: bool) -> BitSink {
+const LOOPS_DIST: [(u32, u32); 4] = [(0, 0), (3, 0), (16, 0), (32, 0)];
+
+pub(crate) fn image_header(head: &ImageHead) -> Vec<u8> {
+    let &ImageHead {
+        width,
+        height,
+        bits,
+        gray,
+        alpha,
+        xyb,
+        loops,
+    } = head;
     let mut out = BitSink::new();
     out.put(16, 0x0AFF);
     out.flag(false);
     let size = [(9, 1), (13, 1), (18, 1), (30, 1)];
-    out.u32_dist(h as u32, size);
+    out.u32_dist(height as u32, size);
     out.put(3, 0);
-    out.u32_dist(w as u32, size);
+    out.u32_dist(width as u32, size);
     out.flag(false);
-    out.flag(false);
+    out.flag(loops.is_some());
+    if let Some(loops) = loops {
+        out.put(3, 0); // orientation
+        out.flag(false); // no intrinsic size
+        out.flag(false); // no preview
+        out.flag(true); // animation
+        out.put(2, 1); // 1000 ticks
+        out.put(2, 0); // per second
+        out.u32_dist(loops, LOOPS_DIST);
+        out.flag(false); // no timecodes
+    }
     out.flag(false);
     if bits == 8 {
         out.put(2, 0);
@@ -246,13 +278,15 @@ pub(super) fn image_header_with(w: usize, h: usize, bits: u8, gray: bool, alpha:
     } else {
         out.flag(true);
     }
+    if loops.is_some() {
+        out.flag(true); // default tone mapping
+    }
     out.put(2, 0);
     out.flag(true);
-    out.pad_to_byte();
-    out
+    out.finish()
 }
 
-pub(super) fn frame_header(sections: &[usize], alpha: bool) -> BitSink {
+pub(super) fn frame_header(sections: &[usize], alpha: bool, place: FramePlace) -> BitSink {
     let mut out = BitSink::new();
     out.flag(false);
     out.put(2, 0);
@@ -265,12 +299,7 @@ pub(super) fn frame_header(sections: &[usize], alpha: bool) -> BitSink {
     out.put(3, u64::from(X_QM_SCALE));
     out.put(3, u64::from(B_QM_SCALE));
     out.put(2, 0);
-    out.flag(false);
-    out.put(2, 0);
-    if alpha {
-        out.put(2, 0);
-    }
-    out.flag(true);
+    place.write(alpha, &mut out);
     out.put(2, 0);
     out.flag(false);
     out.flag(true);
@@ -293,7 +322,7 @@ pub(super) fn frame_header(sections: &[usize], alpha: bool) -> BitSink {
 }
 
 /// Header of a modular frame of a non-XYB image: 256 pixel groups, no loop filters; `alpha` adds the extra channel's fields.
-pub(super) fn modular_frame_header(sections: &[usize], alpha: bool) -> BitSink {
+pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, place: FramePlace) -> BitSink {
     let mut out = BitSink::new();
     out.flag(false);
     out.put(2, 0);
@@ -306,12 +335,7 @@ pub(super) fn modular_frame_header(sections: &[usize], alpha: bool) -> BitSink {
     }
     out.put(2, 1);
     out.put(2, 0);
-    out.flag(false);
-    out.put(2, 0);
-    if alpha {
-        out.put(2, 0);
-    }
-    out.flag(true);
+    place.write(alpha, &mut out);
     out.put(2, 0);
     out.flag(false);
     out.flag(false);

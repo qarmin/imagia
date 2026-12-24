@@ -847,6 +847,97 @@ mod jxl_encoder {
         }
     }
 
+    /// A 64x64 picture of noise with a 3x3 square that moves.
+    fn moving_square() -> Vec<Frame> {
+        let noise = |i: u32| (i.wrapping_mul(0x9E37_79B1) >> 24) as u8;
+        (0..10u32)
+            .map(|n| {
+                let pixels = (0..64 * 64u32).flat_map(|i| {
+                    let (x, y) = (i % 64, i / 64);
+                    let inside = (n * 5..n * 5 + 3).contains(&x) && (30..33).contains(&y);
+                    if inside {
+                        [250, 10, n as u8]
+                    } else {
+                        [noise(i * 3), noise(i * 3 + 1), noise(i * 3 + 2)]
+                    }
+                });
+                let image = Image::from_u8(64, 64, ColorType::Rgb, pixels.collect()).unwrap();
+                Frame { image, delay_ms: 40 }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_changed_rectangle_is_stored() {
+        let src = moving_square();
+        for how in [Encode::Jxl, Encode::JxlLosslessWp] {
+            let first = encode_frames(&src[..1], how, 0).unwrap();
+            let all = encode_frames(&src, how, 0).unwrap();
+            assert!(
+                all.len() < first.len() * 3 / 2,
+                "{how:?}: {} after {}",
+                all.len(),
+                first.len()
+            );
+            assert_eq!(Decode::new(&all).frames().unwrap(), src, "{how:?}");
+        }
+    }
+
+    #[test]
+    fn unchanged_frames_and_a_delay_of_zero_are_kept() {
+        let mut src = vec![frame(1, 0, ColorType::Rgba); 3];
+        let bytes = encode_frames(&src, Encode::Jxl, 0).unwrap();
+        for f in &mut src {
+            f.delay_ms = 1;
+        }
+        assert_eq!(Decode::new(&bytes).frames().unwrap(), src);
+    }
+
+    #[test]
+    fn a_first_frame_without_alpha_does_not_drop_the_alpha_of_the_others() {
+        let src = [frame(1, 10, ColorType::Gray), frame(2, 10, ColorType::Rgba)];
+        let bytes = encode_frames(&src, Encode::Jxl, 0).unwrap();
+        let back = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(back[0].image, src[0].image.to_color(ColorType::Rgba));
+        assert_eq!(back[1].image, src[1].image);
+    }
+
+    #[test]
+    fn lossy_frames_stay_close_with_exact_alpha() {
+        let src: Vec<Frame> = (0..3u32)
+            .map(|n| {
+                let pixels = (0..90 * 70u32).flat_map(|i| {
+                    let (x, y) = (i % 90, i / 90);
+                    let lit = if x > 40 && y > 30 { n * 25 } else { 0 };
+                    [
+                        (60 + x + lit) as u8,
+                        (200 - y * 2) as u8,
+                        90,
+                        if x == n { 0 } else { 255 },
+                    ]
+                });
+                let image = Image::from_u8(90, 70, ColorType::Rgba, pixels.collect()).unwrap();
+                Frame { image, delay_ms: 20 }
+            })
+            .collect();
+        let bytes = encode_frames(&src, Encode::JxlLossy { quality: 95 }, 0).unwrap();
+        let back = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(back.len(), 3);
+        for (a, b) in src.iter().zip(&back) {
+            let (a, b) = (a.image.as_u8().unwrap(), b.image.as_u8().unwrap());
+            let mut error = 0;
+            for (p, q) in a.chunks(4).zip(b.chunks(4)) {
+                assert_eq!(p[3], q[3]);
+                error += (0..3).map(|c| u32::from(p[c].abs_diff(q[c]))).sum::<u32>();
+            }
+            assert!(
+                error < 2 * 3 * 90 * 70,
+                "mean error {}",
+                f64::from(error) / f64::from(3 * 90 * 70)
+            );
+        }
+    }
+
     #[test]
     fn mismatched_frames_are_refused() {
         let a = frame(0, 10, ColorType::Rgb);

@@ -12,7 +12,7 @@ use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 
-fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
+pub(super) fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     let space = match image.color() {
         ColorType::Gray => ColorSpace::Luma,
         ColorType::GrayAlpha => ColorSpace::LumaA,
@@ -26,12 +26,18 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     (space, depth, data)
 }
 
+/// The colour planes and the alpha plane.
+pub(super) fn image_planes(image: &Image) -> (Vec<Vec<u16>>, Option<Vec<u16>>) {
+    let mut planes = image.planes();
+    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    (planes, alpha)
+}
+
 pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result<Vec<u8>> {
     if image.color() == ColorType::Cmyk {
         return Err(Error::unsupported(CODEC, "lossy encoding of CMYK images"));
     }
-    let mut planes = image.planes();
-    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    let (planes, alpha) = image_planes(image);
     super::jxl_lossy::encode(
         &planes,
         alpha.as_deref(),
@@ -48,8 +54,7 @@ pub(crate) fn encode_lossless_wp(image: &Image, threads: usize) -> Result<Vec<u8
     if image.color() == ColorType::Cmyk {
         return Err(Error::unsupported(CODEC, "CMYK images"));
     }
-    let mut planes = image.planes();
-    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    let (planes, alpha) = image_planes(image);
     super::jxl_lossy::lossless::encode(
         &planes,
         alpha.as_deref(),
@@ -84,30 +89,6 @@ fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>, threads: usize) -> Re
     JxlSimpleEncoder::new(&data, options)
         .threads(threads)
         .encode(&mut out)
-        .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
-    Ok(out)
-}
-
-/// Lossless animation; every frame is converted to the colour type of the first and must share its size and depth.
-pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let color = first.image.color();
-    let (w, h, bits) = (first.image.width(), first.image.height(), first.image.bits());
-    let mut raw = Vec::with_capacity(frames.len());
-    let mut shape = None;
-    for f in frames {
-        if (f.image.width(), f.image.height(), f.image.bits()) != (w, h, bits) {
-            return Err(Error::unsupported(CODEC, "all frames need the same size and bit depth"));
-        }
-        let (space, depth, data) = raw_samples(&f.image.to_color(color));
-        shape = Some((space, depth));
-        raw.push((data, f.delay_ms));
-    }
-    let (space, depth) = shape.ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let options = EncoderOptions::new(w as usize, h as usize, space, depth).with_bits(bits.max(8));
-    let refs: Vec<(&[u8], u32)> = raw.iter().map(|(d, ms)| (d.as_slice(), *ms)).collect();
-    let mut out = Vec::new();
-    JxlSimpleEncoder::encode_animation(options, &refs, u32::from(loops), &mut out)
         .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
     Ok(out)
 }
