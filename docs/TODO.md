@@ -176,6 +176,9 @@ The renderer is a replacement for resvg on files, but the public surface is `Dec
 - `simd-adler32` has no run time detection without `std`: an own checksum (AVX2 chosen with `cpu_has!`) in `vendor/fdeflate` would keep PNG and TIFF inflate as fast as with `std`.
 - No benchmark of a no_std build against the std one yet (`libm` against the platform maths in the lossy encoders and the colour conversions).
 
+## WebAssembly
+- Never checked, it may already work: build the library for `wasm32-unknown-unknown` and `wasm32-wasip1` (default features, `std` off, then every feature alone as `just check-features` does) and run the result, at least the corpus decode and the encoder round trips under Node or `wasmtime`, comparing the pixels with the native build. Look at threads (spawning one fails on `wasm32-unknown-unknown`, so the default thread count has to end up at 1 and an explicit higher one must not panic), clocks, 32-bit `usize`, the memory limits against the 4 GiB address space, files and system fonts of `svg`, and the vendored `rav1d` and `rav1e`. Afterwards: a `just check-wasm` recipe with a CI job, the supported features in `README.md`, and `simd128` kernels only if the speed asks for them.
+
 ## Performance
 
 - Own JPEG XL decoder: the weighted predictor and `decode_channel` (per-sample property lookup), EPF, the serial piece placement in `GlobalModular::apply` and the `GlobalModular::finish` inverse transforms; lossy: EPF copies and pads whole planes per pass, `OutputColour::apply` calls `powf` per sample for every transfer function except sRGB (a table), Gaborish clones each plane (fuse into one tiled pass as libjxl does).
