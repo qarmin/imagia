@@ -103,7 +103,7 @@
 
 ## Strict decoding
 
-`Decode::strict` is a container check in `codecs/strict.rs` that runs before the decoder (PNG, JPEG, GIF, WebP), not a flag threaded through every decoder; other formats are as strict as the default decode, which already fails on truncated pixel data.
+`Decode::strict` is mostly a container check in `codecs/strict/` that runs before the decoder, not a flag threaded through every decoder; its documentation names the checks of every format, the formats missing there are as strict as the default decode, which already fails on truncated pixel data.
 
 One exception is the own Huffman JPEG decoder: it pads a scan that runs out of data with zero bits like libjpeg-turbo, so a scan cut short and closed with an EOI passes every container check; strict reaches it as `dec::Damage::Reject` (the same switch as `partial`, `Damage::Keep`) and fails with "truncated scan" when padding was consumed. Camera-stream tools (frey-mediakit) count such frames as damaged.
 
