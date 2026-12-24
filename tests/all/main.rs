@@ -4,6 +4,8 @@
 mod animation;
 #[cfg(feature = "png")]
 mod apng_deep;
+#[cfg(feature = "avif-encode")]
+mod avif_animation;
 #[cfg(feature = "avif")]
 mod avif_common;
 #[cfg(feature = "avif-encode")]

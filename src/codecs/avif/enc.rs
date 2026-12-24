@@ -1,8 +1,8 @@
 //! AVIF encoder: the picture becomes one AV1 still (YCbCr or monochrome, full range BT.601) from the vendored rav1e, an alpha
-//! channel a second monochrome AV1 still, both stored by `mux`.
+//! channel a second monochrome AV1 still, both stored by `mux`; an animation becomes two such streams of inter coded frames.
 
 use super::{
-    mux::{self, Av1Stream, Picture},
+    mux::{self, Av1Sample, Av1Stream, Av1Track, Picture},
     planes::{CodedPlanes, Plane, coded_planes},
 };
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
 
 const CODEC: &str = "avif";
 const MIN_TILE_SIDE: usize = 128;
+const TEMPORAL_DELIMITER: &[u8] = &[0x12, 0x00];
 
 /// Settings of [`Image::encode`](crate::Image::encode) with `Encode::Avif` and `Encode::AvifWith`.
 #[derive(Debug, Clone, Copy)]
@@ -130,8 +131,15 @@ fn tuned_speed(speed: u8) -> SpeedSettings {
     settings
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Content {
+    Still,
+    Animation,
+}
+
 #[derive(Clone, Copy)]
-struct StreamSpec<'a> {
+pub(super) struct StreamSpec {
+    content: Content,
     width: usize,
     height: usize,
     bits: u8,
@@ -140,10 +148,9 @@ struct StreamSpec<'a> {
     threads: usize,
     chroma: ChromaSampling,
     color: Option<ColorDescription>,
-    planes: &'a [Plane],
 }
 
-fn encode_stream<P: Pixel>(spec: &StreamSpec) -> Result<Av1Stream> {
+fn new_context<P: Pixel>(spec: &StreamSpec) -> Result<Context<P>> {
     let tiles = spec
         .threads
         .min(spec.width * spec.height / (MIN_TILE_SIDE * MIN_TILE_SIDE))
@@ -157,22 +164,36 @@ fn encode_stream<P: Pixel>(spec: &StreamSpec) -> Result<Av1Stream> {
     encoder.chroma_sample_position = ChromaSamplePosition::Unknown;
     encoder.pixel_range = PixelRange::Full;
     encoder.color_description = spec.color;
-    encoder.still_picture = true;
-    encoder.min_key_frame_interval = 0;
-    encoder.max_key_frame_interval = 0;
     encoder.quantizer = spec.quantizer;
     encoder.min_quantizer = spec.quantizer.min(255) as u8;
     encoder.tune = Tune::Psychovisual;
     encoder.tiles = tiles;
-    encoder.speed_settings = tuned_speed(spec.speed);
+    match spec.content {
+        Content::Still => {
+            encoder.still_picture = true;
+            encoder.min_key_frame_interval = 0;
+            encoder.max_key_frame_interval = 0;
+            encoder.speed_settings = tuned_speed(spec.speed);
+        }
+        Content::Animation => {
+            // no reordering, so every packet is one shown frame in the order of the input
+            encoder.low_latency = true;
+            // a longer one gives the same bytes at a fixed quantizer and keeps more frames in memory
+            encoder.speed_settings.rdo_lookahead_frames = 1;
+        }
+    }
 
-    let mut context: Context<P> = Config::new()
+    Config::new()
         .with_encoder_config(encoder)
         .with_threads(spec.threads)
         .new_context()
-        .map_err(|e| invalid(format!("AV1 configuration: {e}")))?;
+        .map_err(|e| invalid(format!("AV1 configuration: {e}")))
+}
+
+fn encode_stream<P: Pixel>(spec: &StreamSpec, planes: &[Plane]) -> Result<Av1Stream> {
+    let mut context: Context<P> = new_context(spec)?;
     let mut frame = context.new_frame();
-    fill_frame(&mut frame, spec.planes);
+    fill_frame(&mut frame, planes);
     context.send_frame(frame).map_err(|e| encode_failed("send", e))?;
     context.flush();
 
@@ -194,31 +215,80 @@ fn encode_stream<P: Pixel>(spec: &StreamSpec) -> Result<Av1Stream> {
     })
 }
 
-fn encode_planes(spec: &StreamSpec) -> Result<Av1Stream> {
+fn encode_planes(spec: &StreamSpec, planes: &[Plane]) -> Result<Av1Stream> {
     if spec.bits == 8 {
-        encode_stream::<u8>(spec)
+        encode_stream::<u8>(spec, planes)
     } else {
-        encode_stream::<u16>(spec)
+        encode_stream::<u16>(spec, planes)
     }
 }
 
-/// The colour stream and the one of the alpha channel, of checked `options`.
-pub(super) fn encode_streams(
-    (width, height): (usize, usize),
-    CodedPlanes { color: planes, alpha }: CodedPlanes,
-    options: &Options,
-) -> Result<(Av1Stream, Option<Av1Stream>)> {
-    let threads = crate::threading::resolve(options.threads);
-    let monochrome = planes.len() == 1;
-    let matrix = MatrixCoefficients::BT601;
-    let color_spec = StreamSpec {
+/// Codes `count` frames, `planes_of` gives the planes of each one when it is needed.
+pub(super) fn encode_animation(
+    spec: &StreamSpec,
+    count: usize,
+    planes_of: impl Fn(usize) -> Vec<Plane>,
+) -> Result<Av1Track> {
+    if spec.bits == 8 {
+        encode_track::<u8>(spec, count, planes_of)
+    } else {
+        encode_track::<u16>(spec, count, planes_of)
+    }
+}
+
+fn encode_track<P: Pixel>(
+    spec: &StreamSpec,
+    count: usize,
+    planes_of: impl Fn(usize) -> Vec<Plane>,
+) -> Result<Av1Track> {
+    let mut context: Context<P> = new_context(spec)?;
+    let mut samples = Vec::with_capacity(count);
+    for index in 0..count {
+        let mut frame = context.new_frame();
+        fill_frame(&mut frame, &planes_of(index));
+        context.send_frame(frame).map_err(|e| encode_failed("send", e))?;
+        take_samples(&mut context, &mut samples)?;
+    }
+    context.flush();
+    take_samples(&mut context, &mut samples)?;
+    if samples.len() != count || !samples[0].key {
+        return Err(encode_failed("receive", format!("{} of {count} frames", samples.len())));
+    }
+    Ok(Av1Track {
+        samples,
+        config: context.container_sequence_header(),
+    })
+}
+
+fn take_samples<P: Pixel>(context: &mut Context<P>, samples: &mut Vec<Av1Sample>) -> Result<()> {
+    loop {
+        match context.receive_packet() {
+            Ok(packet) => {
+                // the AV1 ISOBMFF binding leaves the delimiters out of the samples
+                let payload = packet.data.strip_prefix(TEMPORAL_DELIMITER).unwrap_or(&packet.data);
+                samples.push(Av1Sample {
+                    payload: payload.to_vec(),
+                    key: packet.frame_type == FrameType::KEY,
+                });
+            }
+            Err(EncoderStatus::Encoded) => {}
+            Err(EncoderStatus::NeedMoreData | EncoderStatus::LimitReached) => return Ok(()),
+            Err(status) => return Err(encode_failed("receive", status)),
+        }
+    }
+}
+
+/// How the colour and the alpha of a picture or animation are coded with checked `options`.
+fn stream_specs(content: Content, (width, height): (usize, usize), gray: bool, options: &Options) -> [StreamSpec; 2] {
+    let color = StreamSpec {
+        content,
         width,
         height,
         bits: options.bits,
         quantizer: quality_to_quantizer(options.quality),
         speed: options.speed,
-        threads,
-        chroma: if monochrome {
+        threads: crate::threading::resolve(options.threads),
+        chroma: if gray {
             ChromaSampling::Cs400
         } else {
             match options.subsampling {
@@ -230,20 +300,34 @@ pub(super) fn encode_streams(
         color: Some(ColorDescription {
             color_primaries: ColorPrimaries::BT709,
             transfer_characteristics: TransferCharacteristics::SRGB,
-            matrix_coefficients: matrix,
+            matrix_coefficients: MatrixCoefficients::BT601,
         }),
-        planes: &planes,
     };
-    let alpha_planes = alpha.map(|plane| vec![plane]);
-    let mut specs = vec![color_spec];
-    specs.extend(alpha_planes.as_ref().map(|planes| StreamSpec {
+    let alpha = StreamSpec {
         quantizer: quality_to_quantizer(options.alpha_quality),
         chroma: ChromaSampling::Cs400,
         color: None,
-        planes,
-        ..color_spec
-    }));
-    let mut streams = crate::threading::map_parallel(&specs, threads, encode_planes).into_iter();
+        ..color
+    };
+    [color, alpha]
+}
+
+pub(super) fn animation_specs(size: (usize, usize), gray: bool, options: &Options) -> [StreamSpec; 2] {
+    stream_specs(Content::Animation, size, gray, options)
+}
+
+/// The colour stream and the one of the alpha channel, of checked `options`.
+pub(super) fn encode_streams(
+    size: (usize, usize),
+    CodedPlanes { color, alpha }: CodedPlanes,
+    options: &Options,
+) -> Result<(Av1Stream, Option<Av1Stream>)> {
+    let threads = crate::threading::resolve(options.threads);
+    let specs = stream_specs(Content::Still, size, color.len() == 1, options);
+    let planes = [Some(color), alpha.map(|plane| vec![plane])];
+    let jobs: Vec<_> = specs.into_iter().zip(planes.into_iter().flatten()).collect();
+    let mut streams =
+        crate::threading::map_parallel(&jobs, threads, |(spec, planes)| encode_planes(spec, planes)).into_iter();
     let color = streams
         .next()
         .unwrap_or_else(|| Err(encode_failed("colour", "no stream")))?;
@@ -251,10 +335,14 @@ pub(super) fn encode_streams(
 }
 
 pub(super) fn write_file(picture: &Picture) -> Result<Vec<u8>> {
-    mux::write(picture).ok_or_else(|| Error::Unsupported {
+    mux::write(picture).ok_or_else(too_large)
+}
+
+pub(super) fn too_large() -> Error {
+    Error::Unsupported {
         codec: CODEC,
         message: "the file would be larger than 4 GiB".into(),
-    })
+    }
 }
 
 pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {

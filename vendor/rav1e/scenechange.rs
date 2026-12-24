@@ -1,4 +1,4 @@
-//! Replacement of av-scenechange: a still picture has one key frame, so no scene cut is ever reported and no intra costs are cached.
+//! Replacement of av-scenechange: a still picture has one key frame and an animation needs no more, so no scene cut is ever reported and no intra costs are cached.
 
 use crate::rav1e::frame::Frame;
 use crate::rav1e::util::Pixel;

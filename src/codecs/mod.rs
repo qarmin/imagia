@@ -333,6 +333,11 @@ pub(crate) fn png_encode_placed(canvas: (u32, u32), frames: &[crate::PlacedFrame
     guard("png", || png::placed::encode(canvas, frames, loops))
 }
 
+#[cfg(feature = "avif-encode")]
+pub(crate) fn avif_encode_frames(frames: &[crate::Frame], how: Encode, plays: u16) -> Result<Vec<u8>> {
+    guard("avif", || avif::sequence::encode_frames(frames, how, plays))
+}
+
 #[cfg(feature = "jxl")]
 pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     guard("jxl", || jxl::encode_frames(frames, loops))

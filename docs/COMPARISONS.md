@@ -23,7 +23,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | PNG / APNG | yes | yes (`png`) |
 | TIFF / BigTIFF | yes (strips, tiles, LZW, Deflate, JPEG, CCITT, planar, float) | yes (`tiff`) |
 | WebP | lossy and lossless decode, lossless encode, lossy encode, animation | decode lossy and lossless, lossless encode (`image-webp`) |
-| AVIF | decode (pure Rust `rav1d`), no encoder | encode (`ravif`), decode only with C `dav1d` |
+| AVIF | decode (pure Rust `rav1d`), encode (`rav1e`), animation | encode (`ravif`), decode only with C `dav1d` |
 | HEIC / HEIF | decode, uncompressed and JPEG item encode | no |
 | Camera RAW | own decoder (`docs/FORMATS.md`), DNG encode | no |
 | SVG | decode (own interpreter of the static subset, see `docs/FORMATS.md`; compared with resvg on its test suite) | no (a separate crate, `resvg`, is needed) |

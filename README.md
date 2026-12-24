@@ -35,7 +35,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
-| AVIF | yes (animations too) | yes (8/10 bit, alpha) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
+| AVIF | yes (animations too) | yes (8/10/12 bit, alpha, animations) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
 | HEIC / HEIF | yes (also sequences with P and B pictures) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (mip-map levels unsupported) | own |
@@ -69,8 +69,8 @@ let photo = imagia::decode_file("photo.cr2")?;                             // re
 let thumb = imagia::thumbnail_image(&bytes, 512, 512)?;                    // upright, fits 512x512, thumb.original_width/height
 let rgba = thumb.image.into_rgba8();                                           // plain RGBA bytes, e.g. for a GUI buffer
 let lossless = imagia::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
-let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
-let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
+let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL, AVIF, HEIF: composed frames + delay_ms
+let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP, JPEG XL and AVIF write animations
 let meta = imagia::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, dpi, comments
 let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, JP2, HEIF, AVIF
 let report = imagia::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only

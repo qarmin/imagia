@@ -3,9 +3,9 @@
 use super::{
     enc::{Options, encode_streams, invalid, write_file},
     mux::Picture,
-    planes::{Plane, coded_planes},
+    planes::SharedPlanes,
 };
-use crate::{AvifAlpha, ColorType, Encode, Image, Result, Subsampling, threading};
+use crate::{AvifAlpha, Encode, Image, Result, Subsampling, threading};
 
 /// Rows and columns are stored in one byte each, as the number minus one.
 const MAX_GRID_SIDE: usize = 256;
@@ -22,37 +22,18 @@ pub fn encode_avif_grid(cells: &[Image], columns: u32, how: Encode, threads: usi
     check_layout(cells, columns as usize, options.subsampling)?;
     let (width, height) = (cells[0].width(), cells[0].height());
 
-    let gray = cells
-        .iter()
-        .all(|cell| matches!(cell.color(), ColorType::Gray | ColorType::GrayAlpha));
-    let see_through = cells.iter().any(has_transparency);
+    let shared = SharedPlanes::of(cells.iter());
     let (outer, inner) = threading::split_budget(threading::resolve(threads), cells.len());
     let cell_options = Options {
         threads: inner,
         ..options
     };
     let streams = threading::map_parallel(cells, outer, |cell| {
-        let converted;
-        let cell = match cell.color() {
-            ColorType::Rgb | ColorType::Rgba => cell,
-            ColorType::Gray | ColorType::GrayAlpha if gray => cell,
-            ColorType::GrayAlpha => {
-                converted = cell.to_color(ColorType::Rgba);
-                &converted
-            }
-            ColorType::Gray | ColorType::Cmyk => {
-                converted = cell.to_color(ColorType::Rgb);
-                &converted
-            }
-        };
-        let mut planes = coded_planes(cell, options.bits, options.subsampling, options.alpha);
-        if see_through && planes.alpha.is_none() {
-            planes.alpha = Some(Plane {
-                width: width as usize,
-                samples: vec![(1 << options.bits) - 1; width as usize * height as usize],
-            });
-        }
-        encode_streams((width as usize, height as usize), planes, &cell_options)
+        encode_streams(
+            (width as usize, height as usize),
+            shared.coded(cell, &options),
+            &cell_options,
+        )
     });
 
     let (mut color, mut alpha) = (Vec::with_capacity(cells.len()), Vec::new());
@@ -67,7 +48,7 @@ pub fn encode_avif_grid(cells: &[Image], columns: u32, how: Encode, threads: usi
         alpha: &alpha,
         columns,
         bits: options.bits,
-        color_channels: if gray { 1 } else { 3 },
+        color_channels: if shared.gray { 1 } else { 3 },
         premultiplied: options.alpha == AvifAlpha::Premultiplied,
     })
 }
@@ -112,14 +93,4 @@ fn check_layout(cells: &[Image], columns: usize, subsampling: Subsampling) -> Re
         return Err(invalid("cells with subsampled chroma need an even size"));
     }
     Ok(())
-}
-
-fn has_transparency(image: &Image) -> bool {
-    match image.color() {
-        ColorType::GrayAlpha | ColorType::Rgba => image
-            .planes()
-            .pop()
-            .is_some_and(|alpha| alpha.iter().any(|&a| a != image.max_value())),
-        ColorType::Gray | ColorType::Rgb | ColorType::Cmyk => false,
-    }
 }

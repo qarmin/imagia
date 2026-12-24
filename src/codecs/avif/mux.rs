@@ -8,19 +8,33 @@ use crate::codecs::heif::write::{boxed, full_box, ispe};
 /// The colour picture, a grid or one AV1 item, is always the first item and its alpha the second one.
 const COLOR_ITEM: u16 = 1;
 const ALPHA_ITEM: u16 = 2;
-const AV1: [u8; 4] = *b"av01";
+pub(super) const AV1: [u8; 4] = *b"av01";
 const GRID: [u8; 4] = *b"grid";
-const ALPHA_URN: &[u8] = b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0";
+pub(super) const ALPHA_URN: &[u8] = b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0";
 const ESSENTIAL: u8 = 0x80;
+const COLOR_PROPERTIES: &[u8] = &[1, 2, 3 | ESSENTIAL, 4];
+const ALPHA_PROPERTIES: &[u8] = &[1, 5, 6 | ESSENTIAL, 7 | ESSENTIAL];
 const PRIMARIES_BT709: u16 = 1;
 const TRANSFER_SRGB: u16 = 13;
 const MATRIX_BT601: u16 = 6;
 const FULL_RANGE: u8 = 0x80;
-const BOX_HEADER: usize = 8;
+pub(super) const BOX_HEADER: usize = 8;
 const GRID_32_BIT_SIZE: u8 = 1;
 
 pub(super) struct Av1Stream {
     pub payload: Vec<u8>,
+    /// Body of the `av1C` box.
+    pub config: Vec<u8>,
+}
+
+pub(super) struct Av1Sample {
+    pub payload: Vec<u8>,
+    pub key: bool,
+}
+
+/// The coded frames of an animation, one sample each.
+pub(super) struct Av1Track {
+    pub samples: Vec<Av1Sample>,
     /// Body of the `av1C` box.
     pub config: Vec<u8>,
 }
@@ -33,6 +47,20 @@ pub(super) struct Picture<'a> {
     /// As many streams as `color`, or none.
     pub alpha: &'a [Av1Stream],
     pub columns: u32,
+    pub bits: u8,
+    pub color_channels: u8,
+    pub premultiplied: bool,
+}
+
+pub(super) struct Animation<'a> {
+    pub size: (u32, u32),
+    pub color: &'a Av1Track,
+    /// As many samples as `color`.
+    pub alpha: Option<&'a Av1Track>,
+    /// One per sample.
+    pub durations_ms: &'a [u32],
+    /// How often the animation is shown, 0 for ever.
+    pub plays: u16,
     pub bits: u8,
     pub color_channels: u8,
     pub premultiplied: bool,
@@ -52,7 +80,7 @@ fn pixi(channels: u8, bits: u8) -> Vec<u8> {
     full_box(*b"pixi", &body)
 }
 
-fn colr() -> Vec<u8> {
+pub(super) fn colr() -> Vec<u8> {
     let mut body = b"nclx".to_vec();
     for value in [PRIMARIES_BT709, TRANSFER_SRGB, MATRIX_BT601] {
         body.extend_from_slice(&value.to_be_bytes());
@@ -94,7 +122,8 @@ fn ftyp() -> Vec<u8> {
     boxed(*b"ftyp", b"avif\0\0\0\0avifmif1miaf")
 }
 
-fn meta(items: &[Item], references: &[u8], properties: &[u8], data_start: u32) -> Vec<u8> {
+/// `offsets` are the places of the items in the file.
+fn meta(items: &[Item], offsets: &[u32], references: &[u8], properties: &[u8]) -> Vec<u8> {
     let mut meta = full_box(
         *b"hdlr",
         &[
@@ -107,14 +136,12 @@ fn meta(items: &[Item], references: &[u8], properties: &[u8], data_start: u32) -
     let mut iloc = vec![0x44, 0x00];
     iloc.extend_from_slice(&(items.len() as u16).to_be_bytes());
     let mut ipma = (items.len() as u32).to_be_bytes().to_vec();
-    let mut offset = data_start;
-    for (id, item) in (COLOR_ITEM..).zip(items) {
+    for ((id, item), offset) in (COLOR_ITEM..).zip(items).zip(offsets) {
         iinf.extend(infe(id, item.kind, item.hidden));
         iloc.extend_from_slice(&id.to_be_bytes());
         iloc.extend_from_slice(&[0, 0, 0, 1]);
         iloc.extend_from_slice(&offset.to_be_bytes());
         iloc.extend_from_slice(&(item.data.len() as u32).to_be_bytes());
-        offset = offset.wrapping_add(item.data.len() as u32);
         ipma.extend_from_slice(&id.to_be_bytes());
         ipma.push(item.properties.len() as u8);
         ipma.extend_from_slice(&item.properties);
@@ -129,6 +156,65 @@ fn meta(items: &[Item], references: &[u8], properties: &[u8], data_start: u32) -
     full_box(*b"meta", &meta)
 }
 
+/// The `ipco` boxes of coded pictures; `COLOR_PROPERTIES` and `ALPHA_PROPERTIES` index them.
+fn item_properties(size: (u32, u32), channels: u8, bits: u8, color: &[u8], alpha: Option<&[u8]>) -> Vec<Vec<u8>> {
+    let mut properties = vec![
+        ispe(size.0, size.1),
+        pixi(channels, bits),
+        boxed(*b"av1C", color),
+        colr(),
+    ];
+    if let Some(alpha) = alpha {
+        properties.push(pixi(1, bits));
+        properties.push(boxed(*b"av1C", alpha));
+        properties.push(full_box(*b"auxC", ALPHA_URN));
+    }
+    properties
+}
+
+fn alpha_references(premultiplied: bool) -> Vec<u8> {
+    let mut references = reference(*b"auxl", ALPHA_ITEM, &[COLOR_ITEM]);
+    if premultiplied {
+        references.extend(reference(*b"prem", COLOR_ITEM, &[ALPHA_ITEM]));
+    }
+    references
+}
+
+/// The `meta` box of an animation: its first frame as a still picture, for readers that show no animation. The offsets are those of the first colour and the first alpha sample.
+pub(super) fn first_frame_meta(animation: &Animation, offsets: [u32; 2]) -> Vec<u8> {
+    let first = |track: &Av1Track| {
+        track
+            .samples
+            .first()
+            .map_or(Vec::new(), |sample| sample.payload.clone())
+    };
+    let mut items = vec![Item {
+        kind: AV1,
+        hidden: false,
+        data: first(animation.color).into(),
+        properties: COLOR_PROPERTIES.to_vec(),
+    }];
+    let references = if let Some(alpha) = animation.alpha {
+        items.push(Item {
+            kind: AV1,
+            hidden: true,
+            data: first(alpha).into(),
+            properties: ALPHA_PROPERTIES.to_vec(),
+        });
+        alpha_references(animation.premultiplied)
+    } else {
+        Vec::new()
+    };
+    let properties = item_properties(
+        animation.size,
+        animation.color_channels,
+        animation.bits,
+        &animation.color.config,
+        animation.alpha.map(|alpha| alpha.config.as_slice()),
+    );
+    meta(&items, &offsets, &references, &properties.concat())
+}
+
 /// `None` when the file would not fit the 32-bit offsets and 16-bit item numbers.
 pub(super) fn write(picture: &Picture) -> Option<Vec<u8>> {
     let (color, alpha) = (picture.color.first()?, picture.alpha.first());
@@ -136,20 +222,13 @@ pub(super) fn write(picture: &Picture) -> Option<Vec<u8>> {
     let is_grid = picture.color.len() > 1;
     let whole = (picture.cell.0 * picture.columns, picture.cell.1 * rows);
 
-    const COLOR_AV1C: u8 = 3 | ESSENTIAL;
-    const ALPHA_AV1C: u8 = 6 | ESSENTIAL;
-    const AUXC: u8 = 7 | ESSENTIAL;
-    let mut properties = vec![
-        ispe(picture.cell.0, picture.cell.1),
-        pixi(picture.color_channels, picture.bits),
-        boxed(*b"av1C", &color.config),
-        colr(),
-    ];
-    if let Some(alpha) = alpha {
-        properties.push(pixi(1, picture.bits));
-        properties.push(boxed(*b"av1C", &alpha.config));
-        properties.push(full_box(*b"auxC", ALPHA_URN));
-    }
+    let mut properties = item_properties(
+        picture.cell,
+        picture.color_channels,
+        picture.bits,
+        &color.config,
+        alpha.map(|alpha| alpha.config.as_slice()),
+    );
 
     let mut items = Vec::new();
     let mut references = Vec::new();
@@ -166,21 +245,19 @@ pub(super) fn write(picture: &Picture) -> Option<Vec<u8>> {
         };
         grid(false, vec![whole_size, 2, 4]);
         if alpha.is_some() {
-            grid(true, vec![whole_size, 5, AUXC]);
+            grid(true, vec![whole_size, 5, 7 | ESSENTIAL]);
         }
     }
-    let color_properties = vec![1, 2, COLOR_AV1C, 4];
-    let alpha_properties = vec![1, 5, ALPHA_AV1C, AUXC];
     for (owner, streams, properties) in [
-        (COLOR_ITEM, picture.color, color_properties),
-        (ALPHA_ITEM, picture.alpha, alpha_properties),
+        (COLOR_ITEM, picture.color, COLOR_PROPERTIES),
+        (ALPHA_ITEM, picture.alpha, ALPHA_PROPERTIES),
     ] {
         let first = u16::try_from(items.len() + 1).ok()?;
         items.extend(streams.iter().map(|stream| Item {
             kind: AV1,
             hidden: is_grid || owner == ALPHA_ITEM,
             data: stream.payload.as_slice().into(),
-            properties: properties.clone(),
+            properties: properties.to_vec(),
         }));
         let last = u16::try_from(items.len()).ok()?;
         if is_grid && !streams.is_empty() {
@@ -188,21 +265,20 @@ pub(super) fn write(picture: &Picture) -> Option<Vec<u8>> {
         }
     }
     if alpha.is_some() {
-        references.extend(reference(*b"auxl", ALPHA_ITEM, &[COLOR_ITEM]));
-        if picture.premultiplied {
-            references.extend(reference(*b"prem", COLOR_ITEM, &[ALPHA_ITEM]));
-        }
+        references.extend(alpha_references(picture.premultiplied));
     }
 
     let ftyp = ftyp();
     let properties = properties.concat();
-    let data_start = ftyp.len() + meta(&items, &references, &properties, 0).len() + BOX_HEADER;
+    let mut offsets = vec![0; items.len()];
+    let data_start = ftyp.len() + meta(&items, &offsets, &references, &properties).len() + BOX_HEADER;
     let data_len: usize = items.iter().map(|item| item.data.len()).sum();
     u32::try_from(data_start as u64 + data_len as u64).ok()?;
-    let meta = meta(&items, &references, &properties, data_start as u32);
     let mut mdat = Vec::with_capacity(data_len);
-    for item in &items {
+    for (item, offset) in items.iter().zip(&mut offsets) {
+        *offset = (data_start + mdat.len()) as u32;
         mdat.extend_from_slice(&item.data);
     }
+    let meta = meta(&items, &offsets, &references, &properties);
     Some([ftyp, meta, boxed(*b"mdat", &mdat)].concat())
 }

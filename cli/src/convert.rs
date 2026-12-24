@@ -292,7 +292,7 @@ fn fits_16_bits(image: &FloatImage) -> bool {
 fn has_frames(format: Format) -> bool {
     matches!(
         format,
-        Format::Gif | Format::Png | Format::Webp | Format::Jxl | Format::Tiff | Format::Ico
+        Format::Gif | Format::Png | Format::Webp | Format::Jxl | Format::Avif | Format::Tiff | Format::Ico
     )
 }
 

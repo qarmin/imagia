@@ -1,6 +1,7 @@
 //! Pixels to the planes of the AVIF encoder: YCbCr conversion, chroma subsampling and what happens to the colour of
 //! transparent pixels.
 
+use super::enc::Options;
 use crate::{AvifAlpha, ColorType, Image, Subsampling};
 
 const BT601_KR: f32 = 0.299;
@@ -16,6 +17,58 @@ pub(super) struct CodedPlanes {
     pub color: Vec<Plane>,
     /// `None` when the picture is opaque.
     pub alpha: Option<Plane>,
+}
+
+/// Which planes a set of pictures shares: streams of one file agree on them.
+#[derive(Clone, Copy)]
+pub(super) struct SharedPlanes {
+    pub gray: bool,
+    pub alpha: bool,
+}
+
+impl SharedPlanes {
+    pub fn of<'a>(images: impl Iterator<Item = &'a Image> + Clone) -> Self {
+        Self {
+            gray: images
+                .clone()
+                .all(|image| matches!(image.color(), ColorType::Gray | ColorType::GrayAlpha)),
+            alpha: images.into_iter().any(has_transparency),
+        }
+    }
+
+    pub fn coded(self, image: &Image, options: &Options) -> CodedPlanes {
+        let converted;
+        let image = match image.color() {
+            ColorType::Rgb | ColorType::Rgba => image,
+            ColorType::Gray | ColorType::GrayAlpha if self.gray => image,
+            ColorType::GrayAlpha => {
+                converted = image.to_color(ColorType::Rgba);
+                &converted
+            }
+            ColorType::Gray | ColorType::Cmyk => {
+                converted = image.to_color(ColorType::Rgb);
+                &converted
+            }
+        };
+        let mut planes = coded_planes(image, options.bits, options.subsampling, options.alpha);
+        if self.alpha && planes.alpha.is_none() {
+            planes.alpha = Some(Plane {
+                width: image.width() as usize,
+                samples: vec![(1 << options.bits) - 1; image.width() as usize * image.height() as usize],
+            });
+        }
+        planes
+    }
+}
+
+fn has_transparency(image: &Image) -> bool {
+    match image.color() {
+        ColorType::GrayAlpha | ColorType::Rgba => image
+            .planes()
+            .pop()
+            .is_some_and(|alpha| alpha.iter().any(|&a| a != image.max_value())),
+        ColorType::Gray | ColorType::Rgb | ColorType::Cmyk => false,
+    }
 }
 
 /// Horizontal and vertical chroma decimation.
