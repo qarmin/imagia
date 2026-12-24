@@ -1,18 +1,18 @@
 //! APNG frames written as given by the caller: own rectangle, dispose and blend operations.
 
 use super::{CODEC, DEFAULT, SIGNATURE, compress_rows, write_chunk};
-use crate::{BlendMode, ColorType, DisposeMode, Error, PlacedFrame, Result, prelude::*};
+use crate::{BlendMode, ColorType, DisposeMode, Error, Image, Pixels, PlacedFrame, Result, prelude::*};
 
 /// Parts of a second a delay is counted in, the finest one that fits 16 bits is written.
 const DELAY_DENOMINATORS: [u16; 4] = [1000, 100, 10, 1];
 const MS_PER_SECOND: u32 = 1000;
-const OPAQUE: u8 = 255;
-const DISPOSE_NONE: u8 = 0;
-const DISPOSE_BACKGROUND: u8 = 1;
-const BLEND_SOURCE: u8 = 0;
+pub(super) const DISPOSE_NONE: u8 = 0;
+pub(super) const DISPOSE_BACKGROUND: u8 = 1;
+pub(super) const BLEND_SOURCE: u8 = 0;
+pub(super) const DISPOSE_PREVIOUS: u8 = 2;
 const BLEND_OVER: u8 = 1;
-const COLOR_RGB: u8 = 2;
-const COLOR_RGBA: u8 = 6;
+pub(super) const COLOR_RGB: u8 = 2;
+pub(super) const COLOR_RGBA: u8 = 6;
 const FCTL_LEN: usize = 26;
 
 /// `delay_num` and `delay_den` of an `fcTL` chunk.
@@ -29,6 +29,15 @@ pub(super) fn delay_fraction(delay_ms: u32) -> [u8; 4] {
     [a, b, c, d]
 }
 
+/// The picture as RGBA samples of 8 bits, or of 16 in big endian when `deep`.
+pub(super) fn rgba_bytes(image: &Image, deep: bool) -> Result<Vec<u8>> {
+    let rgba = image.convert_bits(if deep { 16 } else { 8 })?.to_color(ColorType::Rgba);
+    Ok(match rgba.pixels() {
+        Pixels::U8(samples) => samples.clone(),
+        Pixels::U16(samples) => samples.iter().flat_map(|v| v.to_be_bytes()).collect(),
+    })
+}
+
 pub(crate) fn encode(canvas: (u32, u32), frames: &[PlacedFrame], loops: u16) -> Result<Vec<u8>> {
     if frames.is_empty() {
         return Err(Error::unsupported(CODEC, "no frames"));
@@ -37,36 +46,31 @@ pub(crate) fn encode(canvas: (u32, u32), frames: &[PlacedFrame], loops: u16) -> 
         return Err(Error::unsupported(CODEC, "canvas sides must be at least 1"));
     }
     let fits = |offset: u32, size: u32, limit: u32| offset.checked_add(size).is_some_and(|end| end <= limit);
+    let deep = frames.iter().any(|f| f.image.bits() > 8);
+    let sample = if deep { 2 } else { 1 };
     let mut rgbas = Vec::with_capacity(frames.len());
     for f in frames {
         let (w, h) = (f.image.width(), f.image.height());
         if w == 0 || h == 0 || !fits(f.x, w, canvas.0) || !fits(f.y, h, canvas.1) {
             return Err(Error::unsupported(CODEC, "a frame does not fit the canvas"));
         }
-        if f.image.bits() != 8 {
-            return Err(Error::unsupported(CODEC, "animated PNG takes 8-bit frames"));
-        }
-        let rgba = f.image.to_color(ColorType::Rgba);
-        rgbas.push(
-            rgba.as_u8()
-                .map(<[u8]>::to_vec)
-                .ok_or_else(|| Error::unsupported(CODEC, "animated PNG takes 8-bit frames"))?,
-        );
+        rgbas.push(rgba_bytes(&f.image, deep)?);
     }
     if frames.len() == 1
         && ((frames[0].image.width(), frames[0].image.height()) != canvas || frames[0].x != 0 || frames[0].y != 0)
     {
         return Err(Error::unsupported(CODEC, "a single frame must cover the whole canvas"));
     }
-    let opaque = rgbas
-        .iter()
-        .all(|c| c.as_chunks::<4>().0.iter().all(|p| p[3] == OPAQUE));
+    let opaque = rgbas.iter().all(|c| {
+        c.chunks_exact(4 * sample)
+            .all(|p| p[3 * sample..].iter().all(|&v| v == u8::MAX))
+    });
     let channels = if opaque { 3 } else { 4 };
     let mut out = SIGNATURE.to_vec();
     let mut header = Vec::with_capacity(13);
     header.extend_from_slice(&canvas.0.to_be_bytes());
     header.extend_from_slice(&canvas.1.to_be_bytes());
-    header.extend_from_slice(&[8, if opaque { COLOR_RGB } else { COLOR_RGBA }, 0, 0, 0]);
+    header.extend_from_slice(&[8 * sample as u8, if opaque { COLOR_RGB } else { COLOR_RGBA }, 0, 0, 0]);
     write_chunk(&mut out, *b"IHDR", &header);
     if frames.len() > 1 {
         let mut actl = (frames.len() as u32).to_be_bytes().to_vec();
@@ -79,13 +83,12 @@ pub(crate) fn encode(canvas: (u32, u32), frames: &[PlacedFrame], loops: u16) -> 
         let pixels: Vec<u8> = if channels == 4 {
             rgba.clone()
         } else {
-            rgba.as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|p| [p[0], p[1], p[2]])
+            rgba.chunks_exact(4 * sample)
+                .flat_map(|p| &p[..3 * sample])
+                .copied()
                 .collect()
         };
-        let compressed = compress_rows(&pixels, h, w * channels, channels, DEFAULT);
+        let compressed = compress_rows(&pixels, h, w * channels * sample, channels * sample, DEFAULT);
         if frames.len() == 1 {
             write_chunk(&mut out, *b"IDAT", &compressed);
             break;

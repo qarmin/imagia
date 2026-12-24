@@ -144,7 +144,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### Other
 - Corpus: a few DNG and vendor raw files with a clean licence.
-- Animation: `Decode::frame_iter` of AVIF and HEIF decodes on a helper thread one frame ahead (the decoder borrows the file; a native lazy decoder would drop the thread and the copy of the file); APNG with 16 bits (the reader reduces the frames to 8, the encoder refuses deeper ones); an encoder of AVIF sequences.
+- Animation: `Decode::frame_iter` of AVIF and HEIF decodes on a helper thread one frame ahead (the decoder borrows the file; a native lazy decoder would drop the thread and the copy of the file); an encoder of AVIF sequences.
 - Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool; the ISO 21496-1 segment of a JPEG and its common denominator layout follow the libultrahdr source, no real file was read), write the ISO segment, Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`), 64x48 files in the hostile runs.

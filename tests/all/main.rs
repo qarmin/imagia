@@ -2,6 +2,8 @@
 
 #[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
 mod animation;
+#[cfg(feature = "png")]
+mod apng_deep;
 #[cfg(feature = "avif")]
 mod avif_common;
 #[cfg(feature = "avif-encode")]
