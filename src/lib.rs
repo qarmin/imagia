@@ -14,7 +14,7 @@
 //! | `dicom-object` | `dicom_rs::display`: a frame of a parsed `dicom-object` dataset decoded, windowed or palette expanded for display (implies `dicom-rs`) |
 //! | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 //! | `std` | on by default: files (`decode_file`, `read_file`, `Image::save`, `*_file` functions), scoped threads, the global decoder registry, runtime CPU detection through `std`; without it the crate is `no_std` + `alloc` and needs the `alloc` feature |
-//! | `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, the professional formats, `metadata`); a feature that needs `std` is refused at compile time |
+//! | `alloc` | what a build without `std` needs: `libm` for floating point maths, `hashbrown` for hash maps, `spin` for locks; the formats that work without `std` are listed in `docs/DECISIONS.md` (JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, ICNS, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, JPEG XL, the professional formats, `metadata`); a feature that needs `std` (`svg`, `avif`, `heif`, `resize`, `raw`, `proc`, ...) turns it on |
 //! | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
 //! | `all` | every format and `raw`; functions and adapters (`resize`, `metadata`, `dicom-rs`) and `catch-panics` are separate |
 //!
