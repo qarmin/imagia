@@ -18,7 +18,10 @@ crate::sync::local_static! {
         feature = "bmp",
         feature = "dpx",
         feature = "hdr",
+        feature = "gif",
         feature = "jpeg",
+        feature = "jpeg-lossless",
+        feature = "jpeg-ls",
         feature = "tiff",
         feature = "webp",
         feature = "heif",
@@ -97,6 +100,14 @@ pub struct Extent {
 
 impl Extent {
     /// The extent of the picture upside down.
+    #[cfg(any(
+        feature = "jpeg",
+        feature = "png",
+        feature = "webp",
+        feature = "tiff",
+        feature = "heif",
+        feature = "avif"
+    ))]
     pub(crate) fn upside_down(self) -> Self {
         Self {
             bottom_up: !self.bottom_up && self.valid_rows < self.total_rows,
