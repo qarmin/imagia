@@ -9,10 +9,12 @@ const MAX_FONT_BYTES: usize = 1 << 25;
 const URL_OPEN: &str = "url(";
 const BOLD: u16 = 700;
 const REGULAR: u16 = 400;
+const WEIGHT_STEP: u16 = 100;
+const WEIGHTS: core::ops::RangeInclusive<u16> = 1..=1000;
 
 pub(in crate::codecs::svg) struct FontFace {
     family: String,
-    weight: Option<u16>,
+    weights: Vec<u16>,
     style: Option<FontStyle>,
     data: Vec<u8>,
 }
@@ -21,12 +23,31 @@ fn family_name(value: &str) -> String {
     value.trim().trim_matches(['"', '\'']).trim().to_owned()
 }
 
-fn weight_of(value: &str) -> Option<u16> {
-    match value.split_whitespace().next()? {
+fn weight_of(token: &str) -> Option<u16> {
+    match token {
         "normal" => Some(REGULAR),
         "bold" => Some(BOLD),
-        number => number.parse::<u16>().ok(),
+        number => number.parse().ok().filter(|weight| WEIGHTS.contains(weight)),
     }
+}
+
+/// The weights to register a face under: `fontdb` knows one weight per face, so a range becomes its ends and the
+/// hundreds between them. Empty for a value that is not one weight or a range, which leaves the weight of the file.
+fn weights_of(value: &str) -> Vec<u16> {
+    let Some(ends) = value.split_whitespace().map(weight_of).collect::<Option<Vec<_>>>() else {
+        return Vec::new();
+    };
+    let (low, high) = match ends[..] {
+        [weight] => (weight, weight),
+        [a, b] => (a.min(b), a.max(b)),
+        _ => return Vec::new(),
+    };
+    let mut weights = vec![low];
+    weights.extend(((low / WEIGHT_STEP + 1) * WEIGHT_STEP..high).step_by(usize::from(WEIGHT_STEP)));
+    if high > low {
+        weights.push(high);
+    }
+    weights
 }
 
 fn style_of(value: &str) -> Option<FontStyle> {
@@ -69,7 +90,7 @@ pub(in crate::codecs::svg) fn from_sheet(sheet: &StyleSheet) -> Vec<FontFace> {
         budget -= data.len();
         faces.push(FontFace {
             family: family_name(family),
-            weight: get("font-weight").and_then(weight_of),
+            weights: get("font-weight").map(weights_of).unwrap_or_default(),
             style: get("font-style").and_then(style_of),
             data,
         });
@@ -82,8 +103,24 @@ impl SvgFonts {
     pub(in crate::codecs::svg) fn with_faces(&self, faces: Vec<FontFace>) -> Self {
         let mut fonts = self.clone();
         for face in faces {
-            fonts.add_face(&face.family, face.weight, face.style.map(Into::into), face.data);
+            fonts.add_face(&face.family, &face.weights, face.style.map(Into::into), face.data);
         }
         fonts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::weights_of;
+
+    #[test]
+    fn a_weight_range_covers_its_ends_and_the_hundreds_between() {
+        assert_eq!(weights_of("350 600"), [350, 400, 500, 600]);
+        assert_eq!(weights_of("bold normal"), [400, 500, 600, 700]);
+        assert_eq!(weights_of("410 420"), [410, 420]);
+        assert_eq!(weights_of("bold"), [700]);
+        for invalid in ["", "auto", "0", "100 1001", "100 200 300"] {
+            assert!(weights_of(invalid).is_empty(), "{invalid}");
+        }
     }
 }

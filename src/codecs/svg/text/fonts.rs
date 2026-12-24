@@ -113,8 +113,8 @@ impl SvgFonts {
         self.db.is_empty()
     }
 
-    /// Loads a font under `family`; `weight` and `style` override what the file says.
-    pub(super) fn add_face(&mut self, family: &str, weight: Option<u16>, style: Option<fontdb::Style>, data: Vec<u8>) {
+    /// Loads a font under `family`; `weights` (one entry each) and `style` override what the file says.
+    pub(super) fn add_face(&mut self, family: &str, weights: &[u16], style: Option<fontdb::Style>, data: Vec<u8>) {
         let db = Arc::make_mut(&mut self.db);
         let source = Source::Binary(Arc::new(data));
         let ids = db.load_font_source(source.clone());
@@ -127,13 +127,19 @@ impl SvgFonts {
         }
         for mut info in faces {
             info.families = vec![(family.to_owned(), fontdb::Language::English_UnitedStates)];
-            if let Some(weight) = weight {
-                info.weight = fontdb::Weight(weight);
-            }
             if let Some(style) = style {
                 info.style = style;
             }
-            db.push_face_info(info);
+            if weights.is_empty() {
+                db.push_face_info(info);
+                continue;
+            }
+            for &weight in weights {
+                db.push_face_info(FaceInfo {
+                    weight: fontdb::Weight(weight),
+                    ..info.clone()
+                });
+            }
         }
     }
 }

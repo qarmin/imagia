@@ -225,6 +225,40 @@ fn a_woff2_font_draws_like_the_font_it_was_packed_from() {
     assert!(bytes(&render("shapes.woff2")) == bytes(&plain));
 }
 
+/// CSS Fonts 4, 5.2: a face whose range holds the wanted weight wins over any other face of the family.
+#[test]
+fn font_face_weight_ranges_choose_the_face() {
+    let url = |file: &str| {
+        let path = format!("{}/tests/data/svg_fonts/{file}", env!("CARGO_MANIFEST_DIR"));
+        format!("data:font/ttf,{}", percent_encoded(&std::fs::read(path).unwrap()))
+    };
+    let (ranged, fixed) = (url("shapes.ttf"), url("LastResortTest.ttf"));
+    let render = |weight: u16, family: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><style>
+            @font-face {{ font-family: Both; font-weight: 100 600; src: url({ranged}) }}
+            @font-face {{ font-family: Both; font-weight: 700; src: url({fixed}) }}
+            @font-face {{ font-family: Ranged; src: url({ranged}) }}
+            @font-face {{ font-family: Fixed; src: url({fixed}) }}
+            </style><text x="5" y="45" font-size="40" font-weight="{weight}" font-family="{family}">ABC</text></svg>"#
+        );
+        Decode::new(svg.as_bytes()).run().unwrap()
+    };
+    for (weight, expected) in [
+        (100, "Ranged"),
+        (550, "Ranged"),
+        (600, "Ranged"),
+        (700, "Fixed"),
+        (900, "Fixed"),
+    ] {
+        assert!(
+            bytes(&render(weight, "Both")) == bytes(&render(weight, expected)),
+            "{weight}"
+        );
+    }
+    assert!(bytes(&render(600, "Ranged")) != bytes(&render(600, "Fixed")));
+}
+
 #[test]
 fn a_woff_font_with_more_tables_than_an_sfnt_can_list_is_ignored() {
     const TABLES: u16 = 4096;
