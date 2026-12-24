@@ -6,6 +6,8 @@ use crate::codecs::svg::{css::StyleSheet, image::decode_data_url};
 const MAX_FACES: usize = 16;
 /// The font bytes of one document, all faces together.
 const MAX_FONT_BYTES: usize = 1 << 25;
+/// Fonts unpacked for one document, also those that turn out to be damaged: a few bytes may unpack to the whole limit.
+const MAX_FONT_SOURCES: usize = 32;
 const URL_OPEN: &str = "url(";
 const BOLD: u16 = 700;
 const REGULAR: u16 = 400;
@@ -59,17 +61,24 @@ fn style_of(value: &str) -> Option<FontStyle> {
     }
 }
 
+/// What the fonts of one document may still take.
+struct Budget {
+    bytes: usize,
+    sources: usize,
+}
+
 /// The first `url(data:...)` of a `src` list that holds a font this renderer can read.
-fn font_bytes(src: &str) -> Option<Vec<u8>> {
+fn font_bytes(src: &str, budget: &mut Budget) -> Option<Vec<u8>> {
     let mut rest = src;
     while let Some((_, after)) = rest.split_once(URL_OPEN) {
         let (url, tail) = after.split_once(')')?;
         let url = url.trim().trim_matches(['"', '\'']);
-        if let Some(bytes) = decode_data_url(url)
-            .filter(|b| b.len() <= MAX_FONT_BYTES)
-            .and_then(|bytes| sfnt_of(bytes, MAX_FONT_BYTES))
-        {
-            return Some(bytes);
+        if let Some(packed) = decode_data_url(url).filter(|b| b.len() <= budget.bytes) {
+            budget.sources = budget.sources.checked_sub(1)?;
+            if let Some(font) = sfnt_of(packed, budget.bytes) {
+                budget.bytes -= font.len();
+                return Some(font);
+            }
         }
         rest = tail;
     }
@@ -77,17 +86,19 @@ fn font_bytes(src: &str) -> Option<Vec<u8>> {
 }
 
 pub(in crate::codecs::svg) fn from_sheet(sheet: &StyleSheet) -> Vec<FontFace> {
-    let mut budget = MAX_FONT_BYTES;
+    let mut budget = Budget {
+        bytes: MAX_FONT_BYTES,
+        sources: MAX_FONT_SOURCES,
+    };
     let mut faces = Vec::new();
     for declarations in sheet.font_faces.iter().take(MAX_FACES) {
         let get = |name: &str| declarations.iter().rev().find(|d| d.name == name).map(|d| d.value);
         let (Some(family), Some(src)) = (get("font-family"), get("src")) else {
             continue;
         };
-        let Some(data) = font_bytes(src).filter(|d| d.len() <= budget) else {
+        let Some(data) = font_bytes(src, &mut budget) else {
             continue;
         };
-        budget -= data.len();
         faces.push(FontFace {
             family: family_name(family),
             weights: get("font-weight").map(weights_of).unwrap_or_default(),
@@ -111,7 +122,7 @@ impl SvgFonts {
 
 #[cfg(test)]
 mod tests {
-    use super::weights_of;
+    use super::{Budget, font_bytes, weights_of};
 
     #[test]
     fn a_weight_range_covers_its_ends_and_the_hundreds_between() {
@@ -122,5 +133,18 @@ mod tests {
         for invalid in ["", "auto", "0", "100 1001", "100 200 300"] {
             assert!(weights_of(invalid).is_empty(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn a_list_of_damaged_fonts_ends_the_search() {
+        const DAMAGED: &str = "url(data:font/woff2;base64,d09GMg==)";
+        let font = "url(data:font/ttf;base64,AAEAAA==)";
+        let search = |damaged: usize| {
+            let src = format!("{}{font}", DAMAGED.repeat(damaged));
+            let mut budget = Budget { bytes: 100, sources: 3 };
+            font_bytes(&src, &mut budget).map(|font| (font.len(), budget.bytes))
+        };
+        assert_eq!(search(2), Some((4, 96)));
+        assert_eq!(search(3), None);
     }
 }

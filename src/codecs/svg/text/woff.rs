@@ -65,6 +65,9 @@ fn unpack_woff(woff: &[u8], limit: usize) -> Option<Vec<u8>> {
             be32_len(woff, entry + 8)?,
             be32_len(woff, entry + 12)?,
         );
+        if original > limit {
+            return None;
+        }
         total = total.checked_add(align(original)).filter(|&total| total <= limit)?;
         let data = crate::slices::part(woff, start, packed)?;
         let body = if packed < original {
@@ -108,4 +111,23 @@ fn sfnt(flavor: &[u8], tables: &[Table]) -> Vec<u8> {
         out.resize(align(out.len()), 0);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_table_of_almost_four_gigabytes_is_refused() {
+        let mut font = vec![0; WOFF_HEADER + WOFF_ENTRY + 4];
+        font[..4].copy_from_slice(WOFF_SIGNATURE);
+        font[13] = 1;
+        font[WOFF_HEADER + 7] = WOFF_HEADER as u8;
+        font[WOFF_HEADER + 11] = 4;
+        font[WOFF_HEADER + 15] = 4;
+        assert!(sfnt_of(font.clone(), 1 << 20).is_some());
+        // its size aligned to four bytes is no 32-bit number
+        font[WOFF_HEADER + 12..WOFF_HEADER + 16].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(sfnt_of(font, 1 << 20).is_none());
+    }
 }
