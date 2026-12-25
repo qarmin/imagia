@@ -103,15 +103,17 @@ fn damaged_corpus_files_never_panic_in_partial_mode() {
     );
 }
 
-#[test]
-fn repaired_damaged_corpus_files_decode_again() {
+/// Parts of the corpus with a test each, because one test for all runs into the time limit of the emulated ARM build.
+const REPAIR_PARTS: usize = 4;
+
+fn repaired_files_decode_again(part: usize) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
     let Ok(manifest) = std::fs::read_to_string(dir.join("manifest.tsv")) else {
         return;
     };
     let mut problems = Vec::new();
     let mut runs = 0;
-    for line in manifest.lines().skip(1) {
+    for line in manifest.lines().skip(1 + part).step_by(REPAIR_PARTS) {
         let path = line.split('\t').next().unwrap();
         if !path.contains("61x37") && std::fs::metadata(dir.join(path)).is_ok_and(|m| m.len() > 12_000) {
             continue;
@@ -146,4 +148,24 @@ fn repaired_damaged_corpus_files_decode_again() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+#[test]
+fn repaired_damaged_corpus_files_decode_again_part_0() {
+    repaired_files_decode_again(0);
+}
+
+#[test]
+fn repaired_damaged_corpus_files_decode_again_part_1() {
+    repaired_files_decode_again(1);
+}
+
+#[test]
+fn repaired_damaged_corpus_files_decode_again_part_2() {
+    repaired_files_decode_again(2);
+}
+
+#[test]
+fn repaired_damaged_corpus_files_decode_again_part_3() {
+    repaired_files_decode_again(3);
 }
