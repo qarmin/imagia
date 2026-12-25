@@ -3,12 +3,15 @@
 //! A picture is split into one or more slices; each starts with this header, followed by the
 //! CABAC-coded slice data.
 
-use crate::codecs::heif::hevc::{
-    Error,
-    bitreader::BitReader,
-    nal::{NalHeader, NalUnitType},
-    params::{ParameterSets, Pps, Sps},
-    refs::{LongTerm, PictureKind, ShortTermSet},
+use crate::{
+    codecs::heif::hevc::{
+        Error,
+        bitreader::BitReader,
+        nal::{NalHeader, NalUnitType},
+        params::{ParameterSets, Pps, Sps},
+        refs::{LongTerm, PictureKind, ShortTermSet},
+    },
+    prelude::*,
 };
 
 /// `slice_type` (Table 7-7).

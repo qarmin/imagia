@@ -1,6 +1,9 @@
-use crate::codecs::heif::{
-    error::{Error, Result},
-    reader::Reader,
+use crate::{
+    codecs::heif::{
+        error::{Error, Result},
+        reader::Reader,
+    },
+    prelude::*,
 };
 
 /// HEVCDecoderConfigurationRecord (`hvcC`): NAL length field size plus the parameter set NAL units.

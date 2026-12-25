@@ -1,25 +1,25 @@
 //! Codec-independent decoding pipeline: item resolution, grids, alpha, colour conversion and transforms.
 
-#[cfg(not(feature = "rayon"))]
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-#[cfg(not(feature = "rayon"))]
-use std::sync::mpsc;
-
 mod alpha;
 mod grid;
 mod sequence;
+#[cfg(feature = "std")]
+mod tiles;
 
 use alpha::transform16;
 pub use sequence::{SequenceFrames, SequencePicture, SequenceSamples};
 
-use crate::codecs::heif::{
-    container::{Colr, Container, FourCc, Item, OverlayInfo, Property, UncC},
-    convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
-    error::{Error, Limits, Result},
-    image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
-    overlay,
-    transform::{apply_transformative_properties, clap_rect, clap_size, transform_extent},
-    uncompressed::{ALPHA, Y as LUMA},
+use crate::{
+    codecs::heif::{
+        container::{Colr, Container, FourCc, Item, OverlayInfo, Property, UncC},
+        convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
+        error::{Error, Limits, Result, guarded},
+        image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
+        overlay,
+        transform::{apply_transformative_properties, clap_rect, clap_size, transform_extent},
+        uncompressed::{ALPHA, Y as LUMA},
+    },
+    prelude::*,
 };
 
 /// How many derivations (`grid`, `iden`, alpha) may stand between a picture and its coded items.
@@ -97,19 +97,18 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// Decodes the primary image. A panic inside a codec (a bug triggered by hostile input) becomes an error.
     pub fn decode_primary(&self) -> Result<RgbaImage> {
-        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        guarded(|| {
             if self.starts_with_sequence() {
                 return self.decode_first_frame();
             }
             self.decode_rgba(self.container.primary()?, 0)
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+        })
     }
 
     /// The base image, the gain map image and the raw ISO 21496-1 metadata of the first `tmap` item (derived image
     /// whose `dimg` references are the base and the gain map); `None` for files without one.
     pub fn decode_gain_map(&self) -> Result<Option<(RgbaImage, RgbaImage, Vec<u8>)>> {
-        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        guarded(|| {
             let Some(tmap) = self.container.items.iter().find(|i| &i.item_type == b"tmap") else {
                 return Ok(None);
             };
@@ -128,13 +127,12 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 self.decode_rgba(item(gain)?, 0)?,
                 metadata,
             )))
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+        })
     }
 
     /// The thumbnails of the primary image (items with a `thmb` reference to it), in file order.
     pub fn decode_thumbnails(&self) -> Result<Vec<RgbaImage>> {
-        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        guarded(|| {
             let primary = self.container.primary()?;
             let mut pixels = 0;
             self.container
@@ -143,8 +141,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 .filter_map(|id| self.container.item(id))
                 .map(|item| self.decode_related(item, &mut pixels))
                 .collect()
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+        })
     }
 
     /// One of several pictures that belong to the primary one; together they may have `Limits::max_pixels`.
@@ -160,7 +157,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// The auxiliary images of the primary image other than its alpha plane (items with an `auxl` reference to it),
     /// with the URN of their `auxC` property (depth maps, gain maps, ...); empty URN when the property is missing.
     pub fn decode_auxiliary_images(&self) -> Result<Vec<(String, RgbaImage)>> {
-        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        guarded(|| {
             let primary = self.container.primary()?;
             let (mut out, mut pixels) = (Vec::new(), 0);
             for id in self.container.referrers(primary.id, *b"auxl") {
@@ -178,20 +175,18 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 out.push((urn, self.decode_related(item, &mut pixels)?));
             }
             Ok(out)
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+        })
     }
 
     /// The primary image at 16 bits. Cropping, rotation and mirroring are applied exactly as for the
     /// 8-bit picture (to its high and low bytes, which are pure permutations).
     pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
-        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        guarded(|| {
             if self.starts_with_sequence() {
                 return self.decode_first_frame16();
             }
             self.decode_rgba16(self.container.primary()?, 0)
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+        })
     }
 
     fn decode_rgba16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
@@ -578,7 +573,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     ) -> Result<()> {
         let partial = self.limits.partial;
         let one = |id: u32| {
-            let tile = (|| {
+            let tile: Result<Planes> = (|| {
                 let item = self
                     .container
                     .item(id)
@@ -604,86 +599,17 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 Err(e) => Err(e),
             }
         };
-        let workers = self.worker_threads().min(ids.len());
-        if workers <= 1 {
-            for (n, &id) in ids.iter().enumerate() {
-                place(n, one(id)?)?;
+        #[cfg(feature = "std")]
+        {
+            let workers = self.worker_threads().min(ids.len());
+            if workers > 1 {
+                return tiles::decode_parallel(ids, workers, &one, place);
             }
-            return Ok(());
         }
-        Self::decode_tiles_parallel(ids, workers, &one, place)
-    }
-
-    #[cfg(feature = "rayon")]
-    fn decode_tiles_parallel(
-        ids: &[u32],
-        workers: usize,
-        one: &(impl Fn(u32) -> Result<Option<Planes>> + Sync),
-        mut place: impl FnMut(usize, Option<Planes>) -> Result<()>,
-    ) -> Result<()> {
-        use rayon::prelude::*;
-        for (batch, batch_ids) in ids.chunks(workers.max(1)).enumerate() {
-            let decoded = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-                batch_ids.par_iter().map(|&id| one(id)).collect::<Vec<_>>()
-            }))
-            .map_err(|_| Error::Invalid("decoder panicked on this input"))?;
-            for (k, tile) in decoded.into_iter().enumerate() {
-                place(batch * workers.max(1) + k, tile?)?;
-            }
+        for (n, &id) in ids.iter().enumerate() {
+            place(n, one(id)?)?;
         }
         Ok(())
-    }
-
-    #[cfg(not(feature = "rayon"))]
-    fn decode_tiles_parallel(
-        ids: &[u32],
-        workers: usize,
-        one: &(impl Fn(u32) -> Result<Option<Planes>> + Sync),
-        mut place: impl FnMut(usize, Option<Planes>) -> Result<()>,
-    ) -> Result<()> {
-        let next = AtomicUsize::new(0);
-        let abort = AtomicBool::new(false);
-        let (sender, receiver) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..workers)
-                .map(|_| {
-                    let sender = sender.clone();
-                    let (next, abort) = (&next, &abort);
-                    scope.spawn(move || {
-                        while !abort.load(Ordering::Relaxed) {
-                            let n = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(&id) = ids.get(n) else { break };
-                            if sender.send((n, one(id))).is_err() {
-                                break;
-                            }
-                        }
-                    })
-                })
-                .collect();
-            drop(sender);
-            let mut first_error: Option<(usize, Error)> = None;
-            let mut received = 0;
-            for (n, result) in receiver {
-                received += 1;
-                let outcome = match result {
-                    Ok(tile) if first_error.is_none() => place(n, tile),
-                    Ok(_) => Ok(()),
-                    Err(e) => Err(e),
-                };
-                if let Err(e) = outcome {
-                    abort.store(true, Ordering::Relaxed);
-                    if first_error.as_ref().is_none_or(|(m, _)| n < *m) {
-                        first_error = Some((n, e));
-                    }
-                }
-            }
-            let panicked = handles.into_iter().map(|h| h.join().is_err()).fold(false, |a, b| a | b);
-            match first_error {
-                Some((_, e)) => Err(e),
-                None if panicked || received < ids.len() => Err(Error::Invalid("decoder panicked on this input")),
-                None => Ok(()),
-            }
-        })
     }
 
     #[cfg(feature = "jpeg")]

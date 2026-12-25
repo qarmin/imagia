@@ -3,10 +3,13 @@
 use alloc::collections::BTreeMap;
 
 use super::{CodecBackend, Decoder, Planes, fill_rect};
-use crate::codecs::heif::{
-    container::{GridInfo, Item},
-    error::{Error, Result},
-    image::YuvImage,
+use crate::{
+    codecs::heif::{
+        container::{GridInfo, Item},
+        error::{Error, Result},
+        image::YuvImage,
+    },
+    prelude::*,
 };
 
 impl<B: CodecBackend> Decoder<'_, B> {

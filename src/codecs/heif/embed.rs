@@ -9,6 +9,7 @@ use core::ops::Range;
 use crate::{
     Cicp, Error, Metadata, Result,
     meta::{Kind, MetadataKinds},
+    prelude::*,
 };
 
 const CODEC: &str = "metadata";

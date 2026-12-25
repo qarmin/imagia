@@ -173,7 +173,7 @@ The renderer is a replacement for resvg on files, but the public surface is `Dec
 
 ## no_std
 - `raw`, `proc`, `resize`, `svg`, `avif` and `dicom-rs` still need `std`; `avif` is held back by the vendored rav1d (threads, `parking_lot`).
-- No benchmark of a no_std build against the std one yet (`libm` against the platform maths in the lossy encoders and the colour conversions).
+- Without `std` lossy JPEG XL is slower, because `libm` fills its tables: decoding a 64x48 picture takes twice as long, encoding it 1.25 times (the other formats and encoders take the same time, `tmp/nostd_cmp`); measured on small pictures only.
 
 ## WebAssembly
 - The wasm build runs the portable code only: `simd128` kernels if the speed asks for them (not measured yet).

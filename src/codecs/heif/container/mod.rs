@@ -6,12 +6,15 @@ mod properties;
 mod sequence;
 
 use alloc::borrow::Cow;
-use std::collections::HashMap;
 
 pub use properties::{Clap, Colr, Property, UncC, UncComponent};
 pub use sequence::{AlphaTrack, Sequence, SequenceSample};
 
-use crate::codecs::heif::error::{Error, Limits, Result};
+use crate::{
+    codecs::heif::error::{Error, Limits, Result},
+    collections::HashMap,
+    prelude::*,
+};
 
 pub type FourCc = [u8; 4];
 

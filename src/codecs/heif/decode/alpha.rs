@@ -1,12 +1,15 @@
 //! Alpha planes that do not line up with the coded planes of their image and are attached to the finished RGBA picture.
 
 use super::{CodecBackend, Decoder, MAX_DERIVATION_DEPTH, is_alpha_urn};
-use crate::codecs::heif::{
-    container::{Item, OverlayInfo, Property},
-    convert::yuv_to_rgba16,
-    error::{Error, Result},
-    image::{RgbaImage, RgbaImage16},
-    transform::apply_transformative_properties,
+use crate::{
+    codecs::heif::{
+        container::{Item, OverlayInfo, Property},
+        convert::yuv_to_rgba16,
+        error::{Error, Result},
+        image::{RgbaImage, RgbaImage16},
+        transform::apply_transformative_properties,
+    },
+    prelude::*,
 };
 
 impl<B: CodecBackend> Decoder<'_, B> {

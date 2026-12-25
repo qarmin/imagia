@@ -135,3 +135,28 @@ fn jpeg_scaled_and_threads_are_accepted() {
 fn garbage_is_an_error() {
     assert!(imagia::decode(&[0x12; 64]).is_err());
 }
+
+/// `strict` compares the pictures with the hashes x265 stored of its own reconstruction.
+#[cfg(feature = "heif")]
+#[test]
+fn hevc_sequence_matches_its_hashes() {
+    let bytes = include_bytes!("sequence_fixtures/inter10.heics");
+    let decode = || Decode::new(bytes).strict(true).threads(4);
+    let frames = decode().frames().unwrap();
+    assert_eq!(frames.len(), 9);
+    let lazy: Vec<_> = decode().frame_iter().unwrap().map(Result::unwrap).collect();
+    assert!(lazy.iter().zip(&frames).all(|(a, b)| a.image == b.image) && lazy.len() == 9);
+}
+
+#[cfg(all(feature = "heif", feature = "png"))]
+#[test]
+fn heif_lossless_pictures() {
+    round_trip_exact(Encode::HeifUncompressed, ColorType::Rgba);
+    let source = imagia::decode(include_bytes!("corpus/png/src00-61x37-explicit-rgb8.png")).unwrap();
+    for bytes in [
+        &include_bytes!("corpus/heif/src00-61x37-heif-enc-matrix-identity-lossless.heic")[..],
+        &include_bytes!("corpus/heif/src00-61x37-heif-enc-unci-brotli.heic")[..],
+    ] {
+        assert!(imagia::decode(bytes).unwrap() == source);
+    }
+}

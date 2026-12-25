@@ -3,11 +3,14 @@
 use core::cmp::Ordering;
 
 use super::{CodecBackend, Decoder, SequenceDecoder, config_box, config_depth, unpremultiply, unpremultiply16};
-use crate::codecs::heif::{
-    container::Sequence,
-    convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
-    error::{Error, Result},
-    image::{ChromaFormat, RgbaImage, RgbaImage16, YuvImage},
+use crate::{
+    codecs::heif::{
+        container::Sequence,
+        convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
+        error::{Error, Result, guarded},
+        image::{ChromaFormat, RgbaImage, RgbaImage16, YuvImage},
+    },
+    prelude::*,
 };
 
 /// RGBA samples of a sequence picture: 16 bits when its colour or alpha has more than 8.
@@ -258,11 +261,10 @@ impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
         if self.ended {
             return None;
         }
-        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        let result = guarded(|| {
             let planes = self.next_planes()?;
             Ok(planes.map(|(yuv, alpha, duration)| convert(self, &yuv, alpha.as_ref(), duration)))
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")));
+        });
         self.ended = !matches!(result, Ok(Some(_)));
         result.transpose()
     }

@@ -47,7 +47,7 @@ rayon = ["std", "dep:rayon"]
 # editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
 metadata = ["alloc"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
-heif = ["std", "pipeline", "hevc", "unci-compression", "jpeg"]
+heif = ["alloc", "pipeline", "hevc", "unci-compression", "jpeg"]
 # AVIF: the shared pipeline with the vendored rav1d as AV1 backend
 avif = [
     "std",

@@ -1,7 +1,10 @@
 use super::FourCc;
-use crate::codecs::heif::{
-    error::{Error, Result},
-    reader::Reader,
+use crate::{
+    codecs::heif::{
+        error::{Error, Result},
+        reader::Reader,
+    },
+    prelude::*,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

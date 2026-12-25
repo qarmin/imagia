@@ -5,7 +5,9 @@ use super::{
     decode::{SequencePicture, SequenceSamples},
     rgba8_to_image, rgba16_to_image,
 };
-use crate::{Error, Frame, Image, Result, codecs::DecodeOptions, threading::CAN_SPAWN};
+#[cfg(feature = "std")]
+use crate::threading::CAN_SPAWN;
+use crate::{Error, Frame, Image, Result, codecs::DecodeOptions, prelude::*};
 
 /// Sees the frame count with the bytes of one frame and may refuse the file.
 type Start<'s> = &'s mut dyn FnMut(usize, u64) -> Result<()>;
@@ -95,12 +97,11 @@ pub(crate) fn decode_all(for_each: ForEachFrame, bytes: &[u8], options: &DecodeO
     failure.map_or(Ok(out), Err)
 }
 
-const FRAMES_IN_FLIGHT: usize = 1;
-
-/// Frames decoded on a helper thread that stays at most [`FRAMES_IN_FLIGHT`] frames ahead (the decoder borrows the file, so it cannot live inside the iterator); dropping the iterator stops the thread. Where no thread can be started, all frames are decoded at the start.
-pub(crate) struct Frames {
-    receiver: std::sync::mpsc::Receiver<Result<Frame>>,
-    worker: Option<std::thread::JoinHandle<()>>,
+/// The frames for `Decode::frame_iter`, from a helper thread where one can be started, otherwise all decoded at the start.
+pub(crate) enum Frames {
+    #[cfg(feature = "std")]
+    Threaded(threaded::Frames),
+    Decoded(vec::IntoIter<Result<Frame>>),
 }
 
 impl Frames {
@@ -110,53 +111,23 @@ impl Frames {
         bytes: &[u8],
         options: &DecodeOptions,
     ) -> Result<Self> {
-        if !CAN_SPAWN {
-            return Self::decoded(codec, for_each, bytes, options);
+        #[cfg(feature = "std")]
+        if CAN_SPAWN {
+            return threaded::Frames::open(codec, for_each, bytes, options).map(Self::Threaded);
         }
-        let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<()>>();
-        let (frame_tx, receiver) = std::sync::mpsc::sync_channel(FRAMES_IN_FLIGHT);
-        let (owned, options) = (bytes.to_vec(), *options);
-        let worker = std::thread::Builder::new()
-            .name(format!("imagia-{codec}-frames"))
-            .spawn(move || {
-                let started = setup_tx.clone();
-                let result = crate::error::guard(codec, || {
-                    for_each(
-                        &owned,
-                        &options,
-                        &mut |_, _| {
-                            let _ = started.send(Ok(()));
-                            Ok(())
-                        },
-                        &mut |item| frame_tx.send(item).is_ok(),
-                    )
-                });
-                if let Err(e) = result {
-                    let _ = setup_tx.send(Err(e));
-                }
-            })
-            .map_err(|e| Error::unsupported(codec, format!("cannot start the frame thread: {e}")))?;
-        match setup_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
-                receiver,
-                worker: Some(worker),
-            }),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err(Error::corrupt(codec, "the frame thread ended without a result")),
-        }
-    }
-
-    fn decoded(codec: &'static str, for_each: ForEachFrame, bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
-        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut frames = Vec::new();
         crate::error::guard(codec, || {
             for_each(
                 bytes,
                 options,
                 &mut |count, frame_bytes| crate::animation::check_total(count, frame_bytes, options),
-                &mut |item| sender.send(item).is_ok(),
+                &mut |item| {
+                    frames.push(item);
+                    true
+                },
             )
         })?;
-        Ok(Self { receiver, worker: None })
+        Ok(Self::Decoded(frames.into_iter()))
     }
 }
 
@@ -164,16 +135,88 @@ impl Iterator for Frames {
     type Item = Result<Frame>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.receiver.recv().ok()
+        match self {
+            #[cfg(feature = "std")]
+            Self::Threaded(frames) => frames.next(),
+            Self::Decoded(frames) => frames.next(),
+        }
     }
 }
 
-impl Drop for Frames {
-    fn drop(&mut self) {
-        let (_, closed) = std::sync::mpsc::sync_channel(0);
-        drop(core::mem::replace(&mut self.receiver, closed));
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+#[cfg(feature = "std")]
+mod threaded {
+    use std::{
+        sync::mpsc::{Receiver, channel, sync_channel},
+        thread::JoinHandle,
+    };
+
+    use super::ForEachFrame;
+    use crate::{Error, Frame, Result, codecs::DecodeOptions, prelude::*};
+
+    const FRAMES_IN_FLIGHT: usize = 1;
+
+    /// Frames decoded on a helper thread that stays at most [`FRAMES_IN_FLIGHT`] frames ahead (the decoder borrows the file, so it cannot live inside the iterator); dropping the iterator stops the thread.
+    pub(crate) struct Frames {
+        receiver: Receiver<Result<Frame>>,
+        worker: Option<JoinHandle<()>>,
+    }
+
+    impl Frames {
+        pub(super) fn open(
+            codec: &'static str,
+            for_each: ForEachFrame,
+            bytes: &[u8],
+            options: &DecodeOptions,
+        ) -> Result<Self> {
+            let (setup_tx, setup_rx) = channel::<Result<()>>();
+            let (frame_tx, receiver) = sync_channel(FRAMES_IN_FLIGHT);
+            let (owned, options) = (bytes.to_vec(), *options);
+            let worker = std::thread::Builder::new()
+                .name(format!("imagia-{codec}-frames"))
+                .spawn(move || {
+                    let started = setup_tx.clone();
+                    let result = crate::error::guard(codec, || {
+                        for_each(
+                            &owned,
+                            &options,
+                            &mut |_, _| {
+                                let _ = started.send(Ok(()));
+                                Ok(())
+                            },
+                            &mut |item| frame_tx.send(item).is_ok(),
+                        )
+                    });
+                    if let Err(e) = result {
+                        let _ = setup_tx.send(Err(e));
+                    }
+                })
+                .map_err(|e| Error::unsupported(codec, format!("cannot start the frame thread: {e}")))?;
+            match setup_rx.recv() {
+                Ok(Ok(())) => Ok(Self {
+                    receiver,
+                    worker: Some(worker),
+                }),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err(Error::corrupt(codec, "the frame thread ended without a result")),
+            }
+        }
+    }
+
+    impl Iterator for Frames {
+        type Item = Result<Frame>;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            self.receiver.recv().ok()
+        }
+    }
+
+    impl Drop for Frames {
+        fn drop(&mut self) {
+            let (_, closed) = sync_channel(0);
+            drop(core::mem::replace(&mut self.receiver, closed));
+            if let Some(worker) = self.worker.take() {
+                let _ = worker.join();
+            }
         }
     }
 }

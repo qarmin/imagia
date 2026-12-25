@@ -2,13 +2,16 @@
 
 use alloc::sync::Arc;
 
-use crate::codecs::heif::hevc::{
-    Error,
-    bitreader::BitReader,
-    motion::{RefPicture, Reference},
-    params::Sps,
-    recon::Frame,
-    slice::{SliceHeader, SliceType},
+use crate::{
+    codecs::heif::hevc::{
+        Error,
+        bitreader::BitReader,
+        motion::{RefPicture, Reference},
+        params::Sps,
+        recon::Frame,
+        slice::{SliceHeader, SliceType},
+    },
+    prelude::*,
 };
 
 /// Most pictures the buffer may hold (`sps_max_dec_pic_buffering_minus1` is at most 15).

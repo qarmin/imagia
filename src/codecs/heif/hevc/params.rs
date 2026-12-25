@@ -3,7 +3,10 @@
 //! Field names follow the specification so they can be looked up directly.
 //! Syntax that does not change the decoded pictures (HRD, timing) is parsed only to reach the following fields.
 
-use crate::codecs::heif::hevc::{Error, bitreader::BitReader, refs::ShortTermSet};
+use crate::{
+    codecs::heif::hevc::{Error, bitreader::BitReader, refs::ShortTermSet},
+    prelude::*,
+};
 
 /// `profile_tier_level()` (§7.3.3), general part only.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

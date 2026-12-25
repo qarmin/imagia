@@ -1,9 +1,12 @@
 //! Uncompressed HEIF images (`unci`, ISO/IEC 23001-17): raw samples described by `cmpd` and `uncC`.
 
-use crate::codecs::heif::{
-    container::UncC,
-    error::{Error, Result},
-    image::{ChromaFormat, ColorInfo, YuvImage},
+use crate::{
+    codecs::heif::{
+        container::UncC,
+        error::{Error, Result},
+        image::{ChromaFormat, ColorInfo, YuvImage},
+    },
+    prelude::*,
 };
 
 const MONO: u16 = 0;

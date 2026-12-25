@@ -1,7 +1,10 @@
-use crate::codecs::heif::{
-    container::{Clap, Property},
-    error::{Error, Result},
-    image::RgbaImage,
+use crate::{
+    codecs::heif::{
+        container::{Clap, Property},
+        error::{Error, Result},
+        image::RgbaImage,
+    },
+    prelude::*,
 };
 
 /// Applies `clap`, `irot` and `imir` in association order (the order mandated by HEIF).

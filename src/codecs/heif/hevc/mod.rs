@@ -27,6 +27,8 @@ pub(crate) mod syntax;
 #[cfg(test)]
 mod testutil;
 
+use crate::prelude::*;
+
 mod hvcc;
 
 use core::fmt;

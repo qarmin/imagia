@@ -1,9 +1,12 @@
 //! Motion compensation (H.265 §8.5.3.3): fractional sample interpolation and weighted prediction.
 
-use crate::codecs::heif::hevc::{
-    motion::{InterSlice, Motion, Mv},
-    recon::Frame,
-    slice::Weight,
+use crate::{
+    codecs::heif::hevc::{
+        motion::{InterSlice, Motion, Mv},
+        recon::Frame,
+        slice::Weight,
+    },
+    prelude::*,
 };
 
 /// Largest prediction block side.

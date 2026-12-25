@@ -3,6 +3,7 @@
 //! The crate is split into a codec-independent part (container, grid, alpha, transforms, colour conversion;
 //! reused by `imagia-avif`) and the HEVC still-picture decoder behind the `hevc` feature.
 
+use crate::prelude::*;
 #[cfg(feature = "heif")]
 pub(crate) mod adapter;
 mod container;

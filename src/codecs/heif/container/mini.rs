@@ -2,7 +2,10 @@
 //! Layout follows ISO/IEC 23008-12 Amd 3 as implemented by libheif; gain maps, Exif and XMP are only skipped.
 
 use super::{Colr, ConstructionMethod, Container, Extent, FourCc, Item, Property, PropertyRef, Reference};
-use crate::codecs::heif::error::{Error, Result};
+use crate::{
+    codecs::heif::error::{Error, Result},
+    prelude::*,
+};
 
 struct Bits<'a> {
     data: &'a [u8],

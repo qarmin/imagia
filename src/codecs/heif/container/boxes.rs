@@ -9,6 +9,7 @@ use crate::{
         reader::Reader,
     },
     collections::HashMap,
+    prelude::*,
 };
 
 pub(super) struct BoxHeader<'a> {

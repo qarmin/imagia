@@ -5,8 +5,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-FORMATS="jpeg png gif webp tiff bmp ico tga qoi pnm hdr exr dds jxl icns jpeg-lossless jpeg-ls jpeg2000 htj2k rle dpx psd metadata zstd"
-STD_FORMATS="avif avif-encode heif svg raw resize proc dicom-object rayon catch-panics"
+FORMATS="jpeg png gif webp tiff bmp ico tga qoi pnm hdr exr dds jxl icns jpeg-lossless jpeg-ls jpeg2000 htj2k rle dpx psd heif metadata zstd"
+STD_FORMATS="avif avif-encode svg raw resize proc dicom-object rayon catch-panics"
 ALL=common,professional,raw,metadata,resize,proc
 UNKNOWN=wasm32-unknown-unknown
 WASI=wasm32-wasip1

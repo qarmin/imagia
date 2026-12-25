@@ -6,10 +6,13 @@ use super::{
     boxes::{full_box, next_box},
     properties::{Colr, Property, parse_property},
 };
-use crate::codecs::heif::{
-    error::{Error, Result},
-    image::ColorInfo,
-    reader::Reader,
+use crate::{
+    codecs::heif::{
+        error::{Error, Result},
+        image::ColorInfo,
+        reader::Reader,
+    },
+    prelude::*,
 };
 
 /// Of all tracks of a file: a sample table of a few bytes may stand for any number of samples.

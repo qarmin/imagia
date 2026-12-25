@@ -3,7 +3,7 @@
 
 use alloc::borrow::Cow;
 
-use crate::codecs::heif::hevc::Error;
+use crate::{codecs::heif::hevc::Error, prelude::*};
 
 /// NAL unit types used by HEIF still images (H.265 Table 7-1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

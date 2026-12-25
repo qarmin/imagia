@@ -1,5 +1,6 @@
 //! ISO base media box writers shared by the HEIF and AVIF encoders.
 
+use crate::prelude::*;
 pub(crate) fn boxed(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
     out.extend_from_slice(&kind);

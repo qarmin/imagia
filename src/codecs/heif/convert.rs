@@ -1,6 +1,9 @@
 #[cfg(any(test, feature = "fuzzing"))]
 use crate::codecs::heif::image::ColorInfo;
-use crate::codecs::heif::image::{ChromaFormat, RgbaImage, RgbaImage16, YuvImage};
+use crate::{
+    codecs::heif::image::{ChromaFormat, RgbaImage, RgbaImage16, YuvImage},
+    prelude::*,
+};
 
 #[derive(Clone, Copy)]
 struct Matrix {
