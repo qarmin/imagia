@@ -27,9 +27,9 @@ fn write_passes(bits: &mut BitWriter, passes: u32) {
 }
 
 /// The packet coding state of one band over the layers: tag trees, Lblock values, which blocks were included before.
-pub(super) struct BandState {
+pub(super) struct BandState<'a> {
     across: usize,
-    blocks: Vec<EncodedBlock>,
+    blocks: &'a [EncodedBlock],
     /// Cumulative number of passes after each layer, per block.
     cumulative: Vec<Vec<u32>>,
     inclusion: TagTreeEncoder,
@@ -45,8 +45,14 @@ fn passes_down_to(numbps: u32, passes: u32, cutoff: i64) -> u32 {
         .count() as u32
 }
 
-impl BandState {
-    pub(super) fn new(band: BandBlocks, layers: u32, top_plane: u32, style: u8, cutoffs: Option<&[f64]>) -> Self {
+impl<'a> BandState<'a> {
+    pub(super) fn new(
+        band: &'a BandBlocks,
+        layers: u32,
+        top_plane: u32,
+        style: u8,
+        cutoffs: Option<&rd::Cutoffs>,
+    ) -> Self {
         let step = ((i64::from(top_plane) + i64::from(layers) - 1) / i64::from(layers)).max(1);
         let cumulative: Vec<Vec<u32>> = band
             .blocks
@@ -82,13 +88,22 @@ impl BandState {
             zero_planes: TagTreeEncoder::new(band.across, band.down, &zero),
             lblock: vec![3; band.blocks.len()],
             included: vec![false; band.blocks.len()],
-            blocks: band.blocks,
+            blocks: &band.blocks,
             cumulative,
         }
     }
 }
 
 pub(super) fn packet(bands: &mut [BandState], layer: usize, style: u8) -> Vec<u8> {
+    let (mut out, body) = packet_parts(bands, layer, style);
+    for piece in body {
+        out.extend_from_slice(piece);
+    }
+    out
+}
+
+/// The header of a packet and the pieces of its body.
+pub(super) fn packet_parts<'a>(bands: &mut [BandState<'a>], layer: usize, style: u8) -> (Vec<u8>, Vec<&'a [u8]>) {
     let mut bits = BitWriter::new();
     bits.bit(true);
     let mut body = Vec::new();
@@ -118,7 +133,7 @@ pub(super) fn packet(bands: &mut [BandState], layer: usize, style: u8) -> Vec<u8
             }
             let block = &band.blocks[index];
             write_passes(&mut bits, after - before);
-            let mut chunks: Vec<(u32, u32, &[u8])> = Vec::new();
+            let mut chunks: Vec<(u32, u32)> = Vec::new();
             let mut pass = before;
             while pass < after {
                 let (segment, room) = t1::segment_of(pass, style);
@@ -129,25 +144,27 @@ pub(super) fn packet(bands: &mut [BandState], layer: usize, style: u8) -> Vec<u8
                 } else {
                     0
                 };
-                chunks.push((take, (end - start) as u32, &block.segments[segment][start..end]));
+                chunks.push((take, (end - start) as u32));
+                if let Some(cut) = block.cuts.get((pass + take - 1) as usize) {
+                    body.extend(cut.pieces(&block.segments[segment]));
+                } else {
+                    body.push(&block.segments[segment][start..end]);
+                }
                 pass += take;
             }
             let needed = chunks
                 .iter()
-                .map(|&(take, len, _)| (32 - len.leading_zeros()).saturating_sub(take.ilog2()))
+                .map(|&(take, len)| (32 - len.leading_zeros()).saturating_sub(take.ilog2()))
                 .fold(band.lblock[index], u32::max);
             for _ in band.lblock[index]..needed {
                 bits.bit(true);
             }
             bits.bit(false);
             band.lblock[index] = needed;
-            for &(take, len, data) in &chunks {
+            for &(take, len) in &chunks {
                 bits.bits(len, needed + 31 - take.leading_zeros());
-                body.extend_from_slice(data);
             }
         }
     }
-    let mut out = bits.finish();
-    out.extend_from_slice(&body);
-    out
+    (bits.finish(), body)
 }

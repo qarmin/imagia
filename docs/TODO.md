@@ -106,7 +106,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.
-- Own encoder gaps against OpenJPEG: layers with the bypass style, layers by distortion with HTJ2K and with precincts or several tile-parts per call (`Jpeg2000Layered` has one precinct per resolution; the band weights ignore the colour transform), rate control inside one encode (`Jpeg2000Size` and `Htj2kSize` bisect the quality over whole encodes instead of cutting passes by rate-distortion slope).
+- Own encoder gaps against OpenJPEG: layers with the bypass style, layers by distortion with HTJ2K and with precincts or several tile-parts per call (`Jpeg2000Layered` has one precinct per resolution), a target size with tiles or per layer (`Jpeg2000Size` writes one tile and one layer) and for HTJ2K inside one encode (`Htj2kSize` bisects the quality over whole encodes; the HT coder writes one cleanup pass per block, so it needs the block coded at several bit planes).
 
 ### HTJ2K
 - Encoder gaps: SigProp and MagRef passes only in the lossy `Htj2kLossyRefined` and `Htj2kLossyRefinedLayers` (one pair after a cleanup pass one bit plane up, so no lossless use: samples of magnitude 1 without a significant neighbour are lost; no further bit planes, no rate-distortion choice; two layers at most, cleanup in the first and the pair in the second), placeholder passes and several HT sets per block (OpenJPH has no encoder for them to compare with); decoder accepts at most one cleanup, SigProp and MagRef set per block (`tile.rs`).

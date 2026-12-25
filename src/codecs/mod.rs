@@ -104,7 +104,7 @@ mod realign;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
 pub(crate) mod strict;
-#[cfg(any(feature = "jpeg2000", feature = "htj2k"))]
+#[cfg(feature = "htj2k")]
 mod target_size;
 #[cfg(feature = "tga")]
 mod tga;
@@ -996,9 +996,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             max_bytes,
             resolutions,
             codeblock,
-        } => target_size::fit(max_bytes, |quality| {
-            j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality))
-        }),
+        } => j2k::encode_size(image, resolutions, codeblock, threads, max_bytes),
         #[cfg(feature = "htj2k")]
         Encode::Htj2kSize {
             max_bytes,

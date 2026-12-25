@@ -300,7 +300,7 @@ pub enum Encode {
         order: u8,
         split: TilePartSplit,
     },
-    /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
+    /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100 and sets the error in the picture, the same for every wavelet band (a mean squared error of about 1/3 of a squared 8-bit level at 100, up to four times as much for every 15 less).
     Jpeg2000Lossy {
         quality: u8,
         resolutions: u8,
@@ -324,13 +324,13 @@ pub enum Encode {
         order: u8,
         quality: Option<u8>,
     },
-    /// [`Self::Jpeg2000Lossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
+    /// [`Self::Jpeg2000Lossy`] with the smallest squared error a file of at most `max_bytes` can have: quantised finely and coded once, then every code block keeps only the coding passes that lower the error most per byte. `InvalidArgument` when `max_bytes` does not even hold the headers.
     Jpeg2000Size {
         max_bytes: u64,
         resolutions: u8,
         codeblock: u8,
     },
-    /// [`Self::Htj2kLossy`] at the highest quality whose file is at most `max_bytes`, as [`Self::Jpeg2000Size`].
+    /// [`Self::Htj2kLossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
     Htj2kSize {
         max_bytes: u64,
         decompositions: u8,

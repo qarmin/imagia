@@ -3,7 +3,7 @@
 //! `t1::decode_block_half` (tested against it).
 
 use super::{
-    mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT},
+    mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, SegmentEnd, UNIFORM_CONTEXT},
     t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context},
 };
 use crate::{prelude::*, sync::OnceLock};
@@ -282,7 +282,8 @@ pub(super) fn decode_block_half(
     values
 }
 
-struct FastEncoder<'a> {
+/// `MEASURED` tracks how much of the squared error every pass removes.
+struct FastEncoder<'a, const MEASURED: bool> {
     w: usize,
     h: usize,
     stride: usize,
@@ -291,16 +292,44 @@ struct FastEncoder<'a> {
     tables: &'static Tables,
     states: ContextStates,
     mq: Encoder,
+    /// Twice the offset that a decoder adds to a coefficient whose planes are all known (1 for the middle of a quantisation interval, 0 for exact integers).
+    doubled_half: i64,
+    /// Four times the squared error removed so far.
+    removed: i64,
 }
 
-impl FastEncoder<'_> {
+impl<const MEASURED: bool> FastEncoder<'_, MEASURED> {
+    /// Twice the value a decoder reconstructs when it knows the planes of `magnitude` down to `plane`.
+    #[inline(always)]
+    fn doubled_reconstruction(&self, magnitude: u32, plane: u32) -> i64 {
+        let known = i64::from(magnitude >> plane << plane) * 2;
+        known + if plane == 0 { self.doubled_half } else { 1 << plane }
+    }
+
+    #[inline(always)]
+    fn measure(&mut self, i: usize, plane: u32, known_before: bool) {
+        if !MEASURED {
+            return;
+        }
+        let magnitude = self.coefficients[i].unsigned_abs();
+        let truth = i64::from(magnitude) * 2 + self.doubled_half;
+        let before = if known_before {
+            truth - self.doubled_reconstruction(magnitude, plane + 1)
+        } else {
+            truth
+        };
+        let after = truth - self.doubled_reconstruction(magnitude, plane);
+        self.removed += before * before - after * after;
+    }
+
     #[inline(always)]
     fn bit(&self, i: usize, plane: u32) -> u8 {
         ((self.coefficients[i].unsigned_abs() >> plane) & 1) as u8
     }
 
     #[inline(always)]
-    fn become_significant(&mut self, c: usize, i: usize) {
+    fn become_significant(&mut self, c: usize, i: usize, plane: u32) {
+        self.measure(i, plane, false);
         let f = self.flags[c];
         let (cx, xor) = self.tables.sign[((f & 0xF) | ((f >> 4) & 0xF0)) as usize];
         let negative = u32::from(self.coefficients[i] < 0);
@@ -345,7 +374,7 @@ impl FastEncoder<'_> {
                         let bit = self.bit(i, plane);
                         self.mq.encode(&mut self.states, cx, bit);
                         if bit == 1 {
-                            self.become_significant(c, i);
+                            self.become_significant(c, i, plane);
                         }
                     }
                     c += st;
@@ -380,6 +409,7 @@ impl FastEncoder<'_> {
                         let bit = self.bit(i, plane);
                         self.mq.encode(&mut self.states, cx, bit);
                         self.flags[c] = f | REFINED;
+                        self.measure(i, plane, true);
                     }
                     c += st;
                     i += w;
@@ -410,7 +440,7 @@ impl FastEncoder<'_> {
                         let Some(at) = first else { continue };
                         self.mq.encode(&mut self.states, UNIFORM_CONTEXT, (at >> 1) as u8 & 1);
                         self.mq.encode(&mut self.states, UNIFORM_CONTEXT, at as u8 & 1);
-                        self.become_significant(c0 + at * st, i0 + at * w);
+                        self.become_significant(c0 + at * st, i0 + at * w, plane);
                         start = at + 1;
                     }
                 }
@@ -425,7 +455,7 @@ impl FastEncoder<'_> {
                         let bit = self.bit(i, plane);
                         self.mq.encode(&mut self.states, cx, bit);
                         if bit == 1 {
-                            self.become_significant(c, i);
+                            self.become_significant(c, i, plane);
                         }
                     }
                     c += st;
@@ -438,6 +468,60 @@ impl FastEncoder<'_> {
 
 /// Same result as `t1::encode_block` for the default style (no bypass, reset, termination or causal contexts).
 pub(super) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation: Orientation) -> (Vec<u8>, u32, u32) {
+    run_encoder::<false>(coefficients, w, h, orientation, false, |_| {})
+}
+
+/// A block in the default style with what is needed to cut it after any pass.
+pub(super) struct MeasuredBlock {
+    pub data: Vec<u8>,
+    pub numbps: u32,
+    pub passes: u32,
+    /// Per pass: the bytes of the whole segment that decode it.
+    pub pass_ends: Vec<u32>,
+    /// Per pass: the shortest segment that ends with it.
+    pub cuts: Vec<SegmentEnd>,
+    /// Squared error left before the first and after each pass, in squared units of the coefficients. `reversible` coefficients are exact, others stand for the middle of a quantisation interval.
+    pub remaining: Vec<f64>,
+}
+
+pub(super) fn encode_block_measured(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    reversible: bool,
+) -> MeasuredBlock {
+    let (mut pass_ends, mut cuts, mut removed) = (Vec::new(), Vec::new(), vec![0]);
+    let (data, numbps, passes) = run_encoder::<true>(coefficients, w, h, orientation, reversible, |encoder| {
+        pass_ends.push(encoder.mq.len_estimate());
+        cuts.push(encoder.mq.ending());
+        removed.push(encoder.removed);
+    });
+    for end in &mut pass_ends {
+        *end = (*end).min(data.len() as u32);
+    }
+    if let Some(last) = pass_ends.last_mut() {
+        *last = data.len() as u32;
+    }
+    let total = removed.last().copied().unwrap_or(0);
+    MeasuredBlock {
+        data,
+        numbps,
+        passes,
+        pass_ends,
+        cuts,
+        remaining: removed.iter().map(|&part| (total - part) as f64 / 4.0).collect(),
+    }
+}
+
+fn run_encoder<const MEASURED: bool>(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    reversible: bool,
+    mut after_pass: impl FnMut(&FastEncoder<'_, MEASURED>),
+) -> (Vec<u8>, u32, u32) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
@@ -445,7 +529,7 @@ pub(super) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation
     }
     let passes = 3 * numbps - 2;
     let stride = w + 2;
-    let mut e = FastEncoder {
+    let mut e = FastEncoder::<MEASURED> {
         w,
         h,
         stride,
@@ -454,6 +538,8 @@ pub(super) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation
         tables: tables(orientation),
         states: ContextStates::new(),
         mq: Encoder::new(),
+        doubled_half: i64::from(!reversible),
+        removed: 0,
     };
     let mut plane = numbps;
     let mut kind = 2;
@@ -466,6 +552,7 @@ pub(super) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation
             1 => e.refinement_pass(plane),
             _ => e.cleanup_pass(plane),
         }
+        after_pass(&e);
         kind = (kind + 1) % 3;
     }
     FLAGS_POOL.with(|p| *p.borrow_mut() = core::mem::take(&mut e.flags));
