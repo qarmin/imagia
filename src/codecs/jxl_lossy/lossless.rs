@@ -5,8 +5,8 @@ use super::{
     bits::BitSink,
     learn::{Learned, learn},
     modular::{self, Channel, SharedTree, Transform},
-    patches,
-    sections::{FrameRole, ImageHead, image_header, modular_frame_header},
+    patches::{self, AlphaChannel, Patched},
+    sections::{FrameRole, ImageHead, XybSteps, image_header, modular_frame_header},
 };
 use crate::{Error, Result, codecs::jxl_sequence::FramePlace, collections::HashMap, prelude::*};
 
@@ -46,10 +46,16 @@ struct Plan {
     transform: Transform,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Colours {
+    GrayOrRgb,
+    Xyb,
+}
+
 /// `planes` are one or three colour channels, then alpha if there is any.
-fn plan_plain(planes: &[Vec<i32>]) -> Plan {
+fn plan_plain(planes: &[Vec<i32>], colours: Colours) -> Plan {
     let (data, rct) = match planes {
-        [red, green, blue, alpha @ ..] => (
+        [red, green, blue, alpha @ ..] if colours == Colours::GrayOrRgb => (
             ycocg(red, green, blue)
                 .into_iter()
                 .chain(alpha.iter().cloned())
@@ -186,7 +192,10 @@ impl Learnt {
         {
             global.append_bits(patches);
         }
-        global.flag(true);
+        match role {
+            FrameRole::Patches { xyb: Some(steps), .. } => steps.write(&mut global),
+            _ => global.flag(true),
+        }
         if self.cells.len() == 1 {
             global.flag(false);
             modular::write_adaptive_stream_with(&mut global, &plan.channels(w), &self.learned.tree, plan.transform);
@@ -277,14 +286,31 @@ pub(crate) fn encode_frame(
     let has_alpha = alpha.is_some();
     let widened = |p: &[u16]| p.iter().map(|&v| i32::from(v)).collect::<Vec<i32>>();
     let samples: Vec<Vec<i32>> = planes.iter().map(Vec::as_slice).chain(alpha).map(widened).collect();
-    let whole = Candidates::new(&samples, (w, h), threads);
-    if let Some(patched) = patches::find(&samples, w, usize::from(has_alpha)) {
-        let rest = Candidates::new(&patched.rest, (w, h), threads);
-        let reference = Candidates::new(&patched.reference, patched.reference_size, threads);
+    let whole = Candidates::new(&samples, Colours::GrayOrRgb, (w, h), threads);
+    let alpha_channel = if has_alpha {
+        AlphaChannel::InPatches
+    } else {
+        AlphaChannel::Absent
+    };
+    if let Some(patched) = patches::find(&samples, w, alpha_channel, usize::MAX) {
+        let mut rest = samples;
+        for plane in &mut rest {
+            patches::cover(plane, &patched.covered);
+        }
+        let rest = Candidates::new(&rest, Colours::GrayOrRgb, (w, h), threads);
+        let reference = Candidates::new(&patched.reference, Colours::GrayOrRgb, patched.reference_size, threads);
         let bits = rest.bits() + reference.bits() + patched.dictionary.bit_len() as u64;
         if bits < whole.bits() {
             let (width, height) = patched.reference_size;
-            let mut out = reference.write(has_alpha, FrameRole::Patches { width, height }, threads);
+            let mut out = reference.write(
+                has_alpha,
+                FrameRole::Patches {
+                    width,
+                    height,
+                    xyb: None,
+                },
+                threads,
+            );
             let role = FrameRole::Shown {
                 place,
                 patches: Some(&patched.dictionary),
@@ -296,6 +322,17 @@ pub(crate) fn encode_frame(
     Ok(whole.write(has_alpha, FrameRole::Shown { place, patches: None }, threads))
 }
 
+/// The reference frame with the patches of a lossy picture, whose planes are Y, X and B - Y (and alpha) in `steps`.
+pub(super) fn xyb_patch_frame(patched: &Patched, steps: XybSteps, has_alpha: bool, threads: usize) -> Vec<u8> {
+    let (width, height) = patched.reference_size;
+    let role = FrameRole::Patches {
+        width,
+        height,
+        xyb: Some(steps),
+    };
+    Candidates::new(&patched.reference, Colours::Xyb, patched.reference_size, threads).write(has_alpha, role, threads)
+}
+
 /// The ways to code the samples of a frame, the one estimated smaller first.
 struct Candidates {
     best: Learnt,
@@ -303,8 +340,8 @@ struct Candidates {
 }
 
 impl Candidates {
-    fn new(planes: &[Vec<i32>], (w, h): (usize, usize), threads: usize) -> Self {
-        let plain = Learnt::new(plan_plain(planes), w, h, threads);
+    fn new(planes: &[Vec<i32>], colours: Colours, (w, h): (usize, usize), threads: usize) -> Self {
+        let plain = Learnt::new(plan_plain(planes, colours), w, h, threads);
         let Some(palette) = plan_palette(planes) else {
             return Self {
                 best: plain,

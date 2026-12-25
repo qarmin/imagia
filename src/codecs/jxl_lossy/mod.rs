@@ -1,4 +1,4 @@
-//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 DCTs and the small transforms of 8x8 blocks, XYB colour, one quantiser for all blocks, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
+//! Lossy JPEG XL encoder: `VarDCT` with 8x8, 16x16 and 32x32 DCTs and the small transforms of 8x8 blocks, XYB colour, one quantiser for all blocks, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, repeated shapes as patches, rANS coded (prefix codes only in the small header streams); alpha is a lossless modular extra channel.
 
 use crate::prelude::*;
 mod ans_enc;
@@ -17,7 +17,8 @@ mod walk;
 pub(crate) use bits::BitSink;
 use blocks::{Coefficients, group_tokens, transform_blocks};
 use entropy::Coder;
-use sections::{AlphaPlane, frame_header, lf_global, lf_group};
+use patches::AlphaChannel;
+use sections::{AlphaPlane, XybSteps, frame_header, lf_global, lf_group};
 pub(crate) use sections::{ImageHead, image_header};
 
 use crate::{
@@ -54,6 +55,8 @@ const B_QM_SCALE: u32 = 3;
 const MASKING_STRENGTH: f32 = 1.5;
 const DC_QUANT_FACTOR: u32 = 4;
 const EPF_SHARPNESS: i32 = 4;
+/// Larger shapes that occur only once, like small pictures on a page, are smaller as DCT coefficients.
+const SINGLE_PATCH_AREA: usize = 1024;
 const ZERO_THRESHOLD: f32 = 0.58;
 
 /// Distance (butteraugli style, 1 is visually lossless) for a quality from 0 to 100, as cjxl maps it.
@@ -97,7 +100,8 @@ struct Planes {
     stride: usize,
 }
 
-fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usize), threads: usize) -> Planes {
+/// X, Y and B of every pixel.
+fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, threads: usize) -> [Vec<f32>; 3] {
     let max = (1u32 << bits) - 1;
     let lut: Vec<f32> = (0..=max).map(|v| srgb_to_linear(v as f32 / max as f32)).collect();
     let m = invert3(&DEFAULT_OPSIN_INVERSE_MATRIX);
@@ -121,11 +125,14 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
         }
         row
     });
-    let joined: [Vec<f32>; 3] =
-        core::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect());
+    core::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect())
+}
+
+/// What the decoder has to smooth to get `xyb`, padded to whole blocks.
+fn filtered(xyb: &[Vec<f32>; 3], w: usize, h: usize, blocks: (usize, usize), threads: usize) -> Planes {
     // the decoder smooths up to the edge of the picture, not of the padding
     let stride = blocks.0 * 8;
-    let filtered = crate::threading::map_parallel(&joined, threads, |plane| {
+    let filtered = crate::threading::map_parallel(xyb, threads, |plane| {
         pad(&inverse_gaborish(plane, w, h), w, stride, blocks.1 * 8)
     });
     let out: [Vec<f32>; 3] = filtered.try_into().unwrap_or_else(|_| unreachable!("three planes"));
@@ -349,75 +356,123 @@ pub(crate) fn encode_frame(
         ));
     }
     let alpha = alpha.map(|plane| AlphaPlane::new(plane, w, h));
-    let blocks = (w.div_ceil(8), h.div_ceil(8));
-    let scale = (QUANT_SCALE / distance(quality)).max(1.0);
-    let base_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(BASE_BLOCK_MUL as f32) as u32;
-    let global_scale = (scale / base_mul as f32).round() as u32;
-    let dc_quant = DC_QUANT_FACTOR * base_mul;
-    let quantiser = Quantiser::new(global_scale, base_mul, dc_quant)?;
-    let xyb = to_xyb(planes, w, h, bits, blocks, threads);
-    let activity = block_activity(&xyb, blocks);
-    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &masking(&activity, blocks), threads);
-
-    let groups = (w.div_ceil(256), h.div_ceil(256));
-    let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));
-    let streams: Vec<Vec<(u32, u32)>> = (0..groups.1)
-        .flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy)))
-        .map(|(gx, gy)| group_tokens(&coeffs, blocks, gx, gy))
-        .collect();
-    let mut coder = Coder::build_ans(CONTEXTS, streams.iter().map(Vec::as_slice));
-
-    let mut hf_global = BitSink::new();
-    hf_global.flag(true);
-    hf_global.put((groups.0 * groups.1).next_power_of_two().trailing_zeros(), 0);
-    hf_global.put(2, 2);
-    coder.write_header(&mut hf_global);
-    let group_sections: Vec<BitSink> = streams
-        .iter()
-        .enumerate()
-        .map(|(index, tokens)| {
-            let mut out = BitSink::new();
-            coder.write_stream(&mut out, tokens);
-            if let Some(alpha) = alpha
-                .as_ref()
-                .filter(|a| a.width > GROUP_PIXELS || a.height > GROUP_PIXELS)
-            {
-                let (x0, y0) = ((index % groups.0) * GROUP_PIXELS, (index / groups.0) * GROUP_PIXELS);
-                alpha.write_rect(&mut out, x0, y0, GROUP_PIXELS.min(w - x0), GROUP_PIXELS.min(h - y0));
-            }
-            out
-        })
-        .collect();
-
-    let global = lf_global(global_scale, dc_quant, alpha.as_ref());
-    let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
-        .map(|i| lf_group(&coeffs, blocks, base_mul, i, lf_groups.0))
-        .collect();
-
-    if groups.0 * groups.1 == 1 {
-        let mut single = global;
-        let mut lf = lf_sections;
-        let mut gs = group_sections;
-        single.append_bits(&lf.remove(0));
-        single.append_bits(&hf_global);
-        single.append_bits(&gs.remove(0));
-        let body = single.finish();
-        let mut out = frame_header(&[body.len()], alpha.is_some(), place).finish();
-        out.extend(body);
-        Ok(out)
+    let head = FrameHead {
+        size: (w, h),
+        distance: distance(quality),
+        alpha: alpha.as_ref(),
+        place,
+    };
+    let mut xyb = to_xyb(planes, w, h, bits, threads);
+    let whole = head.write(&xyb, None, threads)?;
+    let steps = XybSteps::for_distance(head.distance);
+    let alpha_channel = if alpha.is_some() {
+        AlphaChannel::Untouched
     } else {
-        let sections: Vec<Vec<u8>> = core::iter::once(global)
-            .chain(lf_sections)
-            .chain(core::iter::once(hf_global))
-            .chain(group_sections)
-            .map(BitSink::finish)
+        AlphaChannel::Absent
+    };
+    let Some(patched) = patches::find(&in_steps(&xyb, steps), w, alpha_channel, SINGLE_PATCH_AREA) else {
+        return Ok(whole);
+    };
+    for plane in &mut xyb {
+        patches::cover(plane, &patched.covered);
+    }
+    let mut out = lossless::xyb_patch_frame(&patched, steps, alpha.is_some(), threads);
+    out.extend(head.write(&xyb, Some(&patched.dictionary), threads)?);
+    Ok(if out.len() < whole.len() { out } else { whole })
+}
+
+/// Y, X and B - Y as a modular frame holds them.
+fn in_steps([x, y, b]: &[Vec<f32>; 3], steps: XybSteps) -> [Vec<i32>; 3] {
+    let [step_x, step_y, step_b] = steps.values();
+    let rounded = |plane: &[f32], step: f32| -> Vec<i32> { plane.iter().map(|v| (v / step).round() as i32).collect() };
+    let y = rounded(y, step_y);
+    let b = rounded(b, step_b).iter().zip(&y).map(|(b, y)| b - y).collect();
+    [y, rounded(x, step_x), b]
+}
+
+struct FrameHead<'a> {
+    size: (usize, usize),
+    distance: f32,
+    alpha: Option<&'a AlphaPlane>,
+    place: FramePlace,
+}
+
+impl FrameHead<'_> {
+    /// The frame with its header; `patches` is the dictionary of the patches the decoder adds to `xyb`.
+    fn write(&self, xyb: &[Vec<f32>; 3], patches: Option<&BitSink>, threads: usize) -> Result<Vec<u8>> {
+        let &Self {
+            size: (w, h),
+            distance,
+            alpha,
+            place,
+        } = self;
+        let blocks = (w.div_ceil(8), h.div_ceil(8));
+        let scale = (QUANT_SCALE / distance).max(1.0);
+        let base_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(BASE_BLOCK_MUL as f32) as u32;
+        let global_scale = (scale / base_mul as f32).round() as u32;
+        let dc_quant = DC_QUANT_FACTOR * base_mul;
+        let quantiser = Quantiser::new(global_scale, base_mul, dc_quant)?;
+        let xyb = filtered(xyb, w, h, blocks, threads);
+        let activity = block_activity(&xyb, blocks);
+        let coeffs = transform_blocks(&xyb, blocks, &quantiser, &masking(&activity, blocks), threads);
+
+        let groups = (w.div_ceil(256), h.div_ceil(256));
+        let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));
+        let streams: Vec<Vec<(u32, u32)>> = (0..groups.1)
+            .flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy)))
+            .map(|(gx, gy)| group_tokens(&coeffs, blocks, gx, gy))
             .collect();
-        let lengths: Vec<usize> = sections.iter().map(Vec::len).collect();
-        let mut out = frame_header(&lengths, alpha.is_some(), place).finish();
-        for s in sections {
-            out.extend(s);
+        let mut coder = Coder::build_ans(CONTEXTS, streams.iter().map(Vec::as_slice));
+
+        let mut hf_global = BitSink::new();
+        hf_global.flag(true);
+        hf_global.put((groups.0 * groups.1).next_power_of_two().trailing_zeros(), 0);
+        hf_global.put(2, 2);
+        coder.write_header(&mut hf_global);
+        let group_sections: Vec<BitSink> = streams
+            .iter()
+            .enumerate()
+            .map(|(index, tokens)| {
+                let mut out = BitSink::new();
+                coder.write_stream(&mut out, tokens);
+                if let Some(alpha) = alpha.filter(|a| a.width > GROUP_PIXELS || a.height > GROUP_PIXELS) {
+                    let (x0, y0) = ((index % groups.0) * GROUP_PIXELS, (index / groups.0) * GROUP_PIXELS);
+                    alpha.write_rect(&mut out, x0, y0, GROUP_PIXELS.min(w - x0), GROUP_PIXELS.min(h - y0));
+                }
+                out
+            })
+            .collect();
+
+        let global = lf_global(global_scale, dc_quant, alpha, patches);
+        let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
+            .map(|i| lf_group(&coeffs, blocks, base_mul, i, lf_groups.0))
+            .collect();
+
+        if groups.0 * groups.1 == 1 {
+            let mut single = global;
+            let mut lf = lf_sections;
+            let mut gs = group_sections;
+            single.append_bits(&lf.remove(0));
+            single.append_bits(&hf_global);
+            single.append_bits(&gs.remove(0));
+            let body = single.finish();
+            let mut out = frame_header(&[body.len()], alpha.is_some(), patches.is_some(), place).finish();
+            out.extend(body);
+            Ok(out)
+        } else {
+            let sections: Vec<Vec<u8>> = core::iter::once(global)
+                .chain(lf_sections)
+                .chain(core::iter::once(hf_global))
+                .chain(group_sections)
+                .map(BitSink::finish)
+                .collect();
+            let lengths: Vec<usize> = sections.iter().map(Vec::len).collect();
+            let mut out = frame_header(&lengths, alpha.is_some(), patches.is_some(), place).finish();
+            for s in sections {
+                out.extend(s);
+            }
+            Ok(out)
         }
-        Ok(out)
     }
 }
 
@@ -430,7 +485,8 @@ mod tests {
     fn smoothing_the_planes_restores_the_edges() {
         let (w, h) = (11, 5);
         let gray: Vec<u16> = (0..w * h).map(|i| ((i % w) * 20 + (i / w) * 9) as u16).collect();
-        let planes = to_xyb(&[gray.clone(), gray.clone(), gray.clone()], w, h, 8, (2, 1), 1);
+        let xyb = to_xyb(&[gray.clone(), gray.clone(), gray.clone()], w, h, 8, 1);
+        let planes = filtered(&xyb, w, h, (2, 1), 1);
         let picture: Vec<f32> = planes.data[1]
             .chunks_exact(planes.stride)
             .take(h)

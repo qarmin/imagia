@@ -1,5 +1,7 @@
 //! Patches of the encoders: small shapes on a plain background (the letters of a text) go into a hidden reference frame, each once, and are added to the picture where they were.
 
+use core::ops::Range;
+
 use super::{
     bits::BitSink,
     entropy::{Coder, pack_signed},
@@ -20,6 +22,7 @@ const MIN_PIXELS_PER_SHAPE: usize = 16;
 
 /// Reference slot of the shapes, which no other frame uses.
 pub(super) const PATCH_SLOT: u64 = 3;
+const BLEND_NONE: u32 = 0;
 const BLEND_ADD: u32 = 2;
 
 /// Contexts of the patch dictionary by their number in the specification.
@@ -42,10 +45,20 @@ struct Shape {
     targets: Vec<(usize, usize)>,
 }
 
+/// What the patches do to an alpha channel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AlphaChannel {
+    Absent,
+    /// The last plane of the picture, taken apart with the others.
+    InPatches,
+    /// Not among the planes; its place in the reference frame stays unused.
+    Untouched,
+}
+
 /// A picture taken apart.
 pub(super) struct Patched {
-    /// The planes of the picture with the background in place of the shapes.
-    pub rest: Vec<Vec<i32>>,
+    /// Pixels of the shapes, with a pixel of the background that takes their place.
+    pub covered: Vec<(Range<usize>, usize)>,
     /// The planes of the reference frame, which hold the differences to the background.
     pub reference: Vec<Vec<i32>>,
     pub reference_size: (usize, usize),
@@ -219,15 +232,17 @@ fn pieces(planes: &[Vec<i32>], width: usize, runs: &Runs) -> Vec<Piece> {
     pieces
 }
 
-/// Takes the shapes out of `rest` if some of them occur several times; the others go along, because shapes of one kind next to each other predict one another better than with the background between them.
-fn take_shapes(rest: &mut [Vec<i32>], width: usize) -> Vec<Shape> {
-    let Some(runs) = Runs::new(rest, width) else {
-        return Vec::new();
-    };
-    let pieces = pieces(rest, width, &runs);
+/// The shapes with the pixels they cover, if some of them occur several times; the others go along, because shapes of one kind next to each other predict one another better than with the background between them.
+fn find_shapes(
+    planes: &[Vec<i32>],
+    width: usize,
+    single_area: usize,
+) -> Option<(Vec<Shape>, Vec<(Range<usize>, usize)>)> {
+    let runs = Runs::new(planes, width)?;
+    let pieces = pieces(planes, width, &runs);
     let boxes: usize = pieces.iter().map(|p| (p.right - p.left) * (p.bottom - p.top)).sum();
-    if boxes > rest[0].len() * MAX_BOX_SHARE {
-        return Vec::new();
+    if boxes > planes[0].len() * MAX_BOX_SHARE {
+        return None;
     }
     let mut known: HashMap<Vec<i32>, usize> = HashMap::new();
     let mut found: Vec<(Shape, Vec<usize>)> = Vec::new();
@@ -236,11 +251,11 @@ fn take_shapes(rest: &mut [Vec<i32>], width: usize) -> Vec<Shape> {
         let (w, h) = (piece.right - piece.left, piece.bottom - piece.top);
         let background = piece.background.expect("only pieces on a background are kept");
         key.clear();
-        key.resize(w * h * rest.len(), 0);
+        key.resize(w * h * planes.len(), 0);
         let mut differing = vec![false; w * h];
         for run in &piece.runs {
             let at = (run.start / width - piece.top) * w + run.start % width - piece.left;
-            for (plane, out) in rest.iter().zip(key.chunks_exact_mut(w * h)) {
+            for (plane, out) in planes.iter().zip(key.chunks_exact_mut(w * h)) {
                 let difference = plane[run.start] - plane[background];
                 out[at..][..run.end - run.start].fill(difference);
                 if difference != 0 {
@@ -266,18 +281,30 @@ fn take_shapes(rest: &mut [Vec<i32>], width: usize) -> Vec<Shape> {
         found[at].0.targets.push((piece.left, piece.top));
         found[at].1.push(index);
     }
-    if found.iter().all(|(shape, _)| shape.targets.len() == 1) || found.len() > rest[0].len() / MIN_PIXELS_PER_SHAPE {
-        return Vec::new();
+    found.retain(|(shape, _)| shape.targets.len() > 1 || shape.width * shape.height <= single_area);
+    if found.iter().all(|(shape, _)| shape.targets.len() == 1) || found.len() > planes[0].len() / MIN_PIXELS_PER_SHAPE {
+        return None;
     }
-    for index in found.iter().flat_map(|(_, members)| members) {
-        let piece = &pieces[*index];
-        let background = piece.background.expect("only pieces on a background are kept");
-        for plane in rest.iter_mut() {
-            let value = plane[background];
-            piece.runs.iter().for_each(|run| plane[run.start..run.end].fill(value));
-        }
+    let covered = found
+        .iter()
+        .flat_map(|(_, members)| members)
+        .flat_map(|&index| {
+            let background = pieces[index].background.expect("only pieces on a background are kept");
+            pieces[index]
+                .runs
+                .iter()
+                .map(move |run| (run.start..run.end, background))
+        })
+        .collect();
+    Some((found.into_iter().map(|(shape, _)| shape).collect(), covered))
+}
+
+/// Puts the background in place of the shapes.
+pub(super) fn cover<T: Copy>(plane: &mut [T], covered: &[(Range<usize>, usize)]) {
+    for (pixels, background) in covered {
+        let value = plane[*background];
+        plane[pixels.clone()].fill(value);
     }
-    found.into_iter().map(|(shape, _)| shape).collect()
 }
 
 /// Places the shapes on shelves, similar heights together; returns the corners and the size of the sheet.
@@ -303,7 +330,7 @@ fn shelves(shapes: &[Shape]) -> (Vec<(usize, usize)>, (usize, usize)) {
     (corners, (width, y + shelf))
 }
 
-fn write_dictionary(shapes: &[Shape], corners: &[(usize, usize)], extra_channels: usize) -> BitSink {
+fn write_dictionary(shapes: &[Shape], corners: &[(usize, usize)], alpha: AlphaChannel) -> BitSink {
     let mut tokens = vec![(CONTEXT_COUNT_OF_SHAPES, shapes.len() as u32)];
     for (shape, &(x0, y0)) in shapes.iter().zip(corners) {
         tokens.extend([
@@ -323,7 +350,12 @@ fn write_dictionary(shapes: &[Shape], corners: &[(usize, usize)], extra_channels
                 }
             });
             previous = Some((x, y));
-            tokens.extend((0..=extra_channels).map(|_| (CONTEXT_BLEND_MODE, BLEND_ADD)));
+            tokens.push((CONTEXT_BLEND_MODE, BLEND_ADD));
+            tokens.extend(match alpha {
+                AlphaChannel::Absent => None,
+                AlphaChannel::InPatches => Some((CONTEXT_BLEND_MODE, BLEND_ADD)),
+                AlphaChannel::Untouched => Some((CONTEXT_BLEND_MODE, BLEND_NONE)),
+            });
         }
     }
     let mut out = BitSink::new();
@@ -333,16 +365,13 @@ fn write_dictionary(shapes: &[Shape], corners: &[(usize, usize)], extra_channels
     out
 }
 
-/// Takes a picture (`planes` with the extra channels last) apart, `None` when nothing in it repeats.
-pub(super) fn find(planes: &[Vec<i32>], width: usize, extra_channels: usize) -> Option<Patched> {
-    let mut rest = planes.to_vec();
-    let mut shapes = take_shapes(&mut rest, width);
-    if shapes.is_empty() {
-        return None;
-    }
+/// Takes a picture apart, `None` when nothing in it repeats; shapes that occur once are taken up to a box of `single_area` pixels.
+pub(super) fn find(planes: &[Vec<i32>], width: usize, alpha: AlphaChannel, single_area: usize) -> Option<Patched> {
+    let (mut shapes, covered) = find_shapes(planes, width, single_area)?;
     shapes.sort_by_key(|s| core::cmp::Reverse((s.height, s.width)));
     let (corners, (sheet_width, sheet_height)) = shelves(&shapes);
-    let mut reference = vec![vec![0; sheet_width * sheet_height]; planes.len()];
+    let unused = usize::from(alpha == AlphaChannel::Untouched);
+    let mut reference = vec![vec![0; sheet_width * sheet_height]; planes.len() + unused];
     for (shape, &(x0, y0)) in shapes.iter().zip(&corners) {
         let samples = shape.samples.chunks_exact(shape.width * shape.height);
         for (plane, samples) in reference.iter_mut().zip(samples) {
@@ -352,9 +381,9 @@ pub(super) fn find(planes: &[Vec<i32>], width: usize, extra_channels: usize) -> 
         }
     }
     Some(Patched {
-        rest,
+        covered,
         reference,
         reference_size: (sheet_width, sheet_height),
-        dictionary: write_dictionary(&shapes, &corners, extra_channels),
+        dictionary: write_dictionary(&shapes, &corners, alpha),
     })
 }

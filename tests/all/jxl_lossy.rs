@@ -416,4 +416,75 @@ fn frames_with_patches_keep_their_place_in_an_animation() {
     for (at, (frame, original)) in back.iter().zip(&frames).enumerate() {
         assert!(frame.image == original.image, "frame {at}");
     }
+
+    let bytes = encode_frames(&frames, Encode::JxlLossy { quality: 90 }, 0).unwrap();
+    let back = Decode::new(&bytes).frames().unwrap();
+    assert_eq!(back.len(), 3);
+    for (at, (frame, original)) in back.iter().zip(&frames).enumerate() {
+        let error = colour_psnr(&frame.image, &original.image);
+        assert!(error > 45.0, "lossy frame {at}: {error} dB");
+    }
+}
+
+/// Difference of the colours of two pictures of the same type in dB, with 8 bit samples.
+fn colour_psnr(a: &Image, b: &Image) -> f64 {
+    let rgb = |image: &Image| image.to_color(ColorType::Rgb).convert_bits(8).unwrap();
+    psnr(&rgb(a), &rgb(b))
+}
+
+#[test]
+fn lossy_letters_are_stored_once_and_stay_sharp() {
+    let (letters, count) = (20, 600);
+    let image = page(400, 392, ColorType::Rgb, 8, letters, count);
+    let quality = 90;
+    let bytes = image.encode(Encode::JxlLossy { quality }).unwrap();
+    // three samples of at most 7 bits per pixel of a letter, 3 bytes for a place on the page, once more for the rest
+    let expected = letters * LETTER.0 * LETTER.1 * 3 + count * 3;
+    assert!(bytes.len() < expected * 2, "{} bytes, {expected} expected", bytes.len());
+    let back = Decode::new(&bytes).run().unwrap();
+    assert!(psnr(&image, &back) > 45.0, "{}", psnr(&image, &back));
+}
+
+#[test]
+fn djxl_reads_lossy_files_with_patches() {
+    let with_djxl = Command::new("djxl").arg("--version").output().is_ok();
+    let dir = "tmp/test_out/jxl_lossy";
+    std::fs::create_dir_all(dir).unwrap();
+    let pictures = [
+        (page(400, 300, ColorType::Rgb, 8, 9, 300), 100),
+        (page(400, 300, ColorType::Rgb, 16, 9, 300), 95),
+        (page(300, 300, ColorType::GrayAlpha, 8, 9, 300), 90),
+        (page(200, 200, ColorType::Rgba, 8, 9, 100), 80),
+        (page(600, 300, ColorType::Rgba, 16, 9, 500), 50),
+    ];
+    for (at, (image, quality)) in pictures.iter().enumerate() {
+        let how = Encode::JxlLossy { quality: *quality };
+        let bytes = image.encode(how).unwrap();
+        assert!(
+            bytes == image.encode_threaded(how, 5).unwrap(),
+            "picture {at} differs with 5 threads"
+        );
+        let ours = Decode::new(&bytes).run().unwrap();
+        let (error, least) = (colour_psnr(image, &ours), 20.0 + f64::from(*quality) / 5.0);
+        assert!(error > least, "picture {at}: {error} dB");
+        let alpha = |image: &Image| -> Vec<u16> {
+            let channels = image.channels();
+            image.samples_u16().chunks(channels).map(|p| p[channels - 1]).collect()
+        };
+        assert!(
+            !image.color().has_alpha() || alpha(image) == alpha(&ours),
+            "alpha of picture {at}"
+        );
+        if with_djxl {
+            let (file, out) = (format!("{dir}/patches{at}.jxl"), format!("{dir}/patches{at}.png"));
+            std::fs::write(&file, &bytes).unwrap();
+            assert!(
+                Command::new("djxl").args([&file, &out]).status().unwrap().success(),
+                "picture {at}"
+            );
+            let theirs = Decode::new(&std::fs::read(&out).unwrap()).run().unwrap();
+            let between = colour_psnr(&ours, &theirs);
+            assert!(between > 50.0, "picture {at}: {between} dB between the decoders");
+        }
+    }
 }

@@ -12,8 +12,53 @@ use crate::{
     prelude::*,
 };
 
-pub(super) fn lf_global(global_scale: u32, dc_quant: u32, alpha: Option<&AlphaPlane>) -> BitSink {
+/// Steps of the X, Y and B samples of a modular frame: those of the format times a power of two.
+#[derive(Clone, Copy)]
+pub(super) struct XybSteps {
+    log2_scale: i32,
+}
+
+impl XybSteps {
+    /// The steps of the format for X, Y and B as powers of two, before the division by 128.
+    const LOG2_DEFAULTS: [i32; 3] = [-5, -2, -1];
+
+    /// Scale of the steps up to each distance; one step more makes text look worse than the rest of the picture.
+    const LARGEST_DISTANCES: [(f32, i32); 4] = [(0.2, -1), (0.7, 0), (1.4, 1), (5.0, 2)];
+
+    pub(super) fn for_distance(distance: f32) -> Self {
+        let finer = Self::LARGEST_DISTANCES.iter().find(|(largest, _)| distance <= *largest);
+        Self {
+            log2_scale: finer.map_or(3, |&(_, log2_scale)| log2_scale),
+        }
+    }
+
+    pub(super) fn values(self) -> [f32; 3] {
+        Self::LOG2_DEFAULTS.map(|log2| 2f32.powi(log2 - 7 + self.log2_scale))
+    }
+
+    pub(super) fn write(self, out: &mut BitSink) {
+        const F16_EXPONENT_BIAS: i32 = 15;
+        const F16_MANTISSA_BITS: u32 = 10;
+        out.flag(self.log2_scale == 0);
+        if self.log2_scale != 0 {
+            for log2 in Self::LOG2_DEFAULTS {
+                let exponent = (log2 + self.log2_scale + F16_EXPONENT_BIAS) as u64;
+                out.put(16, exponent << F16_MANTISSA_BITS);
+            }
+        }
+    }
+}
+
+pub(super) fn lf_global(
+    global_scale: u32,
+    dc_quant: u32,
+    alpha: Option<&AlphaPlane>,
+    patches: Option<&BitSink>,
+) -> BitSink {
     let mut out = BitSink::new();
+    if let Some(patches) = patches {
+        out.append_bits(patches);
+    }
     out.flag(true);
     out.u32_dist(global_scale, [(11, 1), (11, 2049), (12, 4097), (16, 8193)]);
     out.u32_dist(dc_quant, [(0, 16), (5, 1), (8, 1), (16, 1)]);
@@ -275,12 +320,12 @@ pub(crate) fn image_header(head: &ImageHead) -> Vec<u8> {
     out.finish()
 }
 
-pub(super) fn frame_header(sections: &[usize], alpha: bool, place: FramePlace) -> BitSink {
+pub(super) fn frame_header(sections: &[usize], alpha: bool, patches: bool, place: FramePlace) -> BitSink {
     let mut out = BitSink::new();
     out.flag(false);
-    out.put(2, 0);
+    out.put(2, REGULAR_FRAME);
     out.flag(false);
-    out.put(2, 0);
+    out.u64_value(if patches { FLAG_PATCHES } else { 0 });
     out.put(2, 0);
     if alpha {
         out.put(2, 0);
@@ -319,14 +364,19 @@ pub(super) enum FrameRole<'a> {
         patches: Option<&'a BitSink>,
     },
     /// A hidden frame with the patches of the next one.
-    Patches { width: usize, height: usize },
+    Patches {
+        width: usize,
+        height: usize,
+        /// The steps of the samples in a picture with XYB colours.
+        xyb: Option<XybSteps>,
+    },
 }
 
 const REGULAR_FRAME: u64 = 0;
 const REFERENCE_FRAME: u64 = 2;
 const FLAG_PATCHES: u64 = 2;
 
-/// Header of a modular frame of a non-XYB image: 256 pixel groups, no loop filters; `alpha` adds the extra channel's fields.
+/// Header of a modular frame: 256 pixel groups, no loop filters; `alpha` adds the extra channel's fields.
 pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, role: FrameRole) -> BitSink {
     let mut out = BitSink::new();
     out.flag(false);
@@ -338,7 +388,9 @@ pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, role: FrameR
     out.put(2, kind);
     out.flag(true);
     out.u64_value(flags);
-    out.flag(false);
+    if !matches!(role, FrameRole::Patches { xyb: Some(_), .. }) {
+        out.flag(false); // no YCbCr
+    }
     out.put(2, 0);
     if alpha {
         out.put(2, 0);
@@ -349,7 +401,7 @@ pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, role: FrameR
             out.put(2, 0); // one pass
             place.write(alpha, &mut out);
         }
-        FrameRole::Patches { width, height } => {
+        FrameRole::Patches { width, height, .. } => {
             out.flag(true); // own size
             for side in [width, height] {
                 out.u32_dist(side as u32, CROP_DIST);
