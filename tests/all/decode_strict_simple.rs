@@ -199,3 +199,14 @@ fn ico_image_extents_are_checked() {
         assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
     }
 }
+
+#[test]
+fn qoi_data_after_the_last_pixel_is_reported() {
+    for (name, mut bytes) in corpus("qoi", "qoi") {
+        let whole = Decode::new(&bytes).run().unwrap();
+        // one more pixel in front of the end marker
+        bytes.insert(bytes.len() - 8, 0xC0);
+        assert!(!strict_ok(&bytes), "{name}");
+        assert_eq!(Decode::new(&bytes).run().unwrap(), whole, "{name}");
+    }
+}

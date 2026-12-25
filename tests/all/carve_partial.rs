@@ -8,6 +8,15 @@ fn picture() -> Image {
     Image::from_u8(40, 30, ColorType::Rgb, data).unwrap()
 }
 
+/// The two signature bytes of a bare JPEG XL codestream are too few to search for.
+fn jxl_container(codestream: &[u8]) -> Vec<u8> {
+    let mut file = b"\0\0\0\x0CJXL \r\n\x87\n\0\0\0\x14ftypjxl \0\0\0\0jxl ".to_vec();
+    file.extend_from_slice(&(codestream.len() as u32 + 8).to_be_bytes());
+    file.extend_from_slice(b"jxlc");
+    file.extend_from_slice(codestream);
+    file
+}
+
 #[test]
 fn image_behind_unknown_leading_bytes_is_carved_out() {
     let image = picture();
@@ -18,12 +27,35 @@ fn image_behind_unknown_leading_bytes_is_carved_out() {
             quality: 90,
             subsampling: Subsampling::S444,
         },
+        #[cfg(feature = "webp")]
+        Encode::Webp,
+        #[cfg(feature = "tiff")]
+        Encode::Tiff,
+        #[cfg(feature = "jxl")]
+        Encode::Jxl,
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000 {
+            resolutions: 5,
+            codeblock: 64,
+        },
+        #[cfg(feature = "bmp")]
+        Encode::Bmp,
+        #[cfg(feature = "heif")]
+        Encode::HeifUncompressed,
+        #[cfg(feature = "exr")]
+        Encode::Exr,
     ] {
-        let file = image.encode(encode).unwrap();
+        let mut file = image.encode(encode).unwrap();
+        if file.starts_with(&[0xFF, 0x0A]) {
+            file = jxl_container(&file);
+        }
         let mut damaged = vec![0x11; 137];
         damaged.extend_from_slice(&file);
         Decode::new(&damaged).run().unwrap_err();
-        let carved = Decode::new(&damaged).partial(true).run().unwrap();
+        let carved = Decode::new(&damaged)
+            .partial(true)
+            .run()
+            .unwrap_or_else(|e| panic!("{encode:?}: {e}"));
         let expected = Decode::new(&file).run().unwrap();
         assert_eq!(carved.width(), expected.width());
         assert_eq!(carved.to_le_bytes(), expected.to_le_bytes());

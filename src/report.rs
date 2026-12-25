@@ -89,7 +89,7 @@ pub(crate) fn keep_extent(extent: Option<Extent>) {
 /// Rows that are only coarse count as read: those of an interlaced PNG or GIF whose first pass was read (later passes are replaced by blocks or repeated rows), and those of a progressive JPEG whose first scan was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Extent {
-    /// Rows decoded from real data: the leading rows of the picture (rows after a cut, a deflate error or a bad filter type are not counted), or the last ones when `bottom_up` is set.
+    /// Rows decoded from real data: the leading rows of the picture (rows after a cut, a deflate error or a bad filter type are not counted; all rows of a GIF, BMP or QOI whose rows behind the damage were put in their place), or the last ones when `bottom_up` is set.
     pub valid_rows: usize,
     pub total_rows: usize,
     /// The file stores the bottom row first (bottom-up BMP, TGA and HDR, PFM), so the rows read are the last `valid_rows` of the picture and the missing ones are at the top.

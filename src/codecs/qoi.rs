@@ -1,6 +1,9 @@
 //! QOI, the Quite OK Image format (<https://qoiformat.org>). 8-bit RGB and RGBA; gray is written as RGB, 16-bit is refused.
 
-use super::DecodeOptions;
+use super::{
+    DecodeOptions,
+    realign::{realigned, sample_difference},
+};
 use crate::{ColorType, Error, Image, Pixels, Result, prelude::*};
 
 const CODEC: &str = "qoi";
@@ -117,6 +120,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     } else {
         decode_pixels::<4>(&padded, &mut out)
     };
+    let unread = consumed < data.len() && !body[consumed..].starts_with(&END);
+    if options.partial
+        && data.len() < body.len()
+        && (unread
+            && options
+                .limits
+                .check(width, height.saturating_mul(2), channels, 1)
+                .is_ok()
+            || consumed > data.len())
+        && let Some(rows) = realigned_rows(&padded, &out[..decoded * channels], pixels, width as usize, channels)
+    {
+        crate::report::record_rows(height as usize, height as usize);
+        return Image::from_u8(width, height, color, rows);
+    }
+    if consumed < data.len() && options.strict {
+        return Err(Error::corrupt(CODEC, "data after the last pixel"));
+    }
     if consumed > data.len() {
         if !options.partial {
             return Err(Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated));
@@ -124,6 +144,26 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         crate::report::record_rows(decoded / width.max(1) as usize, height as usize);
     }
     Image::from_u8(width, height, color, out)
+}
+
+/// The rows of a file whose end marker is there but whose chunks hold another number of pixels than the header says, because some of them are damaged; `decoded` are the pixels of a first pass that stops at the size of the picture. The limits must allow a picture twice as high.
+fn realigned_rows(padded: &[u8], decoded: &[u8], pixels: usize, width: usize, channels: usize) -> Option<Vec<u8>> {
+    let mut longer = Vec::new();
+    let values = if decoded.len() < pixels * channels {
+        decoded
+    } else {
+        longer.resize(pixels * 2 * channels, 0);
+        let (_, count) = if channels == 3 {
+            decode_pixels::<3>(padded, &mut longer)
+        } else {
+            decode_pixels::<4>(padded, &mut longer)
+        };
+        if count == pixels * 2 {
+            return None;
+        }
+        &longer[..count * channels]
+    };
+    realigned(values, width * channels, pixels.checked_div(width)?, sample_difference)
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {

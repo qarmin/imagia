@@ -5,6 +5,8 @@
 use super::DecodeOptions;
 use crate::{ColorType, Decode, Error, Format, Image, Result, prelude::*};
 
+mod rle;
+
 const CODEC: &str = "bmp";
 const FILE_HEADER: usize = 14;
 /// OS/2 2.x header; a writer may cut it after any field, down to the size and depth.
@@ -228,102 +230,6 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
     })
 }
 
-/// Bytes of one pixel in RLE data: a palette index, or blue, green and red.
-fn rle_unit(info: &Info) -> usize {
-    if info.compression == Compression::Rle24 { 3 } else { 1 }
-}
-
-/// The unpacked pixels in file order, `rle_unit` bytes each.
-fn rle_pixels(info: &Info, data: &[u8], partial: bool) -> Result<Vec<u8>> {
-    let mut out = vec![0u8; info.width * info.height * rle_unit(info)];
-    let mut row = 0;
-    let result = rle_fill(info, data, &mut out, &mut row);
-    if partial && !matches!(result, Ok(true)) {
-        if info.top_down {
-            crate::report::record_rows(row.min(info.height), info.height);
-        } else {
-            crate::report::record_rows_from_bottom(row.min(info.height), info.height);
-        }
-    }
-    match result {
-        Err(_) if partial => Ok(out),
-        result => result.map(|_| out),
-    }
-}
-
-/// Returns whether the end-of-bitmap marker (or the last row) was reached; `row` is the row the stream had reached.
-fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result<bool> {
-    let (w, h) = (info.width, info.height);
-    let (mut x, mut y, mut pos) = (0usize, 0usize, 0usize);
-    let four = info.compression == Compression::Rle4;
-    let unit = rle_unit(info);
-    // The place of `count` pixels from (x, y) on, cut at the right edge.
-    let place = |x: usize, y: usize, count: usize| {
-        let (from, to) = if y < h { (x.min(w), (x + count).min(w)) } else { (0, 0) };
-        let row = y.min(h) * w;
-        (row + from) * unit..(row + to) * unit
-    };
-    let nibble = |byte: u8, k: usize| if k.is_multiple_of(2) { byte >> 4 } else { byte & 15 };
-    let truncated = || Error::corrupt(CODEC, "truncated RLE data").with_kind(crate::ErrorKind::Truncated);
-    while pos < data.len() {
-        *row = y;
-        let (count, value) = (
-            *data.get(pos).ok_or_else(truncated)?,
-            *data.get(pos + 1).ok_or_else(truncated)?,
-        );
-        if count > 0 {
-            let pixel = data.get(pos + 1..pos + 1 + unit).ok_or_else(truncated)?;
-            pos += 1 + unit;
-            let target = &mut out[place(x, y, usize::from(count))];
-            if four {
-                for (k, slot) in target.iter_mut().enumerate() {
-                    *slot = nibble(value, k);
-                }
-            } else if unit == 1 {
-                target.fill(value);
-            } else {
-                for slot in target.chunks_exact_mut(unit) {
-                    slot.copy_from_slice(pixel);
-                }
-            }
-            x += usize::from(count);
-            continue;
-        }
-        pos += 2;
-        match value {
-            0 => {
-                x = 0;
-                y += 1;
-            }
-            1 => return Ok(true),
-            2 => {
-                x += usize::from(*data.get(pos).ok_or_else(truncated)?);
-                y += usize::from(*data.get(pos + 1).ok_or_else(truncated)?);
-                pos += 2;
-            }
-            n => {
-                let n = usize::from(n);
-                let bytes = if four { n.div_ceil(2) } else { n * unit };
-                let run = data.get(pos..pos + bytes).ok_or_else(truncated)?;
-                let target = &mut out[place(x, y, n)];
-                if four {
-                    for (k, slot) in target.iter_mut().enumerate() {
-                        *slot = nibble(run[k / 2], k);
-                    }
-                } else {
-                    target.copy_from_slice(&run[..target.len()]);
-                }
-                x += n;
-                pos += bytes + (bytes & 1);
-            }
-        }
-        if y >= h {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image>> {
     let format = match le32(bytes, 30).ok()? {
         4 => Format::Jpeg,
@@ -448,7 +354,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
 
     let stride = (w * bpp).div_ceil(32) * 4;
     let indices = if matches!(info.compression, Compression::Rle8 | Compression::Rle4) {
-        rle_pixels(info, data, partial)?
+        rle::pixels(info, data, partial)?
     } else {
         let rows = pixel_rows(data, stride, h, info.top_down, partial)?;
         let mut v = Vec::with_capacity(w * h);
@@ -498,7 +404,7 @@ fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, part
     let (w, h) = (info.width, info.height);
     let bytes_per_pixel = info.bpp as usize / 8;
     let (stride, rows) = if info.compression == Compression::Rle24 {
-        (w * 3, rle_pixels(info, data, partial)?.into())
+        (w * 3, rle::pixels(info, data, partial)?.into())
     } else {
         let stride = (w * info.bpp as usize).div_ceil(32) * 4;
         (stride, pixel_rows(data, stride, h, info.top_down, partial)?)

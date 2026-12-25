@@ -31,6 +31,7 @@ mod corpus_round_trip;
 mod corpus_threads;
 mod custom_decoder;
 mod damage_partial;
+mod damaged_middle;
 mod dds_encoders;
 mod dds_partial;
 mod dds_snorm;

@@ -394,7 +394,7 @@ fn is_pnm(bytes: &[u8]) -> bool {
     )
 }
 
-fn is_bmp(bytes: &[u8]) -> bool {
+pub(crate) fn is_bmp(bytes: &[u8]) -> bool {
     bytes.starts_with(b"BM")
         && bytes.get(14..18).is_some_and(|h| {
             matches!(

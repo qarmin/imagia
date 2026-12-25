@@ -18,6 +18,7 @@ pub enum Scale {
 }
 
 const FULL_EIGHTHS: u32 = 8;
+mod carve;
 #[cfg(feature = "svg")]
 mod svg_frames;
 #[cfg(feature = "svg")]
@@ -380,7 +381,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data; HEIF (the coding tree units before the damage of an HEVC slice, grid tiles, overlay layers, raw samples; a lost alpha plane leaves the picture opaque) and AVIF (grid tiles and overlay layers). Other formats still fail.
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data; GIF, run-length BMP and QOI also with a damaged stretch in the middle (the rows behind it keep their place); HEIF (the coding tree units before the damage of an HEVC slice, grid tiles, overlay layers, raw samples; a lost alpha plane leaves the picture opaque) and AVIF (grid tiles and overlay layers). Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self
@@ -476,7 +477,7 @@ impl<'a> Decode<'a> {
         self.run().map(drop)
     }
 
-    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. DPX: a file size field beyond the end of the file. HDR: data after the last scanline. EXR: a chunk outside the file, also of the parts that are not decoded, or data after the last one. JPEG XL: a frame outside the file, also after the first picture of an animation, or data after the last one. HEIC: a picture that does not match the hash (MD5, CRC or checksum) in its stream, when there is one. ICNS: a length field or chunk that disagrees with the file size. ICO/CUR: an image outside the file. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. HEIF, AVIF, JPEG XL and JPEG 2000: a box that is cut or leaves the file; HEIF and AVIF: an item outside the file, item ids that do not match, a decoded size other than the declared one; JPEG 2000 and HTJ2K, bare or in a JP2 file: a tile or tile-part that is missing or cut, a missing end of the codestream or data after it, an image header that differs from it. QOI: a missing end marker. PNM, DDS, PSD and TGA: pixel data of another length than the header asks for. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. DPX: a file size field beyond the end of the file. HDR: data after the last scanline. EXR: a chunk outside the file, also of the parts that are not decoded, or data after the last one. JPEG XL: a frame outside the file, also after the first picture of an animation, or data after the last one. HEIC: a picture that does not match the hash (MD5, CRC or checksum) in its stream, when there is one. ICNS: a length field or chunk that disagrees with the file size. ICO/CUR: an image outside the file. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. HEIF, AVIF, JPEG XL and JPEG 2000: a box that is cut or leaves the file; HEIF and AVIF: an item outside the file, item ids that do not match, a decoded size other than the declared one; JPEG 2000 and HTJ2K, bare or in a JP2 file: a tile or tile-part that is missing or cut, a missing end of the codestream or data after it, an image header that differs from it. QOI: a missing end marker, data between the last pixel and the marker. PNM, DDS, PSD and TGA: pixel data of another length than the header asks for. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
@@ -711,7 +712,7 @@ impl<'a> Decode<'a> {
     fn carve(self, error: Error) -> Result<Image> {
         let mut best: Option<Image> = None;
         crate::report::keep_extent(None);
-        for at in carve_offsets(self.bytes) {
+        for at in carve::offsets(self.bytes) {
             let mut attempt = self.clone();
             attempt.bytes = &self.bytes[at..];
             let (result, extent) = crate::report::separately(|| attempt.run_at_start());
@@ -850,30 +851,4 @@ impl Decode<'_> {
 enum Written {
     Direct(Info),
     Image(Format, Image),
-}
-
-const CARVE_SIGNATURES: [&[u8]; 7] = [
-    b"\x89PNG\r\n\x1a\n",
-    b"GIF87a",
-    b"GIF89a",
-    b"\xFF\xD8\xFF",
-    b"qoif",
-    b"8BPS",
-    b"DDS ",
-];
-
-/// Offsets after the start where a strong image signature begins (at most 8, in file order).
-fn carve_offsets(bytes: &[u8]) -> Vec<usize> {
-    let mut found = Vec::new();
-    for at in 1..bytes.len() {
-        let rest = &bytes[at..];
-        let riff = rest.len() >= 12 && &rest[..4] == b"RIFF" && &rest[8..12] == b"WEBP";
-        if riff || CARVE_SIGNATURES.iter().any(|s| rest.starts_with(s)) {
-            found.push(at);
-            if found.len() == 8 {
-                break;
-            }
-        }
-    }
-    found
 }
