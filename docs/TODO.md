@@ -172,8 +172,7 @@ The renderer is a replacement for resvg on files, but the public surface is `Dec
 - Hardening: path segments, filter size and the point budgets per shape and picture (`raster/budget.rs`) are internal limits without an option; a time budget (wall clock) for parsing and drawing.
 
 ## no_std
-- `heif` (needs a decoder path without threads and `catch_unwind`, `src/codecs/heif/decode.rs`), `raw`, `proc`, `resize`, `svg`, `avif` and `dicom-rs` still need `std`; `heif` is the one worth porting.
-- `simd-adler32` has no run time detection without `std`: an own checksum (AVX2 chosen with `cpu_has!`) in `vendor/fdeflate` would keep PNG and TIFF inflate as fast as with `std`.
+- `raw`, `proc`, `resize`, `svg`, `avif` and `dicom-rs` still need `std`; `avif` is held back by the vendored rav1d (threads, `parking_lot`).
 - No benchmark of a no_std build against the std one yet (`libm` against the platform maths in the lossy encoders and the colour conversions).
 
 ## WebAssembly

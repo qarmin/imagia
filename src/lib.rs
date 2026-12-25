@@ -40,6 +40,8 @@ compile_error!(
     "imagia without the `std` feature needs the `alloc` feature (libm, hashbrown and spin), every format feature implies it"
 );
 
+#[cfg(any(feature = "png", feature = "tiff", feature = "exr"))]
+mod adler32;
 mod animation;
 mod auxiliary;
 #[allow(dead_code)]

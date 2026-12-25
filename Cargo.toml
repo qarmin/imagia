@@ -35,7 +35,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 default = ["std"]
 # the standard library: files, threads, `catch-panics`, global registries, runtime CPU feature detection; without it the crate is `no_std` + `alloc` (the `alloc` feature then supplies the maths, hash maps and locks and is required)
-std = ["thiserror/std", "brotli-decompressor?/std", "simd-adler32?/std"]
+std = ["thiserror/std", "brotli-decompressor?/std"]
 # what a build without `std` needs: `libm` for the floating point maths (sqrt, exp, sin, ...), `hashbrown` for hash maps and `spin` for locks and lazy statics; with `std` the standard library provides all of it and these crates are not used
 alloc = ["dep:libm", "dep:hashbrown", "dep:spin"]
 # tests that take minutes (large images), meant for CI: `just test-slow`
@@ -69,17 +69,17 @@ avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
 jpeg = ["alloc"]
-png = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
+png = ["alloc", "dep:miniz_oxide"]
 gif = ["alloc"]
 webp = ["alloc"]
-tiff = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
+tiff = ["alloc", "dep:miniz_oxide"]
 bmp = ["alloc"]
 ico = ["bmp"]
 tga = ["alloc"]
 qoi = ["alloc"]
 pnm = ["alloc"]
 hdr = ["alloc"]
-exr = ["alloc", "dep:miniz_oxide", "dep:simd-adler32"]
+exr = ["alloc", "dep:miniz_oxide"]
 dds = ["alloc"]
 # Zstandard compressor and decompressor (`imagia::zstd`), always present with `tiff`
 zstd = ["alloc"]
@@ -186,8 +186,6 @@ num-traits = { version = "0.2", optional = true }
 libm = { version = "0.2.16", optional = true }
 hashbrown = { version = "0.16", default-features = false, features = ["default-hasher"], optional = true }
 spin = { version = "0.10", default-features = false, features = ["once", "lazy", "mutex", "spin_mutex", "rwlock"], optional = true }
-# checksum of the vendored fdeflate (runtime CPU detection with `std`)
-simd-adler32 = { version = "0.3", default-features = false, features = ["const-generics"], optional = true }
 
 [lints]
 workspace = true

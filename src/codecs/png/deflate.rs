@@ -16,16 +16,9 @@ const SYNC_MARKER: [u8; 4] = [0, 0, 0xFF, 0xFF];
 const ZLIB_HEADER: [u8; 2] = [0x78, 0x9C];
 
 fn adler32(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for chunk in data.chunks(5552) {
-        for &x in chunk {
-            a += u32::from(x);
-            b += a;
-        }
-        a %= 65521;
-        b %= 65521;
-    }
-    (b << 16) | a
+    let mut checksum = crate::adler32::Adler32::new();
+    checksum.write(data);
+    checksum.finish()
 }
 
 /// Compresses `data` with `flush` and appends the output to `out`; false when the compressor reports an error.
@@ -232,11 +225,6 @@ mod tests {
             compress_zlib(&data, 4, 1),
             miniz_oxide::deflate::compress_to_vec_zlib(&data, 4)
         );
-    }
-
-    #[test]
-    fn adler_of_known_text() {
-        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
     }
 
     #[test]

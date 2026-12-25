@@ -12,11 +12,6 @@
 - Minimal example: `convert -size 130x97 'xc:gray(40%)' -depth 8 -define tiff:tile-geometry=64x64 -compress lzw out.tif` and a decode of `out.tif`.
 - Workaround: `tiff_crate_reads_tiled_and_bigtiff_files` in `verify/tests/all/tiff_encoder.rs` skips LZW, libtiff checks those files instead (`tiled_files_round_trip_and_libtiff_reads_them`).
 
-## simd-adler32 0.3.10 (checksum of PNG and TIFF inflate)
-
-- Status: missing feature, not reported. The vector code is chosen at run time only with its `std` feature; without it only what `-C target-feature` allows is used, so a `no_std` build of imagia for x86_64 gets SSE2 instead of AVX2.
-- Workaround: none, `docs/TODO.md` (section no_std) has the idea of an own checksum.
-
 ## OpenJPH 0.26.0 (Debian `openjph-tools`, `ojph_expand`)
 
 - Status: pitfall, probably fixed upstream (not confirmed). `ojph_expand` of the packaged 0.26.0 decodes the HT significance propagation pass of `Encode::Htj2kLossyRefined` streams with differences of up to 36 grey levels; OpenJPH master (0.33.0 and later, built by `scripts/build_openjph.sh`) decodes them exactly as our decoder does.
