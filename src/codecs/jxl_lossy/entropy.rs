@@ -439,7 +439,7 @@ pub(crate) fn write_cluster_map(out: &mut BitSink, map: &[u8], clusters: usize) 
     }
     let use_mtf = with_mtf.bit_len() < without.bit_len();
     out.flag(use_mtf);
-    out.append_bits(if use_mtf { with_mtf } else { without });
+    out.append_bits(if use_mtf { &with_mtf } else { &without });
 }
 
 const CL_ORDER: [usize; 18] = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15];

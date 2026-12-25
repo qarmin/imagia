@@ -2,10 +2,13 @@
 
 use super::{
     B_QM_SCALE, Coefficients, EPF_ITERATIONS, EPF_SHARPNESS, GROUP_PIXELS, LF_GROUP_BLOCKS, X_QM_SCALE, bits::BitSink,
-    entropy, modular,
+    entropy, modular, patches::PATCH_SLOT,
 };
 use crate::{
-    codecs::{jxl_dec::modular::predictor::Predictor, jxl_sequence::FramePlace},
+    codecs::{
+        jxl_dec::modular::predictor::Predictor,
+        jxl_sequence::{CROP_DIST, FramePlace},
+    },
     prelude::*,
 };
 
@@ -307,21 +310,54 @@ pub(super) fn frame_header(sections: &[usize], alpha: bool, place: FramePlace) -
     out
 }
 
+/// What a modular frame is for.
+#[derive(Clone, Copy)]
+pub(super) enum FrameRole<'a> {
+    Shown {
+        place: FramePlace,
+        /// The patch dictionary.
+        patches: Option<&'a BitSink>,
+    },
+    /// A hidden frame with the patches of the next one.
+    Patches { width: usize, height: usize },
+}
+
+const REGULAR_FRAME: u64 = 0;
+const REFERENCE_FRAME: u64 = 2;
+const FLAG_PATCHES: u64 = 2;
+
 /// Header of a modular frame of a non-XYB image: 256 pixel groups, no loop filters; `alpha` adds the extra channel's fields.
-pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, place: FramePlace) -> BitSink {
+pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, role: FrameRole) -> BitSink {
     let mut out = BitSink::new();
     out.flag(false);
-    out.put(2, 0);
+    let (kind, flags) = match role {
+        FrameRole::Shown { patches: None, .. } => (REGULAR_FRAME, 0),
+        FrameRole::Shown { .. } => (REGULAR_FRAME, FLAG_PATCHES),
+        FrameRole::Patches { .. } => (REFERENCE_FRAME, 0),
+    };
+    out.put(2, kind);
     out.flag(true);
-    out.put(2, 0);
+    out.u64_value(flags);
     out.flag(false);
     out.put(2, 0);
     if alpha {
         out.put(2, 0);
     }
     out.put(2, 1);
-    out.put(2, 0);
-    place.write(alpha, &mut out);
+    match role {
+        FrameRole::Shown { place, .. } => {
+            out.put(2, 0); // one pass
+            place.write(alpha, &mut out);
+        }
+        FrameRole::Patches { width, height } => {
+            out.flag(true); // own size
+            for side in [width, height] {
+                out.u32_dist(side as u32, CROP_DIST);
+            }
+            out.put(2, PATCH_SLOT);
+            out.flag(true); // saved before the colour transform
+        }
+    }
     out.put(2, 0);
     out.flag(false);
     out.flag(false);

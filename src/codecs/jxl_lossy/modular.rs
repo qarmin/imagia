@@ -364,6 +364,7 @@ pub(crate) struct StreamTokens {
 
 /// Room for the residuals of 16-bit samples after a colour transform, with their signs.
 const RESIDUAL_BITS: u32 = 24;
+const _: () = assert!(super::learn::MAX_LEAVES <= 1 << (u32::BITS - RESIDUAL_BITS));
 
 /// A tree on the way to a [`SharedCode`]: the streams are counted first, in any order.
 pub(crate) struct SharedTree(Flat);

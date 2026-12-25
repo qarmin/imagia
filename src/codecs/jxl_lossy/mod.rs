@@ -10,6 +10,7 @@ pub(crate) mod icc;
 mod learn;
 pub(crate) mod lossless;
 mod modular;
+mod patches;
 mod sections;
 mod walk;
 
@@ -397,9 +398,9 @@ pub(crate) fn encode_frame(
         let mut single = global;
         let mut lf = lf_sections;
         let mut gs = group_sections;
-        single = join(single, lf.remove(0));
-        single = join(single, hf_global);
-        single = join(single, gs.remove(0));
+        single.append_bits(&lf.remove(0));
+        single.append_bits(&hf_global);
+        single.append_bits(&gs.remove(0));
         let body = single.finish();
         let mut out = frame_header(&[body.len()], alpha.is_some(), place).finish();
         out.extend(body);
@@ -418,12 +419,6 @@ pub(crate) fn encode_frame(
         }
         Ok(out)
     }
-}
-
-/// Appends `tail`'s bits to `head` without padding between them.
-fn join(mut head: BitSink, tail: BitSink) -> BitSink {
-    head.append_bits(tail);
-    head
 }
 
 #[cfg(test)]

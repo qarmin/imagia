@@ -1,18 +1,14 @@
-//! Lossless modular JPEG XL encoder: `YCoCg` colour transform or a palette, one learned context tree for the whole picture, rANS coded groups.
+//! Lossless modular JPEG XL encoder: repeated shapes as patches, `YCoCg` colour transform or a palette, one learned context tree for the whole frame, rANS coded groups.
 
 use super::{
     GROUP_PIXELS, LF_GROUP_PIXELS,
     bits::BitSink,
     learn::{Learned, learn},
     modular::{self, Channel, SharedTree, Transform},
-    sections::{ImageHead, image_header, modular_frame_header},
+    patches,
+    sections::{FrameRole, ImageHead, image_header, modular_frame_header},
 };
-use crate::{
-    Error, Result,
-    codecs::jxl_sequence::FramePlace,
-    collections::{HashMap, HashSet},
-    prelude::*,
-};
+use crate::{Error, Result, codecs::jxl_sequence::FramePlace, collections::HashMap, prelude::*};
 
 const MAX_PALETTE: usize = 256;
 const MIN_PALETTE_PIXELS: usize = 64;
@@ -23,6 +19,8 @@ const LEARNED_ROWS: usize = 64;
 const MAX_KEPT_TOKENS: usize = 1 << 26;
 /// Below this part of the other estimate the smaller plan is taken without writing both.
 const CLEAR_PART: (u64, u64) = (7, 8);
+/// Red, green, blue and alpha.
+const MAX_CHANNELS: usize = 4;
 const LUMA_WEIGHTS: [i64; 3] = [299, 587, 114];
 
 /// Forward YCoCg-R: the inverse of RCT type 6 of the specification.
@@ -48,17 +46,18 @@ struct Plan {
     transform: Transform,
 }
 
-fn plan_plain(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Plan {
-    let widen = |p: &[u16]| p.iter().map(|&v| i32::from(v)).collect::<Vec<i32>>();
-    let rct = planes.len() == 3;
-    let mut data: Vec<Vec<i32>> = if rct {
-        ycocg(&widen(&planes[0]), &widen(&planes[1]), &widen(&planes[2])).into()
-    } else {
-        vec![widen(&planes[0])]
+/// `planes` are one or three colour channels, then alpha if there is any.
+fn plan_plain(planes: &[Vec<i32>]) -> Plan {
+    let (data, rct) = match planes {
+        [red, green, blue, alpha @ ..] => (
+            ycocg(red, green, blue)
+                .into_iter()
+                .chain(alpha.iter().cloned())
+                .collect(),
+            true,
+        ),
+        _ => (planes.to_vec(), false),
     };
-    if let Some(alpha) = alpha {
-        data.push(widen(alpha));
-    }
     Plan {
         meta: None,
         data,
@@ -67,39 +66,42 @@ fn plan_plain(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Plan {
 }
 
 /// A palette over all channels (alpha included) when the picture has at most [`MAX_PALETTE`] distinct colours; not for one channel that uses most of its values.
-fn plan_palette(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Option<Plan> {
-    let components: Vec<&[u16]> = planes.iter().map(Vec::as_slice).chain(alpha).collect();
-    let pixels = components[0].len();
+fn plan_palette(planes: &[Vec<i32>]) -> Option<Plan> {
+    type Colour = [i32; MAX_CHANNELS];
+    let num_c = planes.len();
+    let pixels = planes[0].len();
     if pixels < MIN_PALETTE_PIXELS {
         return None;
     }
-    let colour_of = |i: usize| -> Vec<u16> { components.iter().map(|c| c[i]).collect() };
-    let mut seen: HashSet<Vec<u16>> = HashSet::new();
+    let colour_of = |i: usize| -> Colour { core::array::from_fn(|c| planes.get(c).map_or(0, |p| p[i])) };
+    let mut index_of: HashMap<Colour, i32> = HashMap::new();
+    let mut last = None;
     for i in 0..pixels {
-        seen.insert(colour_of(i));
-        if seen.len() > MAX_PALETTE {
-            return None;
+        let colour = colour_of(i);
+        if last.replace(colour) != Some(colour) {
+            index_of.insert(colour, 0);
+            if index_of.len() > MAX_PALETTE {
+                return None;
+            }
         }
     }
-    let mut colours: Vec<Vec<u16>> = seen.into_iter().collect();
-    let luma = |c: &Vec<u16>| -> i64 { c.iter().zip(LUMA_WEIGHTS).map(|(v, w)| i64::from(*v) * w).sum() };
+    let mut colours: Vec<Colour> = index_of.keys().copied().collect();
+    let luma = |c: &Colour| -> i64 { c.iter().zip(LUMA_WEIGHTS).map(|(v, w)| i64::from(*v) * w).sum() };
     colours.sort_by(|a, b| luma(a).cmp(&luma(b)).then_with(|| a.cmp(b)));
-    if let ([only], Some(&[last])) = (&components[..], colours.last().map(Vec::as_slice)) {
-        debug_assert!(only.iter().all(|&v| v <= last));
-        if colours.len() * 4 > (usize::from(last) + 1) * 3 {
-            return None;
-        }
+    let (lowest, highest) = (colours[0][0], colours[colours.len() - 1][0]);
+    if num_c == 1 && colours.len() as i64 * 4 > (i64::from(highest) - i64::from(lowest.min(0)) + 1) * 3 {
+        return None;
     }
-    let index_of: HashMap<&Vec<u16>, i32> = colours.iter().enumerate().map(|(i, c)| (c, i as i32)).collect();
-    let index: Vec<i32> = (0..pixels).map(|i| index_of[&colour_of(i)]).collect();
+    for (i, colour) in colours.iter().enumerate() {
+        index_of.insert(*colour, i as i32);
+    }
     let nb_colours = colours.len();
-    let num_c = components.len();
     let meta: Vec<i32> = (0..num_c)
-        .flat_map(|c| colours.iter().map(move |colour| i32::from(colour[c])))
+        .flat_map(|c| colours.iter().map(move |colour| colour[c]))
         .collect();
     Some(Plan {
         meta: Some((meta, nb_colours)),
-        data: vec![index],
+        data: vec![(0..pixels).map(|i| index_of[&colour_of(i)]).collect()],
         transform: Transform::Palette { num_c, nb_colours },
     })
 }
@@ -136,16 +138,16 @@ fn channels_of(data: &[Vec<i32>], width: usize) -> Vec<Channel<'_>> {
 }
 
 /// A plan with the tree its samples are coded with.
-struct Learnt<'a> {
-    plan: &'a Plan,
+struct Learnt {
+    plan: Plan,
     width: usize,
     /// Position and size of the groups.
     cells: Vec<((usize, usize), (usize, usize))>,
     learned: Learned,
 }
 
-impl<'a> Learnt<'a> {
-    fn new(plan: &'a Plan, w: usize, h: usize, threads: usize) -> Self {
+impl Learnt {
+    fn new(plan: Plan, w: usize, h: usize, threads: usize) -> Self {
         let cells: Vec<((usize, usize), (usize, usize))> = (0..h)
             .step_by(GROUP_PIXELS)
             .flat_map(|y| (0..w).step_by(GROUP_PIXELS).map(move |x| (x, y)))
@@ -175,14 +177,20 @@ impl<'a> Learnt<'a> {
         }
     }
 
-    fn write(&self, has_alpha: bool, place: FramePlace, threads: usize) -> Vec<u8> {
-        let Self { plan, width: w, .. } = *self;
+    fn write(&self, has_alpha: bool, role: FrameRole, threads: usize) -> Vec<u8> {
+        let (plan, w) = (&self.plan, self.width);
         let mut global = BitSink::new();
+        if let FrameRole::Shown {
+            patches: Some(patches), ..
+        } = role
+        {
+            global.append_bits(patches);
+        }
         global.flag(true);
         if self.cells.len() == 1 {
             global.flag(false);
             modular::write_adaptive_stream_with(&mut global, &plan.channels(w), &self.learned.tree, plan.transform);
-            return assemble(&[global.finish()], has_alpha, place);
+            return assemble(&[global.finish()], has_alpha, role);
         }
         let shared = SharedTree::new(&self.learned.tree);
         let samples: usize = plan.data.iter().map(Vec::len).sum();
@@ -216,13 +224,13 @@ impl<'a> Learnt<'a> {
                 sink.finish()
             },
         ));
-        assemble(&sections, has_alpha, place)
+        assemble(&sections, has_alpha, role)
     }
 }
 
-fn assemble(sections: &[Vec<u8>], has_alpha: bool, place: FramePlace) -> Vec<u8> {
+fn assemble(sections: &[Vec<u8>], has_alpha: bool, role: FrameRole) -> Vec<u8> {
     let sizes: Vec<usize> = sections.iter().map(Vec::len).collect();
-    let mut out = modular_frame_header(&sizes, has_alpha, place).finish();
+    let mut out = modular_frame_header(&sizes, has_alpha, role).finish();
     for section in sections {
         out.extend(section);
     }
@@ -267,21 +275,64 @@ pub(crate) fn encode_frame(
         ));
     }
     let has_alpha = alpha.is_some();
-    let plain = plan_plain(planes, alpha);
-    let plain = Learnt::new(&plain, w, h, threads);
-    let Some(palette) = plan_palette(planes, alpha) else {
-        return Ok(plain.write(has_alpha, place, threads));
-    };
-    let palette = Learnt::new(&palette, w, h, threads);
-    let (few, many) = if palette.learned.bits < plain.learned.bits {
-        (palette, plain)
-    } else {
-        (plain, palette)
-    };
-    let written = few.write(has_alpha, place, threads);
-    if few.learned.bits < many.learned.bits / CLEAR_PART.1 * CLEAR_PART.0 {
-        return Ok(written);
+    let widened = |p: &[u16]| p.iter().map(|&v| i32::from(v)).collect::<Vec<i32>>();
+    let samples: Vec<Vec<i32>> = planes.iter().map(Vec::as_slice).chain(alpha).map(widened).collect();
+    let whole = Candidates::new(&samples, (w, h), threads);
+    if let Some(patched) = patches::find(&samples, w, usize::from(has_alpha)) {
+        let rest = Candidates::new(&patched.rest, (w, h), threads);
+        let reference = Candidates::new(&patched.reference, patched.reference_size, threads);
+        let bits = rest.bits() + reference.bits() + patched.dictionary.bit_len() as u64;
+        if bits < whole.bits() {
+            let (width, height) = patched.reference_size;
+            let mut out = reference.write(has_alpha, FrameRole::Patches { width, height }, threads);
+            let role = FrameRole::Shown {
+                place,
+                patches: Some(&patched.dictionary),
+            };
+            out.extend(rest.write(has_alpha, role, threads));
+            return Ok(out);
+        }
     }
-    let other = many.write(has_alpha, place, threads);
-    Ok(if other.len() < written.len() { other } else { written })
+    Ok(whole.write(has_alpha, FrameRole::Shown { place, patches: None }, threads))
+}
+
+/// The ways to code the samples of a frame, the one estimated smaller first.
+struct Candidates {
+    best: Learnt,
+    other: Option<Learnt>,
+}
+
+impl Candidates {
+    fn new(planes: &[Vec<i32>], (w, h): (usize, usize), threads: usize) -> Self {
+        let plain = Learnt::new(plan_plain(planes), w, h, threads);
+        let Some(palette) = plan_palette(planes) else {
+            return Self {
+                best: plain,
+                other: None,
+            };
+        };
+        let palette = Learnt::new(palette, w, h, threads);
+        let (best, other) = if palette.learned.bits < plain.learned.bits {
+            (palette, plain)
+        } else {
+            (plain, palette)
+        };
+        let clear = best.learned.bits < other.learned.bits / CLEAR_PART.1 * CLEAR_PART.0;
+        Self {
+            best,
+            other: (!clear).then_some(other),
+        }
+    }
+
+    fn bits(&self) -> u64 {
+        self.best.learned.bits
+    }
+
+    fn write(&self, has_alpha: bool, role: FrameRole, threads: usize) -> Vec<u8> {
+        let written = self.best.write(has_alpha, role, threads);
+        match self.other.as_ref().map(|other| other.write(has_alpha, role, threads)) {
+            Some(other) if other.len() < written.len() => other,
+            _ => written,
+        }
+    }
 }

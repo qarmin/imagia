@@ -32,7 +32,7 @@ const SAMPLED_PART: u64 = 48;
 const SAMPLE_LIMITS: (u64, u64) = (1 << 16, 1 << 18);
 const THRESHOLD_SAMPLES: usize = 1 << 13;
 const QUANTILES: usize = 24;
-const MAX_LEAVES: usize = 96;
+pub(super) const MAX_LEAVES: usize = 256;
 /// Bits a symbol adds to the description of a distribution, and a split to that of the tree and the codes.
 const SYMBOL_BITS: i64 = 4;
 const SPLIT_BITS: i64 = 30;

@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use imagia::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Frame, Image, encode_frames};
 
 fn picture(w: usize, h: usize) -> Image {
     let mut data = Vec::with_capacity(w * h * 3);
@@ -317,6 +317,9 @@ fn lossless_wp_is_read_by_djxl_and_does_not_depend_on_the_threads() {
         two_textures(520, 300),
         deep(300, 270, ColorType::Rgb),
         deep(40, 30, ColorType::GrayAlpha),
+        page(600, 300, ColorType::Rgb, 16, 9, 500),
+        page(300, 300, ColorType::GrayAlpha, 8, 9, 300),
+        page(200, 200, ColorType::Rgba, 8, 9, 100),
     ];
     let with_djxl = Command::new("djxl").arg("--version").output().is_ok();
     let dir = "tmp/test_out/jxl_lossless";
@@ -336,5 +339,81 @@ fn lossless_wp_is_read_by_djxl_and_does_not_depend_on_the_threads() {
             let theirs = Decode::new(&std::fs::read(&out).unwrap()).run().unwrap();
             assert!(theirs.to_color(image.color()) == *image, "djxl differs on picture {at}");
         }
+    }
+}
+
+const LETTER: (usize, usize) = (9, 11);
+
+/// A page with `letters` random shapes in `count` places on a background of two colours.
+fn page(w: u32, h: u32, color: ColorType, bits: u8, letters: usize, count: usize) -> Image {
+    let channels = color.channels();
+    let max = (1u32 << bits) - 1;
+    let mut state = 77u32;
+    let mut random = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        state >> 8
+    };
+    let shapes: Vec<Vec<u32>> = (0..letters)
+        .map(|_| {
+            (0..LETTER.0 * LETTER.1 * channels)
+                .map(|_| random() % (max / 2))
+                .collect()
+        })
+        .collect();
+    let mut data: Vec<u16> = (0..h as usize)
+        .flat_map(|y| {
+            let background = if y < h as usize / 2 { max } else { max - 5 };
+            core::iter::repeat_n(background as u16, w as usize * channels)
+        })
+        .collect();
+    let per_row = w as usize / (LETTER.0 + 2);
+    for i in 0..count {
+        let shape = &shapes[random() as usize % letters];
+        let (x0, y0) = (i % per_row * (LETTER.0 + 2) + 1, i / per_row * (LETTER.1 + 3) + 1);
+        for y in 0..LETTER.1 {
+            for x in 0..LETTER.0 * channels {
+                let sample = &mut data[(y0 + y) * w as usize * channels + x0 * channels + x];
+                *sample = (u32::from(*sample) - shape[y * LETTER.0 * channels + x]) as u16;
+            }
+        }
+    }
+    if bits == 8 {
+        Image::from_u8(w, h, color, data.iter().map(|&v| v as u8).collect()).unwrap()
+    } else {
+        Image::from_u16(w, h, bits, color, data).unwrap()
+    }
+}
+
+#[test]
+fn repeated_letters_are_stored_once() {
+    let (letters, count) = (20, 600);
+    let image = page(400, 392, ColorType::Gray, 8, letters, count); // no letter on the border of the backgrounds
+    let bytes = image.encode(Encode::JxlLosslessWp).unwrap();
+    assert!(Decode::new(&bytes).run().unwrap() == image);
+    // a letter has 7 random bits per pixel, a place on the page takes at most 3 bytes
+    let expected = letters * LETTER.0 * LETTER.1 + count * 3;
+    assert!(
+        bytes.len() < expected * 3 / 2,
+        "{} bytes, {expected} expected",
+        bytes.len()
+    );
+}
+
+#[test]
+fn frames_with_patches_keep_their_place_in_an_animation() {
+    let page = page(400, 300, ColorType::Rgba, 8, 12, 300);
+    let mut moved = page.clone();
+    moved.as_u8_mut().unwrap()[4 * 400 * 40..].rotate_right(4 * (400 * 14 + 11));
+    let frames: Vec<Frame> = [&page, &moved, &page]
+        .map(|image| Frame {
+            image: image.clone(),
+            delay_ms: 40,
+        })
+        .into();
+    let bytes = encode_frames(&frames, Encode::JxlLosslessWp, 0).unwrap();
+    let back = Decode::new(&bytes).frames().unwrap();
+    assert_eq!(back.len(), 3);
+    for (at, (frame, original)) in back.iter().zip(&frames).enumerate() {
+        assert!(frame.image == original.image, "frame {at}");
     }
 }

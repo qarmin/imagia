@@ -23,7 +23,7 @@ const SHORTEST_MS: u32 = 1;
 const BLEND_REPLACE: u64 = 0;
 const BLEND_OVER: u64 = 2;
 /// (bits, offset) per selector of the offsets and sides of a cropped frame.
-const CROP_DIST: [(u32, u32); 4] = [(8, 0), (11, 256), (14, 2304), (30, 18688)];
+pub(crate) const CROP_DIST: [(u32, u32); 4] = [(8, 0), (11, 256), (14, 2304), (30, 18688)];
 const DURATION_DIST: [(u32, u32); 4] = [(0, 0), (0, 1), (8, 0), (32, 0)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
