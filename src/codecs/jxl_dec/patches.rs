@@ -376,7 +376,7 @@ mod tests {
         let refp = plane(4, 3, 2.0);
         assert_eq!(patch.visible_area(&base[0], &refp), 4);
         apply_patch_ref(&mut base, &[refp], &patch, 1, &[]).unwrap();
-        let rows: Vec<&[f32]> = base[0].data.chunks_exact(5).collect();
+        let (rows, _) = base[0].data.as_chunks::<5>();
         assert_eq!(rows[1], [1.0; 5]);
         assert_eq!(rows[2], [3.0, 3.0, 1.0, 1.0, 1.0]);
         assert_eq!(rows[3], [3.0, 3.0, 1.0, 1.0, 1.0]);

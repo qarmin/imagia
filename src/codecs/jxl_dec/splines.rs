@@ -444,7 +444,7 @@ mod tests {
     fn a_small_frame_does_not_pay_for_endless_or_huge_splines() {
         let mut planes = [plane(64, 64), plane(64, 64), plane(64, 64)];
         let mut render = |splines: Splines| splines.render(&mut planes, 64, 64, (0.0, 1.0));
-        assert!(render(line_to(5000, 3)).is_ok());
+        render(line_to(5000, 3)).unwrap();
         assert!(render(line_to(COORDINATE_LIMIT as i64 - 1, 3)).is_err());
         assert!(render(line_to(50_000, i32::MAX)).is_err());
     }
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn control_points_far_away_are_refused() {
         let limit = COORDINATE_LIMIT as i64;
-        assert!(check_position((limit - 1, 1 - limit)).is_ok());
+        check_position((limit - 1, 1 - limit)).unwrap();
         for far in [(limit, 0), (0, -limit), (i64::MIN, 0)] {
             assert!(check_position(far).is_err());
         }
