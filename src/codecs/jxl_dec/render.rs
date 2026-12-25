@@ -24,6 +24,9 @@ use crate::{Error, Result, codecs::DecodeOptions, prelude::*};
 
 const CODEC: &str = "jxl";
 
+/// Patches of one frame may cover it this many times; encoders hardly overlap them, a small hostile file could ask for hours of blending.
+const MAX_PATCH_LAYERS: u64 = 256;
+
 pub(super) type LfFrames = [Option<[SamplePlane; 3]>; 4];
 
 /// The position of a frame in the stream, the seed of its noise: the visible frames up to and including it, and the invisible ones since the last visible one.
@@ -183,10 +186,18 @@ fn apply_patches(
         .iter()
         .map(|e| e.alpha_associated)
         .collect();
+    let mut left = planes
+        .first()
+        .map_or(0, |p| p.width as u64 * p.height as u64 * MAX_PATCH_LAYERS);
     for patch_ref in &patches.refs {
         let reference = store
             .get(patch_ref.ref_idx)
             .ok_or_else(|| Error::corrupt(CODEC, "patch from an empty reference slot"))?;
+        if let (Some(base), Some(source)) = (planes.first(), reference.first()) {
+            left = left
+                .checked_sub(patch_ref.visible_area(base, source))
+                .ok_or_else(|| Error::corrupt(CODEC, "patches cover the frame too often"))?;
+        }
         apply_patch_ref(
             planes,
             reference,
@@ -568,7 +579,7 @@ fn render_filtered_frame(
         }
     }
     if let Some(splines) = &frame.splines {
-        splines.render(&mut planes, width, height, frame.base_correlation);
+        splines.render(&mut planes, width, height, frame.base_correlation)?;
     }
     upsample_planes(&mut planes, up, size, &image.transform, options.threads);
     if let Some(params) = frame.noise.as_ref().filter(|p| p.has_any()) {

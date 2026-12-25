@@ -10,6 +10,13 @@ use crate::{Error, Result, prelude::*};
 const CODEC: &str = "jxl";
 const MAX_NUM_SPLINES: usize = 1 << 24;
 const MAX_NUM_CONTROL_POINTS: usize = 1 << 20;
+/// Control points lie closer to the origin than this; beyond it `f32` cannot tell neighbouring samples apart.
+const COORDINATE_LIMIT: u64 = 1 << 23;
+/// All splines of a frame together may touch `MIN_WORK` samples and this many times the samples of the frame.
+const MAX_LAYERS: u64 = 256;
+const MIN_WORK: u64 = 1 << 25;
+/// Cost of one step along a spline in touched samples, so that parts outside of the frame are limited too.
+const STEP_WORK: u64 = 256;
 const CHANNEL_WEIGHTS: [f32; 4] = [0.0042, 0.075, 0.07, 0.3333];
 
 #[derive(Clone, Debug, Default)]
@@ -27,6 +34,17 @@ pub(crate) struct Splines {
 
 fn read_signed(decoder: &mut Decoder, r: &mut BitReader, ctx: usize) -> Result<i64> {
     Ok(i64::from(unpack_signed(decoder.read(r, ctx, 0)?)))
+}
+
+fn check_position((x, y): (i64, i64)) -> Result<()> {
+    if x.unsigned_abs().max(y.unsigned_abs()) >= COORDINATE_LIMIT {
+        return Err(Error::corrupt(CODEC, "spline control point out of range"));
+    }
+    Ok(())
+}
+
+fn too_much_work() -> Error {
+    Error::corrupt(CODEC, "splines too long or too wide for the frame")
 }
 
 impl Splines {
@@ -51,6 +69,7 @@ impl Splines {
         let mut splines = Vec::with_capacity(num_splines);
         let mut total_points = 0usize;
         for start in start_points {
+            check_position(start)?;
             let num_points = decoder.read(r, 3, 0)? as usize;
             total_points = total_points.saturating_add(num_points);
             if total_points > MAX_NUM_CONTROL_POINTS.min(num_pixels / 2) {
@@ -72,6 +91,7 @@ impl Splines {
                     .1
                     .checked_add(delta.1)
                     .ok_or_else(|| Error::corrupt(CODEC, "spline control point overflow"))?;
+                check_position(current)?;
                 if current == previous {
                     return Err(Error::corrupt(CODEC, "repeated spline control point"));
                 }
@@ -102,11 +122,15 @@ impl Splines {
         width: usize,
         height: usize,
         base_correlation: (f32, f32),
-    ) {
+    ) -> Result<()> {
+        let mut work = (width as u64 * height as u64)
+            .saturating_mul(MAX_LAYERS)
+            .saturating_add(MIN_WORK);
         for quant in &self.splines {
             let spline = Spline::dequant(quant, self.quant_adjust, base_correlation);
-            spline.draw(planes, width, height);
+            spline.draw(planes, width, height, &mut work)?;
         }
+        Ok(())
     }
 }
 
@@ -237,8 +261,8 @@ impl Spline {
         out
     }
 
-    /// Points spaced one unit of arc length apart.
-    fn samples(&self) -> Vec<SplineArc> {
+    /// Points spaced one unit of arc length apart, `None` when there are more than `most`.
+    fn samples(&self, most: u64) -> Option<Vec<SplineArc>> {
         let points = self.upsampled_points();
         let mut current = points[0];
         let mut next_idx = 0;
@@ -247,6 +271,9 @@ impl Spline {
             length: 1.0,
         }];
         while next_idx < points.len() {
+            if all.len() as u64 >= most {
+                return None;
+            }
             let mut prev = current;
             let mut arclength = 0f32;
             loop {
@@ -272,11 +299,12 @@ impl Spline {
                 next_idx += 1;
             }
         }
-        all
+        Some(all)
     }
 
-    fn draw(&self, planes: &mut [SamplePlane; 3], width: usize, height: usize) {
-        let arcs = self.samples();
+    /// Takes the samples it touches from `work`, an error when they are more.
+    fn draw(&self, planes: &mut [SamplePlane; 3], width: usize, height: usize, work: &mut u64) -> Result<()> {
+        let arcs = self.samples(*work / STEP_WORK).ok_or_else(too_much_work)?;
         let arclength = arcs.len() as f32 - 2.0 + arcs[arcs.len() - 1].length;
         for (i, arc) in arcs.iter().enumerate() {
             let t = 31.0 * (i as f32 / arclength).min(1.0);
@@ -293,6 +321,10 @@ impl Spline {
             let xend = ((arc.point.x + max_distance + 1.5).floor() as i32).min(width as i32);
             let ybegin = ((arc.point.y - max_distance + 0.5).floor() as i32).max(0);
             let yend = ((arc.point.y + max_distance + 1.5).floor() as i32).min(height as i32);
+            let area = (i64::from(xend) - i64::from(xbegin)).max(0) * (i64::from(yend) - i64::from(ybegin)).max(0);
+            *work = work
+                .checked_sub(STEP_WORK + area.unsigned_abs())
+                .ok_or_else(too_much_work)?;
             for (channel, plane) in planes.iter_mut().enumerate() {
                 for y in ybegin..yend {
                     for x in xbegin..xend {
@@ -309,6 +341,7 @@ impl Spline {
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -374,7 +407,7 @@ mod tests {
             quant_adjust: 0,
         };
         let mut planes = [plane(16, 16), plane(16, 16), plane(16, 16)];
-        splines.render(&mut planes, 16, 16, (0.0, 1.0));
+        splines.render(&mut planes, 16, 16, (0.0, 1.0)).unwrap();
         let centre = planes[1].data[8 * 16 + 8];
         assert!(centre > 0.0);
         assert!(centre > planes[1].data[8 * 16 + 14]);
@@ -389,10 +422,40 @@ mod tests {
             xyb_dct: [[0.0; 32]; 3],
             sigma_dct: [0.0; 32],
         };
-        let arcs = spline.samples();
+        let arcs = spline.samples(100).unwrap();
         assert!(arcs.len() >= 11);
         assert!((arcs[1].point.x - 1.0).abs() < 1e-3);
         assert!(arcs.iter().all(|a| a.point.y.abs() < 1e-3));
+    }
+
+    fn line_to(x: i64, sigma: i32) -> Splines {
+        let mut quant = QuantSpline {
+            points: vec![(0, 0), (x, 0)],
+            ..QuantSpline::default()
+        };
+        quant.sigma_dct[0] = sigma;
+        Splines {
+            splines: vec![quant],
+            quant_adjust: 0,
+        }
+    }
+
+    #[test]
+    fn a_small_frame_does_not_pay_for_endless_or_huge_splines() {
+        let mut planes = [plane(64, 64), plane(64, 64), plane(64, 64)];
+        let mut render = |splines: Splines| splines.render(&mut planes, 64, 64, (0.0, 1.0));
+        assert!(render(line_to(5000, 3)).is_ok());
+        assert!(render(line_to(COORDINATE_LIMIT as i64 - 1, 3)).is_err());
+        assert!(render(line_to(50_000, i32::MAX)).is_err());
+    }
+
+    #[test]
+    fn control_points_far_away_are_refused() {
+        let limit = COORDINATE_LIMIT as i64;
+        assert!(check_position((limit - 1, 1 - limit)).is_ok());
+        for far in [(limit, 0), (0, -limit), (i64::MIN, 0)] {
+            assert!(check_position(far).is_err());
+        }
     }
 
     #[test]
