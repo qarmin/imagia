@@ -5,12 +5,13 @@ use alloc::collections::BinaryHeap;
 use super::{
     ans_enc::{self, Table},
     bits::BitSink,
+    cluster::{Group, cluster, merged},
 };
 use crate::prelude::*;
 
 const SPLIT: u32 = 4;
 const MSB: u32 = 2;
-const MAX_LEN: u8 = 15;
+pub(super) const MAX_LEN: u8 = 15;
 
 /// Token, number of extra bits and their value for `v` under the hybrid configuration.
 pub(crate) fn hybrid(v: u32) -> (u32, u32, u32) {
@@ -46,7 +47,7 @@ fn bits_for(x: u32) -> u32 {
 }
 
 /// Huffman code lengths for `counts` (0 for absent symbols), at most `MAX_LEN` bits.
-fn code_lengths(counts: &[u64], max_len: u8) -> Vec<u8> {
+pub(super) fn code_lengths(counts: &[u64], max_len: u8) -> Vec<u8> {
     let used: Vec<usize> = (0..counts.len()).filter(|&i| counts[i] > 0).collect();
     let mut lengths = vec![0u8; counts.len()];
     match used.len() {
@@ -136,91 +137,6 @@ pub(crate) struct Coder {
     tables: Vec<Table>,
 }
 
-/// `n * log2(n)` for the counts of histograms, small ones from a table.
-pub(super) struct WeightedLog(Vec<f64>);
-
-impl WeightedLog {
-    const TABLE: u64 = 4096;
-
-    fn new(largest: u64) -> Self {
-        Self((0..=largest.min(Self::TABLE)).map(Self::exact).collect())
-    }
-
-    pub(super) fn exact(n: u64) -> f64 {
-        if n == 0 { 0.0 } else { n as f64 * (n as f64).log2() }
-    }
-
-    fn of(&self, n: u64) -> f64 {
-        self.0.get(n as usize).copied().unwrap_or_else(|| Self::exact(n))
-    }
-}
-
-fn sum_at(a: &[u64], b: &[u64], i: usize) -> u64 {
-    a.get(i).copied().unwrap_or(0) + b.get(i).copied().unwrap_or(0)
-}
-
-fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
-    (0..a.len().max(b.len())).map(|i| sum_at(a, b, i)).collect()
-}
-
-/// Approximate size in bits of a cluster of both histograms: its symbols plus the description of its code.
-fn cluster_cost(a: &[u64], b: &[u64], ans: bool, logs: &WeightedLog) -> f64 {
-    let (mut symbols, mut total, mut weighted) = (0, 0, 0.0);
-    for i in 0..a.len().max(b.len()) {
-        let count = sum_at(a, b, i);
-        symbols += u32::from(count > 0);
-        total += count;
-        weighted += logs.of(count);
-    }
-    let payload = if symbols <= 1 {
-        0.0
-    } else if ans {
-        logs.of(total) - weighted
-    } else {
-        let counts = merged(a, b);
-        let lengths = code_lengths(&counts, MAX_LEN);
-        counts
-            .iter()
-            .zip(&lengths)
-            .map(|(&c, &l)| c as f64 * f64::from(l))
-            .sum()
-    };
-    payload + 14.0 + 4.5 * f64::from(symbols)
-}
-
-const MAX_CLUSTERS: usize = 255;
-
-struct Group {
-    counts: Vec<u64>,
-    contexts: Vec<usize>,
-    cost: f64,
-}
-
-impl Group {
-    fn new(counts: Vec<u64>, contexts: Vec<usize>, ans: bool, logs: &WeightedLog) -> Self {
-        let cost = cluster_cost(&counts, &[], ans, logs);
-        Self { counts, contexts, cost }
-    }
-}
-
-/// Two clusters and what their merger costs in [`COST_STEPS`]; the greatest one is the cheapest, among equal ones the one of the first clusters.
-#[derive(PartialEq, Eq)]
-struct Pair(i64, usize, usize);
-
-/// Parts of a bit in which mergers are compared, so that rounding errors decide nothing.
-pub(super) const COST_STEPS: f64 = 1024.0;
-
-impl PartialOrd for Pair {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for Pair {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        (other.0, other.1, other.2).cmp(&(self.0, self.1, self.2))
-    }
-}
-
 /// Adds the (context, value) pairs of `stream` to the histograms of their contexts.
 pub(crate) fn count_tokens(histograms: &mut [Vec<u64>], stream: &[(u32, u32)]) {
     for &(ctx, value) in stream {
@@ -261,55 +177,8 @@ impl Coder {
 
     /// The code for tokens counted per context by [`count_tokens`].
     pub(crate) fn from_histograms(hist: &[Vec<u64>], ans: bool) -> Self {
-        let num_contexts = hist.len();
-        let logs = WeightedLog::new(hist.iter().flatten().sum());
-        let mut slots: Vec<Option<Group>> = hist
-            .iter()
-            .enumerate()
-            .filter(|(_, counts)| !counts.is_empty())
-            .map(|(context, counts)| Some(Group::new(counts.clone(), vec![context], ans, &logs)))
-            .collect();
-        if slots.is_empty() {
-            slots.push(Some(Group::new(vec![1], Vec::new(), ans, &logs)));
-        }
-        let mut alive = slots.len();
-        let mut heap = BinaryHeap::new();
-        // a pair that saves nothing is only merged while there are too many clusters
-        let consider = |heap: &mut BinaryHeap<Pair>, slots: &[Option<Group>], alive: usize, i: usize, j: usize| {
-            let (Some(a), Some(b)) = (&slots[i], &slots[j]) else {
-                return;
-            };
-            let delta = cluster_cost(&a.counts, &b.counts, ans, &logs) - a.cost - b.cost;
-            let delta = (delta * COST_STEPS).round() as i64;
-            if delta < 0 || alive > MAX_CLUSTERS {
-                heap.push(Pair(delta, i, j));
-            }
-        };
-        for i in 0..slots.len() {
-            for j in i + 1..slots.len() {
-                consider(&mut heap, &slots, alive, i, j);
-            }
-        }
-        while alive > 1 {
-            let Some(Pair(delta, i, j)) = heap.pop() else { break };
-            if slots[i].is_none() || slots[j].is_none() {
-                continue;
-            }
-            if delta >= 0 && alive <= MAX_CLUSTERS {
-                break;
-            }
-            let (a, b) = (slots[i].take().expect("alive"), slots[j].take().expect("alive"));
-            let contexts = a.contexts.into_iter().chain(b.contexts).collect();
-            slots.push(Some(Group::new(merged(&a.counts, &b.counts), contexts, ans, &logs)));
-            alive -= 1;
-            let newest = slots.len() - 1;
-            for other in 0..newest {
-                consider(&mut heap, &slots, alive, other, newest);
-            }
-        }
-        let mut groups: Vec<Group> = slots.into_iter().flatten().collect();
-        groups.sort_by_key(|group| group.contexts.iter().copied().min());
-        let mut map = vec![0u8; num_contexts];
+        let groups = cluster(hist, ans);
+        let mut map = vec![0u8; hist.len()];
         let mut clusters = Vec::new();
         for (k, Group { counts, contexts, .. }) in groups.into_iter().enumerate() {
             for c in contexts {

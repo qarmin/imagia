@@ -3,7 +3,8 @@
 use alloc::collections::BinaryHeap;
 
 use super::{
-    entropy::{COST_STEPS, WeightedLog, extra_bits_of, hybrid, pack_signed},
+    cluster::{COST_STEPS, WeightedLog},
+    entropy::{extra_bits_of, hybrid, pack_signed},
     modular::{Channel, Tree},
     walk::Walk,
 };

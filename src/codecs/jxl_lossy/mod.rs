@@ -4,6 +4,7 @@ use crate::prelude::*;
 mod ans_enc;
 mod bits;
 mod blocks;
+mod cluster;
 mod dct;
 mod entropy;
 pub(crate) mod icc;
