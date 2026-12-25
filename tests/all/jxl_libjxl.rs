@@ -82,3 +82,8 @@ fn alpha_coded_smaller_than_the_colour_is_upsampled_in_one_step() {
 fn patches_of_a_gray_rgb_encoded_image() {
     check("patches_gray_rgb", 1);
 }
+
+#[test]
+fn a_reference_frame_of_patches_may_be_larger_than_the_image() {
+    check("patches_larger_than_the_image", 1);
+}

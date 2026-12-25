@@ -79,6 +79,12 @@ impl Compositor {
             return Ok(None);
         }
         let RenderedFrame { display, before_ct } = frame;
+        if header.frame_type == FrameType::ReferenceOnly {
+            // keeps its own size, which may be larger than the canvas
+            self.store
+                .save(header.save_as_reference, before_ct.unwrap_or(display))?;
+            return Ok(None);
+        }
         let canvas = if self.replaces_canvas(header, &display) {
             display
         } else {
@@ -88,8 +94,7 @@ impl Compositor {
             display: Vec::new(),
             before_ct,
         };
-        let saved = header.frame_type == FrameType::ReferenceOnly
-            || (!header.is_last && (header.duration == 0 || header.save_as_reference != 0));
+        let saved = !header.is_last && (header.duration == 0 || header.save_as_reference != 0);
         if saved {
             let slot = match (&frame.before_ct, header.save_before_ct) {
                 (Some(before), true) => self.blend(header, before)?,

@@ -14,6 +14,8 @@ magick rgb.png -colorspace Gray -depth 8 PNG:gray.png
 magick rgb.png \( -size 40x28 radial-gradient:white-black \) -compose CopyOpacity -composite -depth 8 PNG32:rgba.png
 magick -size 200x60 xc:white -fill navy -pointsize 14 -gravity center \
     -annotate 0 "abcabc aabbcc abc\nabcabc bacabac cab\nabcabc aabbcc abc" -colorspace Gray -depth 8 PNG:text.png
+letters="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghkmnopqrstuvwxyz0123456789"
+magick -size 1000x22 xc:white -fill navy -pointsize 13 -gravity center -annotate 0 "$letters $letters" -depth 8 PNG24:line.png
 magick -delay 10 -size 40x28 -seed 1 plasma:red-blue -seed 2 plasma:green-white -seed 3 plasma:yellow-navy -loop 0 anim.gif
 # One row of 8x8 blocks: cjxl stops when the LF image of the cropped frame has fewer rows than the one of the whole image.
 magick -delay 10 -dispose none -size 40x8 -seed 1 plasma:red-blue \
@@ -48,4 +50,5 @@ fixture noise_modular_rgb rgb.png -d 1 -e 4 -m 1 --photon_noise_iso=6400 $rgb
 fixture noise_animation anim.gif -d 1 --photon_noise_iso=6400
 fixture alpha_resampled_more rgba.png -d 1 --resampling=2 --ec_resampling=8
 fixture patches_gray_rgb text.png -d 1 -e 7 --patches=1 $rgb
+fixture patches_larger_than_the_image line.png -d 0 -e 7 --patches=1
 ls -la "$out"
