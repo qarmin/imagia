@@ -34,7 +34,6 @@ const SUBBLOCK_MODES: [IntraMode; 10] = [
 
 fn tree_bits(tree: &[i8], probs: &[u8], value: i8) -> f64 {
     tree_decisions(tree, value, 0)
-        .into_iter()
         .map(|(bit, index)| {
             let p = f64::from(probs[index]) / 256.0;
             -if bit { 1.0 - p } else { p }.log2()

@@ -30,13 +30,19 @@ pub(super) struct RateModel {
     end: [[[f64; CONTEXTS]; BANDS]; PLANES],
 }
 
-fn tree_bits(probs: &[u8], value: i8, start: usize) -> f64 {
+/// Bits of a decision with a probability of `p / 256` for zero, as `[p][bit]`.
+type DecisionBits = [[f64; 2]; 256];
+
+fn decision_bits() -> DecisionBits {
+    core::array::from_fn(|p| {
+        let p = p as f64 / 256.0;
+        [-p.log2(), -(1.0 - p).log2()]
+    })
+}
+
+fn tree_bits(bits: &DecisionBits, probs: &[u8], value: i8, start: usize) -> f64 {
     tree_decisions(&DCT_TOKEN_TREE, value, start)
-        .into_iter()
-        .map(|(bit, index)| {
-            let p = f64::from(probs[index]) / 256.0;
-            -if bit { 1.0 - p } else { p }.log2()
-        })
+        .map(|(bit, index)| bits[usize::from(probs[index])][usize::from(bit)])
         .sum()
 }
 
@@ -61,18 +67,24 @@ impl RateModel {
             level: Box::new([[[[[0.0; MAX_PRICED_LEVEL + 1]; 2]; CONTEXTS]; BANDS]; PLANES]),
             end: [[[0.0; CONTEXTS]; BANDS]; PLANES],
         };
+        let bits = decision_bits();
         for plane in 0..PLANES {
             for band in 0..BANDS {
                 for ctx in 0..CONTEXTS {
                     let p = &probs[plane][band][ctx];
-                    model.end[plane][band][ctx] = tree_bits(p, DCT_EOB, 0);
+                    model.end[plane][band][ctx] = tree_bits(&bits, p, DCT_EOB, 0);
                     for (skip, start) in [(0, 0), (1, 2)] {
                         let costs = &mut model.level[plane][band][ctx][skip];
-                        costs[0] = tree_bits(p, DCT_0, start);
-                        for level in 1..=MAX_PRICED_LEVEL {
-                            let token = if level <= 4 { level as i8 } else { category_of(level) };
-                            let extra = if level <= 4 { 0.0 } else { extra_bits(token) };
-                            costs[level] = tree_bits(p, token, start) + extra + SIGN_BITS;
+                        // DCT_0 to DCT_4 are the levels themselves
+                        let token: [f64; DCT_EOB as usize] =
+                            core::array::from_fn(|token| tree_bits(&bits, p, token as i8, start));
+                        costs[0] = token[0];
+                        for level in 1..=4 {
+                            costs[level] = token[level] + SIGN_BITS;
+                        }
+                        for level in 5..=MAX_PRICED_LEVEL {
+                            let category = category_of(level);
+                            costs[level] = token[category as usize] + extra_bits(category) + SIGN_BITS;
                         }
                     }
                 }
