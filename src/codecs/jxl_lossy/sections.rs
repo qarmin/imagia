@@ -56,11 +56,7 @@ impl AlphaPlane {
                     .copied()
             })
             .collect();
-        let channel = modular::Channel {
-            width: w,
-            height: h,
-            data: &data,
-        };
+        let channel = modular::Channel::new(w, h, &data);
         let tree = match data.split_first() {
             Some((&first, rest)) if rest.iter().all(|&v| v == first) => modular::Tree::Leaf(Predictor::Zero, first),
             _ => alpha_tree(),
@@ -73,7 +69,9 @@ const DC_ERROR_SPLITS: [i32; 5] = [2, 6, 16, 40, 100];
 
 /// Weighted predictor with the leaf chosen by the size of its recent errors.
 fn by_error() -> modular::Tree {
-    use modular::{PROPERTY_MAX_ERROR, Tree};
+    use modular::Tree;
+
+    use super::walk::PROPERTY_MAX_ERROR;
     let mut tree = Tree::Leaf(Predictor::SelfCorrecting, 0);
     for &split in &DC_ERROR_SPLITS {
         tree = Tree::Split {
@@ -91,7 +89,9 @@ fn alpha_tree() -> modular::Tree {
 }
 
 fn dc_tree() -> modular::Tree {
-    use modular::{PROPERTY_CHANNEL, Tree};
+    use modular::Tree;
+
+    use super::walk::PROPERTY_CHANNEL;
     let by_error = by_error;
     let split_channel = |value: i32, above: Tree, below: Tree| Tree::Split {
         property: PROPERTY_CHANNEL,
@@ -122,11 +122,7 @@ pub(super) fn lf_group(
     }
     let mut out = BitSink::new();
     out.put(2, 0);
-    let channel = |data| modular::Channel {
-        width: w,
-        height: h,
-        data,
-    };
+    let channel = |data| modular::Channel::new(w, h, data);
     modular::write_adaptive_stream(
         &mut out,
         &[
@@ -156,26 +152,10 @@ pub(super) fn lf_group(
     let block_info: Vec<i32> = kinds.into_iter().chain(multipliers).collect();
     let sharpness = vec![EPF_SHARPNESS; w * h];
     let meta = [
-        modular::Channel {
-            width: cfl_size.0,
-            height: cfl_size.1,
-            data: &zeros[..cfl],
-        },
-        modular::Channel {
-            width: cfl_size.0,
-            height: cfl_size.1,
-            data: &zeros[..cfl],
-        },
-        modular::Channel {
-            width: nb_blocks,
-            height: 2,
-            data: &block_info,
-        },
-        modular::Channel {
-            width: w,
-            height: h,
-            data: &sharpness,
-        },
+        modular::Channel::new(cfl_size.0, cfl_size.1, &zeros[..cfl]),
+        modular::Channel::new(cfl_size.0, cfl_size.1, &zeros[..cfl]),
+        modular::Channel::new(nb_blocks, 2, &block_info),
+        modular::Channel::new(w, h, &sharpness),
     ];
     let leaf = |offset| modular::Node::Leaf {
         predictor: Predictor::Zero,
@@ -355,8 +335,4 @@ pub(super) fn modular_frame_header(sections: &[usize], alpha: bool, place: Frame
     }
     out.pad_to_byte();
     out
-}
-
-pub(super) fn by_error_tree() -> modular::Tree {
-    by_error()
 }

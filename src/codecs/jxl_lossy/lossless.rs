@@ -1,10 +1,11 @@
-//! Lossless modular JPEG XL encoder: `YCoCg` colour transform, the weighted predictor with leaves chosen by channel and recent error, rANS coded groups.
+//! Lossless modular JPEG XL encoder: `YCoCg` colour transform or a palette, one learned context tree for the whole picture, rANS coded groups.
 
 use super::{
     GROUP_PIXELS, LF_GROUP_PIXELS,
     bits::BitSink,
-    modular::{self, Channel, Transform, Tree},
-    sections::{ImageHead, by_error_tree, image_header, modular_frame_header},
+    learn::{Learned, learn},
+    modular::{self, Channel, SharedTree, Transform},
+    sections::{ImageHead, image_header, modular_frame_header},
 };
 use crate::{
     Error, Result,
@@ -15,21 +16,14 @@ use crate::{
 
 const MAX_PALETTE: usize = 256;
 const MIN_PALETTE_PIXELS: usize = 64;
+/// Parts of the picture the tree is learned from: the first rows of that many groups, or all of them in smaller pictures.
+const LEARNED_GROUPS: usize = 32;
+const LEARNED_ROWS: usize = 64;
+/// Tokens are kept between counting and writing up to this many (4 bytes each), else made again.
+const MAX_KEPT_TOKENS: usize = 1 << 26;
+/// Below this part of the other estimate the smaller plan is taken without writing both.
+const CLEAR_PART: (u64, u64) = (7, 8);
 const LUMA_WEIGHTS: [i64; 3] = [299, 587, 114];
-
-fn channel_tree(channels: usize) -> Tree {
-    use modular::PROPERTY_CHANNEL;
-    let mut tree = by_error_tree();
-    for c in 0..channels.saturating_sub(1) {
-        tree = Tree::Split {
-            property: PROPERTY_CHANNEL,
-            value: c as i32,
-            above: Box::new(by_error_tree()),
-            below: Box::new(tree),
-        };
-    }
-    tree
-}
 
 /// Forward YCoCg-R: the inverse of RCT type 6 of the specification.
 fn ycocg(red: &[i32], green: &[i32], blue: &[i32]) -> [Vec<i32>; 3] {
@@ -52,7 +46,6 @@ struct Plan {
     meta: Option<(Vec<i32>, usize)>,
     data: Vec<Vec<i32>>,
     transform: Transform,
-    tree: Tree,
 }
 
 fn plan_plain(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Plan {
@@ -67,14 +60,13 @@ fn plan_plain(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Plan {
         data.push(widen(alpha));
     }
     Plan {
-        tree: channel_tree(data.len()),
         meta: None,
         data,
         transform: if rct { Transform::Rct } else { Transform::None },
     }
 }
 
-/// A palette over all channels (alpha included) when the picture has at most [`MAX_PALETTE`] distinct colours.
+/// A palette over all channels (alpha included) when the picture has at most [`MAX_PALETTE`] distinct colours; not for one channel that uses most of its values.
 fn plan_palette(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Option<Plan> {
     let components: Vec<&[u16]> = planes.iter().map(Vec::as_slice).chain(alpha).collect();
     let pixels = components[0].len();
@@ -92,6 +84,12 @@ fn plan_palette(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Option<Plan> {
     let mut colours: Vec<Vec<u16>> = seen.into_iter().collect();
     let luma = |c: &Vec<u16>| -> i64 { c.iter().zip(LUMA_WEIGHTS).map(|(v, w)| i64::from(*v) * w).sum() };
     colours.sort_by(|a, b| luma(a).cmp(&luma(b)).then_with(|| a.cmp(b)));
+    if let ([only], Some(&[last])) = (&components[..], colours.last().map(Vec::as_slice)) {
+        debug_assert!(only.iter().all(|&v| v <= last));
+        if colours.len() * 4 > (usize::from(last) + 1) * 3 {
+            return None;
+        }
+    }
     let index_of: HashMap<&Vec<u16>, i32> = colours.iter().enumerate().map(|(i, c)| (c, i as i32)).collect();
     let index: Vec<i32> = (0..pixels).map(|i| index_of[&colour_of(i)]).collect();
     let nb_colours = colours.len();
@@ -103,80 +101,130 @@ fn plan_palette(planes: &[Vec<u16>], alpha: Option<&[u16]>) -> Option<Plan> {
         meta: Some((meta, nb_colours)),
         data: vec![index],
         transform: Transform::Palette { num_c, nb_colours },
-        tree: by_error_tree(),
     })
 }
 
-fn write_plan(plan: &Plan, w: usize, h: usize, has_alpha: bool, place: FramePlace, threads: usize) -> Vec<u8> {
-    let groups = (w.div_ceil(GROUP_PIXELS), h.div_ceil(GROUP_PIXELS));
-    let global_head = |sink: &mut BitSink| {
-        sink.flag(true);
-        sink.flag(false);
-    };
-    let meta_channel = plan.meta.as_ref().map(|(data, nb)| Channel {
-        width: *nb,
-        height: data.len() / nb,
-        data,
-    });
-    let tree = &plan.tree;
-    if groups == (1, 1) {
-        let mut body = BitSink::new();
-        global_head(&mut body);
-        let channels: Vec<Channel> = meta_channel
+impl Plan {
+    /// The samples of all channels in the rectangle.
+    fn cut(&self, width: usize, (x0, y0): (usize, usize), (w, h): (usize, usize)) -> Vec<Vec<i32>> {
+        let rows = y0..y0 + h;
+        let row = |d: &[i32], y: usize| d[y * width + x0..][..w].to_vec();
+        self.data
+            .iter()
+            .map(|d| rows.clone().flat_map(|y| row(d, y)).collect())
+            .collect()
+    }
+
+    fn meta_channel(&self) -> Option<Channel<'_>> {
+        self.meta.as_ref().map(|(data, colours)| Channel {
+            meta: true,
+            ..Channel::new(*colours, data.len() / colours, data)
+        })
+    }
+
+    /// All channels of a picture that is one group.
+    fn channels(&self, width: usize) -> Vec<Channel<'_>> {
+        self.meta_channel()
             .into_iter()
-            .chain(plan.data.iter().map(|d| Channel {
-                width: w,
-                height: h,
-                data: d,
-            }))
-            .collect();
-        modular::write_adaptive_stream_with(&mut body, &channels, tree, plan.transform);
-        let body = body.finish();
-        let mut out = modular_frame_header(&[body.len()], has_alpha, place).finish();
-        out.extend(body);
-        return out;
+            .chain(channels_of(&self.data, width))
+            .collect()
     }
-    let mut global = BitSink::new();
-    global_head(&mut global);
-    match &meta_channel {
-        Some(meta) => {
-            modular::write_adaptive_stream_with(&mut global, core::slice::from_ref(meta), tree, plan.transform);
+}
+
+fn channels_of(data: &[Vec<i32>], width: usize) -> Vec<Channel<'_>> {
+    data.iter().map(|d| Channel::new(width, d.len() / width, d)).collect()
+}
+
+/// A plan with the tree its samples are coded with.
+struct Learnt<'a> {
+    plan: &'a Plan,
+    width: usize,
+    /// Position and size of the groups.
+    cells: Vec<((usize, usize), (usize, usize))>,
+    learned: Learned,
+}
+
+impl<'a> Learnt<'a> {
+    fn new(plan: &'a Plan, w: usize, h: usize, threads: usize) -> Self {
+        let cells: Vec<((usize, usize), (usize, usize))> = (0..h)
+            .step_by(GROUP_PIXELS)
+            .flat_map(|y| (0..w).step_by(GROUP_PIXELS).map(move |x| (x, y)))
+            .map(|(x, y)| ((x, y), (GROUP_PIXELS.min(w - x), GROUP_PIXELS.min(h - y))))
+            .collect();
+        let learned = if cells.len() == 1 {
+            learn(&[plan.channels(w)], 0, 1)
+        } else {
+            let rows = if cells.len() * GROUP_PIXELS <= LEARNED_GROUPS * LEARNED_ROWS {
+                GROUP_PIXELS
+            } else {
+                LEARNED_ROWS
+            };
+            let parts: Vec<(Vec<Vec<i32>>, usize)> = cells
+                .iter()
+                .step_by(cells.len().div_ceil(LEARNED_GROUPS))
+                .map(|&(at, (gw, gh))| (plan.cut(w, at, (gw, gh.min(rows))), gw))
+                .collect();
+            let streams: Vec<Vec<Channel>> = parts.iter().map(|(data, gw)| channels_of(data, *gw)).collect();
+            learn(&streams, w as u64 * h as u64 * plan.data.len() as u64, threads)
+        };
+        Self {
+            plan,
+            width: w,
+            cells,
+            learned,
         }
-        None => modular::write_empty_stream_with(&mut global, tree, plan.transform),
     }
-    let lf_groups = w.div_ceil(LF_GROUP_PIXELS) * h.div_ceil(LF_GROUP_PIXELS);
-    let mut sections: Vec<Vec<u8>> = vec![global.finish()];
-    sections.extend((0..=lf_groups).map(|_| Vec::new()));
-    let cells: Vec<(usize, usize)> = (0..groups.1)
-        .flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy)))
-        .collect();
-    sections.extend(crate::threading::map_parallel(&cells, threads, |&(gx, gy)| {
-        let (x0, y0) = (gx * GROUP_PIXELS, gy * GROUP_PIXELS);
-        let (gw, gh) = (GROUP_PIXELS.min(w - x0), GROUP_PIXELS.min(h - y0));
-        let rects: Vec<Vec<i32>> = plan
-            .data
-            .iter()
-            .map(|d| {
-                (0..gh)
-                    .flat_map(|y| d[(y0 + y) * w + x0..(y0 + y) * w + x0 + gw].iter().copied())
-                    .collect()
-            })
-            .collect();
-        let channels: Vec<Channel> = rects
-            .iter()
-            .map(|d| Channel {
-                width: gw,
-                height: gh,
-                data: d,
-            })
-            .collect();
-        let mut sink = BitSink::new();
-        modular::write_adaptive_stream_with(&mut sink, &channels, tree, Transform::None);
-        sink.finish()
-    }));
-    let mut out = modular_frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), has_alpha, place).finish();
-    for s in sections {
-        out.extend(s);
+
+    fn write(&self, has_alpha: bool, place: FramePlace, threads: usize) -> Vec<u8> {
+        let Self { plan, width: w, .. } = *self;
+        let mut global = BitSink::new();
+        global.flag(true);
+        if self.cells.len() == 1 {
+            global.flag(false);
+            modular::write_adaptive_stream_with(&mut global, &plan.channels(w), &self.learned.tree, plan.transform);
+            return assemble(&[global.finish()], has_alpha, place);
+        }
+        let shared = SharedTree::new(&self.learned.tree);
+        let samples: usize = plan.data.iter().map(Vec::len).sum();
+        let tokens = crate::threading::map_parallel(&self.cells, threads, |&(at, size)| {
+            shared.tokens(&channels_of(&plan.cut(w, at, size), size.0), samples <= MAX_KEPT_TOKENS)
+        });
+        let mut code = shared.finish(&tokens);
+        global.flag(true);
+        code.write(&mut global);
+        match plan.meta_channel() {
+            Some(meta) => {
+                let streams = [vec![meta]];
+                let tree = learn(&streams, 0, 1).tree;
+                modular::write_adaptive_stream_with(&mut global, &streams[0], &tree, plan.transform);
+            }
+            None => code.write_stream(&mut global, &[], plan.transform),
+        }
+        let h = plan.data[0].len() / w;
+        let lf_groups = w.div_ceil(LF_GROUP_PIXELS) * h.div_ceil(LF_GROUP_PIXELS);
+        let mut sections: Vec<Vec<u8>> = vec![global.finish()];
+        sections.extend((0..=lf_groups).map(|_| Vec::new()));
+        let work: Vec<_> = self.cells.iter().zip(&tokens).collect();
+        sections.extend(crate::threading::map_parallel(
+            &work,
+            threads,
+            |&(&(at, size), tokens)| {
+                let mut sink = BitSink::new();
+                if !code.write_kept(&mut sink, tokens) {
+                    code.write_stream(&mut sink, &channels_of(&plan.cut(w, at, size), size.0), Transform::None);
+                }
+                sink.finish()
+            },
+        ));
+        assemble(&sections, has_alpha, place)
+    }
+}
+
+fn assemble(sections: &[Vec<u8>], has_alpha: bool, place: FramePlace) -> Vec<u8> {
+    let sizes: Vec<usize> = sections.iter().map(Vec::len).collect();
+    let mut out = modular_frame_header(&sizes, has_alpha, place).finish();
+    for section in sections {
+        out.extend(section);
     }
     out
 }
@@ -219,10 +267,21 @@ pub(crate) fn encode_frame(
         ));
     }
     let has_alpha = alpha.is_some();
-    let plain = write_plan(&plan_plain(planes, alpha), w, h, has_alpha, place, threads);
-    let palette = plan_palette(planes, alpha).map(|plan| write_plan(&plan, w, h, has_alpha, place, threads));
-    Ok(match palette {
-        Some(palette) if palette.len() < plain.len() => palette,
-        _ => plain,
-    })
+    let plain = plan_plain(planes, alpha);
+    let plain = Learnt::new(&plain, w, h, threads);
+    let Some(palette) = plan_palette(planes, alpha) else {
+        return Ok(plain.write(has_alpha, place, threads));
+    };
+    let palette = Learnt::new(&palette, w, h, threads);
+    let (few, many) = if palette.learned.bits < plain.learned.bits {
+        (palette, plain)
+    } else {
+        (plain, palette)
+    };
+    let written = few.write(has_alpha, place, threads);
+    if few.learned.bits < many.learned.bits / CLEAR_PART.1 * CLEAR_PART.0 {
+        return Ok(written);
+    }
+    let other = many.write(has_alpha, place, threads);
+    Ok(if other.len() < written.len() { other } else { written })
 }

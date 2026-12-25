@@ -1,11 +1,12 @@
-//! Modular sub-bitstreams with a one-leaf tree: the DC image and the HF metadata of `VarDCT` frames.
+//! Modular sub-bitstreams with the MA tree they are coded with: the DC image and the HF metadata of `VarDCT` frames, and lossless pictures.
 
 use super::{
     bits::BitSink,
-    entropy::{Coder, pack_signed},
+    entropy::{Coder, add_histograms, count_tokens, pack_signed},
+    walk::{PROPERTY_CHANNEL, PROPERTY_MAX_ERROR, Walk},
 };
 use crate::{
-    codecs::jxl_dec::modular::predictor::{Predictor, Weighted, WpHeader, neighbours, predict},
+    codecs::jxl_dec::modular::predictor::{Predictor, neighbours, predict},
     prelude::*,
 };
 
@@ -27,6 +28,19 @@ pub(crate) struct Channel<'a> {
     pub width: usize,
     pub height: usize,
     pub data: &'a [i32],
+    /// The colours of a palette, which later channels do not see as a previous channel.
+    pub meta: bool,
+}
+
+impl<'a> Channel<'a> {
+    pub(crate) fn new(width: usize, height: usize, data: &'a [i32]) -> Self {
+        Self {
+            width,
+            height,
+            data,
+            meta: false,
+        }
+    }
 }
 
 /// Writes a complete stream with an explicit tree (in breadth first node order); `leaf_of(channel, x, y)` names the leaf (in node order) a sample falls into; its predictor and offset give the residual and its index the context. Without `all_zero` the leaves must be `Zero` or `Gradient`.
@@ -45,7 +59,8 @@ pub(crate) fn write_leaf_stream(
             Node::Decision { .. } => None,
         })
         .collect();
-    write_tree(out, tree_nodes, Transform::None);
+    write_stream_header(out, false, Transform::None);
+    write_tree(out, tree_nodes);
     let tokens: Vec<(u32, u32)> = if all_zero {
         vec![(0, 0)]
     } else {
@@ -117,9 +132,9 @@ fn write_palette_header(out: &mut BitSink, num_c: usize, nb_colours: usize) {
     out.put(D_PRED_BITS, 0);
 }
 
-/// Stream header (global tree not used, default weighted predictor parameters, the transform) and the tree.
-fn write_tree(out: &mut BitSink, tree_nodes: &[Node], transform: Transform) {
-    out.flag(false);
+/// Stream header with the default weighted predictor parameters.
+fn write_stream_header(out: &mut BitSink, use_global_tree: bool, transform: Transform) {
+    out.flag(use_global_tree);
     out.flag(true);
     match transform {
         Transform::None => out.put(2, 0),
@@ -135,6 +150,9 @@ fn write_tree(out: &mut BitSink, tree_nodes: &[Node], transform: Transform) {
             write_palette_header(out, num_c, nb_colours);
         }
     }
+}
+
+fn write_tree(out: &mut BitSink, tree_nodes: &[Node]) {
     let mut tree: Vec<(u32, u32)> = Vec::new();
     for node in tree_nodes {
         match *node {
@@ -143,13 +161,7 @@ fn write_tree(out: &mut BitSink, tree_nodes: &[Node], transform: Transform) {
                 tree.push((0, pack_signed(value)));
             }
             Node::Leaf { predictor, offset } => {
-                let id = match predictor {
-                    Predictor::Zero => 0,
-                    Predictor::Gradient => 5,
-                    Predictor::SelfCorrecting => 6,
-                    _ => panic!("only Zero and Gradient are written"),
-                };
-                tree.extend([(1, 0), (2, id), (3, pack_signed(offset)), (4, 0), (5, 0)]);
+                tree.extend([(1, 0), (2, predictor as u32), (3, pack_signed(offset)), (4, 0), (5, 0)]);
             }
         }
     }
@@ -218,9 +230,200 @@ fn flatten(tree: &Tree) -> Flat {
     flat
 }
 
-/// Property 15 (largest weighted predictor error) and the channel index are the only properties a `Tree` of this writer may test.
-pub(crate) const PROPERTY_CHANNEL: u32 = 0;
-pub(crate) const PROPERTY_MAX_ERROR: u32 = 15;
+impl Flat {
+    fn leaves(&self) -> usize {
+        self.leaf_index.iter().filter(|&&l| l != usize::MAX).count()
+    }
+
+    fn needs_weighted(&self) -> bool {
+        self.nodes.iter().any(|node| {
+            matches!(
+                node,
+                Node::Decision {
+                    property: PROPERTY_MAX_ERROR,
+                    ..
+                } | Node::Leaf {
+                    predictor: Predictor::SelfCorrecting,
+                    ..
+                }
+            )
+        })
+    }
+
+    /// The tree as the samples of `channel` see it, first node first.
+    fn steps_for(&self, channel: usize) -> Vec<Step> {
+        let mut steps = Vec::new();
+        self.add_steps(0, channel as i32, &mut steps);
+        steps
+    }
+
+    fn add_steps(&self, mut at: usize, channel: i32, steps: &mut Vec<Step>) {
+        loop {
+            match (self.nodes[at], self.children[at]) {
+                (Node::Decision { property, value }, Some((above, below))) => {
+                    if property == PROPERTY_CHANNEL {
+                        at = if channel > value { above } else { below };
+                        continue;
+                    }
+                    let here = steps.len();
+                    steps.push(Step::Decision {
+                        property,
+                        value,
+                        above: 0,
+                        below: 0,
+                    });
+                    self.add_steps(above, channel, steps);
+                    let second = steps.len();
+                    self.add_steps(below, channel, steps);
+                    steps[here] = Step::Decision {
+                        property,
+                        value,
+                        above: here as u32 + 1,
+                        below: second as u32,
+                    };
+                }
+                (Node::Leaf { predictor, offset }, _) => steps.push(Step::Leaf {
+                    context: self.leaf_index[at] as u32,
+                    predictor,
+                    offset,
+                }),
+                (Node::Decision { .. }, None) => unreachable!("a decision has children"),
+            }
+            return;
+        }
+    }
+
+    /// (leaf, residual) of every sample of the stream.
+    fn tokens(&self, channels: &[Channel]) -> Vec<(u32, u32)> {
+        let weighted = self.needs_weighted();
+        let mut tokens = Vec::with_capacity(channels.iter().map(|c| c.data.len()).sum());
+        for index in 0..channels.len() {
+            let steps = self.steps_for(index);
+            Walk::new(channels, index, weighted).run(|sample| {
+                let mut at = 0;
+                loop {
+                    match steps[at as usize] {
+                        Step::Decision {
+                            property,
+                            value,
+                            above,
+                            below,
+                        } => {
+                            at = if sample.property(property) > value {
+                                above
+                            } else {
+                                below
+                            }
+                        }
+                        Step::Leaf {
+                            context,
+                            predictor,
+                            offset,
+                        } => {
+                            let residual = sample
+                                .value
+                                .wrapping_sub(predict(predictor, &sample.around, sample.weighted.as_ref()))
+                                .wrapping_sub(offset);
+                            tokens.push((context, pack_signed(residual)));
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+        tokens
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    Decision {
+        property: u32,
+        value: i32,
+        above: u32,
+        below: u32,
+    },
+    Leaf {
+        context: u32,
+        predictor: Predictor,
+        offset: i32,
+    },
+}
+
+/// A tree with the code of its leaves that several streams of a frame use.
+pub(crate) struct SharedCode {
+    flat: Flat,
+    coder: Coder,
+}
+
+/// The tokens of one stream under a [`SharedTree`]: counts per leaf and, if kept, the tokens themselves as residual and leaf in one word.
+pub(crate) struct StreamTokens {
+    counts: Vec<Vec<u64>>,
+    packed: Option<Vec<u32>>,
+}
+
+/// Room for the residuals of 16-bit samples after a colour transform, with their signs.
+const RESIDUAL_BITS: u32 = 24;
+
+/// A tree on the way to a [`SharedCode`]: the streams are counted first, in any order.
+pub(crate) struct SharedTree(Flat);
+
+impl SharedTree {
+    pub(crate) fn new(tree: &Tree) -> Self {
+        Self(flatten(tree))
+    }
+
+    pub(crate) fn tokens(&self, channels: &[Channel], keep: bool) -> StreamTokens {
+        let tokens = self.0.tokens(channels);
+        let mut counts = vec![Vec::new(); self.0.leaves()];
+        count_tokens(&mut counts, &tokens);
+        let packed = keep.then(|| {
+            tokens
+                .iter()
+                .map(|&(leaf, residual)| leaf << RESIDUAL_BITS | residual)
+                .collect()
+        });
+        StreamTokens { counts, packed }
+    }
+
+    pub(crate) fn finish(self, streams: &[StreamTokens]) -> SharedCode {
+        let mut counts = vec![Vec::new(); self.0.leaves()];
+        for stream in streams {
+            add_histograms(&mut counts, &stream.counts);
+        }
+        SharedCode {
+            coder: Coder::from_histograms(&counts, true),
+            flat: self.0,
+        }
+    }
+}
+
+impl SharedCode {
+    pub(crate) fn write(&mut self, out: &mut BitSink) {
+        write_tree(out, &self.flat.nodes);
+        self.coder.write_header(out);
+    }
+
+    /// A stream coded with this tree; [`Self::write`] comes first.
+    pub(crate) fn write_stream(&self, out: &mut BitSink, channels: &[Channel], transform: Transform) {
+        write_stream_header(out, true, transform);
+        self.coder.write_stream(out, &self.flat.tokens(channels));
+    }
+
+    /// Like [`Self::write_stream`] with what [`SharedTree::tokens`] kept of the stream.
+    pub(crate) fn write_kept(&self, out: &mut BitSink, tokens: &StreamTokens) -> bool {
+        let Some(packed) = &tokens.packed else {
+            return false;
+        };
+        write_stream_header(out, true, Transform::None);
+        let tokens: Vec<(u32, u32)> = packed
+            .iter()
+            .map(|&t| (t >> RESIDUAL_BITS, t & ((1 << RESIDUAL_BITS) - 1)))
+            .collect();
+        self.coder.write_stream(out, &tokens);
+        true
+    }
+}
 
 /// Complete stream of `channels` coded with `tree` and the default weighted predictor.
 pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tree: &Tree) {
@@ -230,40 +433,10 @@ pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tre
 /// Like `write_adaptive_stream`; `transform` is declared in the header (the caller has applied it).
 pub(crate) fn write_adaptive_stream_with(out: &mut BitSink, channels: &[Channel], tree: &Tree, transform: Transform) {
     let flat = flatten(tree);
-    write_tree(out, &flat.nodes, transform);
-    let mut tokens: Vec<(u32, u32)> = Vec::new();
-    for (index, c) in channels.iter().enumerate() {
-        let mut weighted = Weighted::new(c.width, WpHeader::default_params());
-        for y in 0..c.height {
-            for x in 0..c.width {
-                let nb = neighbours(c.data, c.width, x, y);
-                let wp = weighted.predict_at(&nb);
-                let mut node = 0;
-                while let Some((above, below)) = flat.children[node] {
-                    let Node::Decision { property, value } = flat.nodes[node] else {
-                        unreachable!()
-                    };
-                    let seen = match property {
-                        PROPERTY_CHANNEL => index as i32,
-                        PROPERTY_MAX_ERROR => wp.max_error(),
-                        _ => unreachable!("unsupported property"),
-                    };
-                    node = if seen > value { above } else { below };
-                }
-                let Node::Leaf { predictor, offset } = flat.nodes[node] else {
-                    unreachable!()
-                };
-                let sample = c.data[y * c.width + x];
-                let residual = sample
-                    .wrapping_sub(predict(predictor, &nb, Some(&wp)))
-                    .wrapping_sub(offset);
-                tokens.push((flat.leaf_index[node] as u32, pack_signed(residual)));
-                weighted.record(&wp, sample);
-            }
-        }
-    }
-    let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
-    let mut coder = Coder::build_ans(leaves, [&tokens[..]]);
+    write_stream_header(out, false, transform);
+    write_tree(out, &flat.nodes);
+    let tokens = flat.tokens(channels);
+    let mut coder = Coder::build_ans(flat.leaves(), [&tokens[..]]);
     coder.write_header(out);
     coder.write_stream(out, &tokens);
 }
@@ -275,9 +448,9 @@ pub(crate) fn write_empty_stream(out: &mut BitSink, tree: &Tree) {
 
 pub(crate) fn write_empty_stream_with(out: &mut BitSink, tree: &Tree, transform: Transform) {
     let flat = flatten(tree);
-    write_tree(out, &flat.nodes, transform);
-    let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
-    let mut coder = Coder::build_ans(leaves, [&[][..]]);
+    write_stream_header(out, false, transform);
+    write_tree(out, &flat.nodes);
+    let mut coder = Coder::build_ans(flat.leaves(), [&[][..]]);
     coder.write_header(out);
     coder.write_stream(out, &[]);
 }

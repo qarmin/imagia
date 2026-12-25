@@ -1,4 +1,4 @@
-//! Lossy JPEG XL encoder: quality against the source and agreement with `djxl` (skipped without the tool).
+//! Lossy and small lossless JPEG XL encoder: quality against the source and agreement with `djxl` (skipped without the tool).
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
@@ -269,6 +269,72 @@ fn lossless_wp_palette_pictures_roundtrip_and_shrink() {
                 "{w}x{h} {color:?}: {}",
                 bytes.len()
             );
+        }
+    }
+}
+
+/// A picture whose left half repeats the sample above and whose right half repeats the sample to the left, up to rare jumps: no single predictor fits both.
+fn two_textures(w: u32, h: u32) -> Image {
+    let mut state = 11u32;
+    let mut random = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        state >> 16
+    };
+    let (columns, rows): (Vec<u8>, Vec<u8>) = (
+        (0..w).map(|_| random() as u8).collect(),
+        (0..h).map(|_| random() as u8).collect(),
+    );
+    let data = (0..h as usize)
+        .flat_map(|y| (0..w as usize).map(move |x| (x, y)))
+        .map(|(x, y)| if x < w as usize / 2 { columns[x] } else { rows[y] })
+        .collect();
+    Image::from_u8(w, h, ColorType::Gray, data).unwrap()
+}
+
+#[test]
+fn the_learned_tree_separates_parts_that_need_other_predictors() {
+    // what cannot be predicted: one byte per column of the left half (again in every group) and per row of the right one
+    for (w, h, unpredictable) in [(200, 200, 100 + 200), (600, 500, 2 * 300 + 2 * 500)] {
+        let image = two_textures(w, h);
+        let bytes = image.encode(Encode::JxlLosslessWp).unwrap();
+        assert_eq!(Decode::new(&bytes).run().unwrap().as_u8(), image.as_u8(), "{w}x{h}");
+        assert!(bytes.len() < unpredictable * 5 / 2, "{w}x{h}: {} bytes", bytes.len());
+    }
+}
+
+#[test]
+fn lossless_wp_is_read_by_djxl_and_does_not_depend_on_the_threads() {
+    let deep = |w: u32, h: u32, color: ColorType| {
+        let samples = (0..w * h * color.channels() as u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 20) as u16 + (i / w * 37 % 60_000) as u16)
+            .collect();
+        Image::from_u16(w, h, 16, color, samples).unwrap()
+    };
+    let pictures = [
+        picture(1, 1),
+        picture(257, 3),
+        flat_blocks(600, 300, ColorType::Rgba),
+        two_textures(520, 300),
+        deep(300, 270, ColorType::Rgb),
+        deep(40, 30, ColorType::GrayAlpha),
+    ];
+    let with_djxl = Command::new("djxl").arg("--version").output().is_ok();
+    let dir = "tmp/test_out/jxl_lossless";
+    std::fs::create_dir_all(dir).unwrap();
+    for (at, image) in pictures.iter().enumerate() {
+        let bytes = image.encode(Encode::JxlLosslessWp).unwrap();
+        let threaded = image.encode_threaded(Encode::JxlLosslessWp, 5).unwrap();
+        assert!(bytes == threaded, "picture {at} differs with 5 threads");
+        assert!(Decode::new(&bytes).run().unwrap() == *image, "picture {at}");
+        if with_djxl {
+            let (file, out) = (format!("{dir}/{at}.jxl"), format!("{dir}/{at}.png"));
+            std::fs::write(&file, &bytes).unwrap();
+            assert!(
+                Command::new("djxl").args([&file, &out]).status().unwrap().success(),
+                "picture {at}"
+            );
+            let theirs = Decode::new(&std::fs::read(&out).unwrap()).run().unwrap();
+            assert!(theirs.to_color(image.color()) == *image, "djxl differs on picture {at}");
         }
     }
 }

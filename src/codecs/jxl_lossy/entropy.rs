@@ -24,6 +24,15 @@ pub(crate) fn hybrid(v: u32) -> (u32, u32, u32) {
     (token, extra, v & ((1 << extra) - 1))
 }
 
+/// Number of extra bits that follow `token`.
+pub(super) fn extra_bits_of(token: u32) -> u32 {
+    if token < 1 << SPLIT {
+        0
+    } else {
+        (SPLIT - MSB) + ((token - (1 << SPLIT)) >> MSB)
+    }
+}
+
 pub(crate) fn pack_signed(v: i32) -> u32 {
     if v >= 0 {
         (v as u32) << 1
@@ -128,7 +137,7 @@ pub(crate) struct Coder {
 }
 
 /// `n * log2(n)` for the counts of histograms, small ones from a table.
-struct WeightedLog(Vec<f64>);
+pub(super) struct WeightedLog(Vec<f64>);
 
 impl WeightedLog {
     const TABLE: u64 = 4096;
@@ -137,7 +146,7 @@ impl WeightedLog {
         Self((0..=largest.min(Self::TABLE)).map(Self::exact).collect())
     }
 
-    fn exact(n: u64) -> f64 {
+    pub(super) fn exact(n: u64) -> f64 {
         if n == 0 { 0.0 } else { n as f64 * (n as f64).log2() }
     }
 
@@ -199,7 +208,7 @@ impl Group {
 struct Pair(i64, usize, usize);
 
 /// Parts of a bit in which mergers are compared, so that rounding errors decide nothing.
-const COST_STEPS: f64 = 1024.0;
+pub(super) const COST_STEPS: f64 = 1024.0;
 
 impl PartialOrd for Pair {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
@@ -209,6 +218,25 @@ impl PartialOrd for Pair {
 impl Ord for Pair {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         (other.0, other.1, other.2).cmp(&(self.0, self.1, self.2))
+    }
+}
+
+/// Adds the (context, value) pairs of `stream` to the histograms of their contexts.
+pub(crate) fn count_tokens(histograms: &mut [Vec<u64>], stream: &[(u32, u32)]) {
+    for &(ctx, value) in stream {
+        let token = hybrid(value).0 as usize;
+        let h = &mut histograms[ctx as usize];
+        if h.len() <= token {
+            h.resize(token + 1, 0);
+        }
+        h[token] += 1;
+    }
+}
+
+/// Adds the counts of `other` to `histograms`.
+pub(crate) fn add_histograms(histograms: &mut [Vec<u64>], other: &[Vec<u64>]) {
+    for (h, o) in histograms.iter_mut().zip(other) {
+        *h = merged(h, o);
     }
 }
 
@@ -224,17 +252,16 @@ impl Coder {
     }
 
     fn build_with<'a>(num_contexts: usize, streams: impl IntoIterator<Item = &'a [(u32, u32)]>, ans: bool) -> Self {
-        let mut hist: Vec<Vec<u64>> = vec![Vec::new(); num_contexts];
+        let mut histograms = vec![Vec::new(); num_contexts];
         for stream in streams {
-            for &(ctx, value) in stream {
-                let token = hybrid(value).0 as usize;
-                let h = &mut hist[ctx as usize];
-                if h.len() <= token {
-                    h.resize(token + 1, 0);
-                }
-                h[token] += 1;
-            }
+            count_tokens(&mut histograms, stream);
         }
+        Self::from_histograms(&histograms, ans)
+    }
+
+    /// The code for tokens counted per context by [`count_tokens`].
+    pub(crate) fn from_histograms(hist: &[Vec<u64>], ans: bool) -> Self {
+        let num_contexts = hist.len();
         let logs = WeightedLog::new(hist.iter().flatten().sum());
         let mut slots: Vec<Option<Group>> = hist
             .iter()

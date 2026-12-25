@@ -7,9 +7,11 @@ mod blocks;
 mod dct;
 mod entropy;
 pub(crate) mod icc;
+mod learn;
 pub(crate) mod lossless;
 mod modular;
 mod sections;
+mod walk;
 
 pub(crate) use bits::BitSink;
 use blocks::{Coefficients, group_tokens, transform_blocks};
