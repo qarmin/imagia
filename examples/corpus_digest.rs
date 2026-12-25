@@ -48,6 +48,7 @@ const ENCODERS: &[(&str, Encode)] = &[
         },
     ),
     ("webp-lossy", Encode::WebpLossy { quality: 80 }),
+    ("jxl-lossless-wp", Encode::JxlLosslessWp),
     ("jxl-lossy", Encode::JxlLossy { quality: 80 }),
     (
         "avif",
