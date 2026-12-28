@@ -4,7 +4,10 @@ use core::str::FromStr;
 
 use roxmltree::Node;
 
-use super::attr::{Length, LengthUnit, parse_length};
+use super::{
+    attr::{Length, LengthUnit, Measure, Scanner, parse_length},
+    css_calc,
+};
 
 pub(super) const DPI: f64 = 96.0;
 const MM_PER_INCH: f64 = 25.4;
@@ -13,6 +16,10 @@ const POINTS_PER_INCH: f64 = 72.0;
 const PICAS_PER_INCH: f64 = 6.0;
 /// Without font metrics the x-height is taken as half of the em.
 const EX_TO_EM: f64 = 0.5;
+/// The advance of the digit zero, the fallback CSS gives for `ch`.
+const CH_TO_EM: f64 = 0.5;
+const QUARTERS_PER_INCH: f64 = MM_PER_INCH * 4.0;
+const PERCENT: f64 = 100.0;
 pub(super) const DEFAULT_FONT_SIZE: f64 = 12.0;
 
 /// What `in`, `cm`, `mm`, `pt`, `pc` and the root font size depend on.
@@ -51,7 +58,7 @@ pub(super) struct Viewport {
 }
 
 impl Viewport {
-    fn extent(self, axis: Axis) -> f64 {
+    pub(super) fn extent(self, axis: Axis) -> f64 {
         match axis {
             Axis::X => self.width,
             Axis::Y => self.height,
@@ -60,11 +67,21 @@ impl Viewport {
     }
 }
 
+/// What units refer to that mean the same length in the whole document.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Document {
+    pub dpi: f64,
+    /// The size of the picture, for `vw` and `vh`.
+    pub size: Viewport,
+    /// The font size of the root element (`rem`); `None` while that element itself is read, whose `rem` is the initial size.
+    pub font_size: Option<f64>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Units {
     pub viewport: Viewport,
     pub font_size: f64,
-    pub dpi: f64,
+    pub document: Document,
 }
 
 pub(super) fn parse(text: &str) -> Option<Length> {
@@ -73,22 +90,73 @@ pub(super) fn parse(text: &str) -> Option<Length> {
 
 impl Units {
     pub(super) fn resolve(self, length: Length, axis: Axis) -> f64 {
+        self.resolve_against(length, self.viewport.extent(axis))
+    }
+
+    /// The length with percentages of `whole`.
+    pub(super) fn resolve_against(self, length: Length, whole: f64) -> f64 {
         let n = length.number;
+        let Document { dpi, size, font_size } = self.document;
         match length.unit {
             LengthUnit::None | LengthUnit::Px => n,
             LengthUnit::Em => n * self.font_size,
             LengthUnit::Ex => n * self.font_size * EX_TO_EM,
-            LengthUnit::In => n * self.dpi,
-            LengthUnit::Cm => n * self.dpi / CM_PER_INCH,
-            LengthUnit::Mm => n * self.dpi / MM_PER_INCH,
-            LengthUnit::Pt => n * self.dpi / POINTS_PER_INCH,
-            LengthUnit::Pc => n * self.dpi / PICAS_PER_INCH,
-            LengthUnit::Percent => self.viewport.extent(axis) * n / 100.0,
+            LengthUnit::In => n * dpi,
+            LengthUnit::Cm => n * dpi / CM_PER_INCH,
+            LengthUnit::Mm => n * dpi / MM_PER_INCH,
+            LengthUnit::Pt => n * dpi / POINTS_PER_INCH,
+            LengthUnit::Pc => n * dpi / PICAS_PER_INCH,
+            LengthUnit::Quarter => n * dpi / QUARTERS_PER_INCH,
+            LengthUnit::Percent => whole * n / PERCENT,
+            LengthUnit::Rem => n * font_size.unwrap_or(self.font_size),
+            LengthUnit::Ch => n * self.font_size * CH_TO_EM,
+            LengthUnit::Vw => n * size.width / PERCENT,
+            LengthUnit::Vh => n * size.height / PERCENT,
+            LengthUnit::Vmin => n * size.width.min(size.height) / PERCENT,
+            LengthUnit::Vmax => n * size.width.max(size.height) / PERCENT,
         }
     }
 
     pub(super) fn text(self, text: &str, axis: Axis) -> Option<f64> {
-        parse(text).map(|l| self.resolve(l, axis))
+        self.text_against(text, self.viewport.extent(axis))
+    }
+
+    /// A length or a math function (`calc()`) with percentages of `whole`.
+    pub(super) fn text_against(self, text: &str, whole: f64) -> Option<f64> {
+        match parse(text) {
+            Some(length) => Some(self.resolve_against(length, whole)),
+            None => css_calc::evaluate(text, self, whole),
+        }
+    }
+
+    pub(super) fn measure(self, measure: Measure<'_>, axis: Axis) -> Option<f64> {
+        match measure {
+            Measure::Length(length) => Some(self.resolve(length, axis)),
+            Measure::Math(text) => self.text(text, axis),
+        }
+    }
+
+    /// The next length or math function of a list or of the arguments of a function, with the separator after it.
+    pub(super) fn next(self, s: &mut Scanner<'_>, axis: Axis) -> Option<f64> {
+        let value = self.measure(s.measure()?, axis)?;
+        s.skip_spaces();
+        s.list_separator();
+        Some(value)
+    }
+
+    /// The items of a length list; it ends after the first invalid item, which is `None`.
+    pub(super) fn list(self, text: &str, axis: Axis) -> impl Iterator<Item = Option<f64>> + '_ {
+        let mut scanner = Scanner::new(text);
+        core::iter::from_fn(move || {
+            if scanner.at_end() {
+                return None;
+            }
+            let item = self.next(&mut scanner, axis);
+            if item.is_none() {
+                scanner.jump_to_end();
+            }
+            Some(item)
+        })
     }
 
     pub(super) fn attr(self, node: Node, name: &str, axis: Axis) -> Option<f64> {

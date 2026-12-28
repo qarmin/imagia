@@ -4,15 +4,19 @@
 
 use crate::prelude::*;
 
+mod adam7;
+mod animation;
 mod deflate;
 mod huffman;
 mod optimal;
+pub(crate) use animation::{Frames, decode_frames, encode_frames};
 pub(crate) use deflate::Deflate;
 mod filter;
 pub(super) mod placed;
 pub(crate) mod raw;
 mod stream;
 pub(crate) mod text;
+use adam7::{Pass, passes};
 #[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
 #[cfg(feature = "fuzzing")]
@@ -190,7 +194,9 @@ impl<'a> Chunks<'a> {
         if !kind.iter().all(u8::is_ascii_alphabetic) {
             return false;
         }
-        let end = self.at + 12 + len;
+        let Some(end) = len.checked_add(self.at + 12).filter(|&end| end <= self.bytes.len()) else {
+            return false;
+        };
         end == self.bytes.len()
             || self
                 .bytes
@@ -207,7 +213,7 @@ impl<'a> Chunks<'a> {
             if !kind.iter().all(u8::is_ascii_alphabetic) {
                 return false;
             }
-            let Some(body) = self.bytes.get(p + 8..p + 8 + len) else {
+            let Some(body) = crate::slices::part(self.bytes, p + 8, len) else {
                 return false;
             };
             self.bytes
@@ -235,7 +241,7 @@ impl<'a> Iterator for Chunks<'a> {
             }
             return self.next();
         }
-        let Some(body) = self.bytes.get(self.at + 8..self.at + 8 + len) else {
+        let Some(body) = crate::slices::part(self.bytes, self.at + 8, len) else {
             if !self.lenient {
                 return None;
             }
@@ -376,7 +382,8 @@ fn be32(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
+fn parse(bytes: &[u8], with_frames: bool, options: &DecodeOptions) -> Result<Parsed> {
+    let lenient = options.partial;
     let mut info: Option<Info> = None;
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut trns: Vec<u8> = Vec::new();
@@ -441,7 +448,9 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     }
     let info = match info {
         Some(info) => info,
-        None if lenient => guess_header(&idat, !palette.is_empty()).ok_or_else(|| corrupt("no IHDR"))?,
+        None if lenient => {
+            guess_header(&idat, !palette.is_empty(), options.limits.max_bytes).ok_or_else(|| corrupt("no IHDR"))?
+        }
         None => return Err(corrupt("no IHDR")),
     };
     let info = with_palette(info, palette, trns)?;
@@ -460,6 +469,12 @@ fn with_palette(mut info: Info, palette: Vec<[u8; 3]>, trns: Vec<u8>) -> Result<
         2 if trns.len() >= 6 => trns[..6].to_vec(),
         _ => Vec::new(),
     };
+    if info.kind != 3 && info.depth < 16 {
+        let mask = (1u16 << info.depth) - 1;
+        for key in info.trns.as_chunks_mut::<2>().0 {
+            *key = (u16::from_be_bytes(*key) & mask).to_be_bytes();
+        }
+    }
     info.palette = palette;
     if info.kind == 3 && info.palette.is_empty() {
         return Err(corrupt("palette image without PLTE"));
@@ -506,9 +521,16 @@ pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
 }
 
 /// Header of a file whose IHDR is missing or damaged: 8-bit samples, the row length found by requiring a valid filter type at the start of every row.
-fn guess_header(idat: &[u8], indexed: bool) -> Option<Info> {
-    const LIMIT: usize = 1 << 27;
-    let data = match crate::codecs::inflate_zlib_with_limit(idat, LIMIT) {
+fn guess_header(idat: &[u8], indexed: bool, max_bytes: u64) -> Option<Info> {
+    const LIMIT: u64 = 1 << 27;
+    /// Deflate spends at least two bits on a match of 258 bytes.
+    const MAX_DEFLATE_RATIO: u64 = 1032;
+    // twice the samples, since a row of one sample has a filter byte too
+    let limit = (idat.len() as u64)
+        .saturating_mul(MAX_DEFLATE_RATIO)
+        .min(max_bytes.saturating_mul(2))
+        .min(LIMIT);
+    let data = match crate::codecs::inflate_zlib_with_limit(idat, limit as usize) {
         Ok(v) => v,
         Err(e) if !e.output.is_empty() => e.output,
         Err(_) => return None,
@@ -547,50 +569,6 @@ fn guess_header(idat: &[u8], indexed: bool) -> Option<Info> {
         palette: Vec::new(),
         trns: Vec::new(),
     })
-}
-
-const ADAM7: [(usize, usize, usize, usize); 7] = [
-    (0, 0, 8, 8),
-    (4, 0, 8, 8),
-    (0, 4, 4, 8),
-    (2, 0, 4, 4),
-    (0, 2, 2, 4),
-    (1, 0, 2, 2),
-    (0, 1, 1, 2),
-];
-
-struct Pass {
-    x0: usize,
-    y0: usize,
-    dx: usize,
-    dy: usize,
-    width: usize,
-    height: usize,
-}
-
-fn passes(interlaced: bool, w: usize, h: usize) -> Vec<Pass> {
-    if !interlaced {
-        return vec![Pass {
-            x0: 0,
-            y0: 0,
-            dx: 1,
-            dy: 1,
-            width: w,
-            height: h,
-        }];
-    }
-    ADAM7
-        .iter()
-        .map(|&(x0, y0, dx, dy)| Pass {
-            x0,
-            y0,
-            dx,
-            dy,
-            width: (w + dx - 1 - x0.min(w + dx - 1)) / dx,
-            height: (h + dy - 1 - y0.min(h + dy - 1)) / dy,
-        })
-        .filter(|p| p.width > 0 && p.height > 0)
-        .collect()
 }
 
 fn read_samples(row: &[u8], depth: u8, out: &mut Vec<u16>, count: usize) {
@@ -1000,13 +978,15 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
             return Err(corrupt(format!("zlib: {:?}", e.status)).with_kind(crate::codecs::zlib_error_kind(e.status)));
         }
     };
+    let mut cut = None;
+    let mut valid_rows = hu;
     if raw.len() < expected {
         if !options.partial {
             return Err(corrupt("image data is truncated").with_kind(crate::ErrorKind::Truncated));
         }
-        if plan.len() == 1 {
-            crate::report::record_rows(raw.len() / (1 + stride_of(wu)), hu);
-        }
+        let read = adam7::Cut::new(&plan, raw.len(), |width| 1 + stride_of(width));
+        valid_rows = read.valid_rows(&plan, hu);
+        cut = Some(read);
         raw.resize(expected, 0);
     }
     raw.truncate(expected);
@@ -1053,11 +1033,14 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 &head[start - stride..start]
             };
             let cur = &mut tail[..stride];
-            if !filter::unfilter(kind, bpp, cur, prev) && !options.partial {
-                return Err(corrupt(format!("unknown filter {kind}")));
-            }
-            // The row stays as stored (filter None) and the rows below are decoded from it.
             let y = pass.y0 + j * pass.dy;
+            if !filter::unfilter(kind, bpp, cur, prev) {
+                if !options.partial {
+                    return Err(corrupt(format!("unknown filter {kind}")));
+                }
+                // The row stays as stored (filter None) and the rows below are decoded from it.
+                valid_rows = valid_rows.min(y);
+            }
             let row_base = y * wu;
             if direct && pass.dx == 1 {
                 let dst = (row_base + pass.x0) * oc;
@@ -1091,13 +1074,23 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
         }
         offset += pass.height * (1 + stride);
     }
+    if let Some(cut) = cut {
+        if wide {
+            cut.conceal(&plan, &mut out16, wu, oc);
+        } else {
+            cut.conceal(&plan, &mut out8, wu, oc);
+        }
+    }
+    if options.partial {
+        crate::report::record_rows(valid_rows, hu);
+    }
     Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }))
 }
 
 /// The image and whether `options.scale` is already applied: a non-interlaced well-formed picture is averaged in
 /// blocks while it is decoded, so a scaled decode never holds the full size.
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
-    let parsed = parse(bytes, false, options.partial)?;
+    let parsed = parse(bytes, false, options)?;
     let info = &parsed.info;
     let bits = if info.depth == 16 { 16 } else { 8 };
     let color = info.out_color();
@@ -1119,180 +1112,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
     }
     let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
     Ok((Image::new(info.width, info.height, bits, color, pixels)?, false))
-}
-
-fn rgba8(color: ColorType, pixels: &Pixels, index: usize) -> [u8; 4] {
-    let ch = color.channels();
-    let s = |c: usize| match pixels {
-        Pixels::U8(v) => v[index * ch + c],
-        Pixels::U16(v) => (v[index * ch + c] >> 8) as u8,
-    };
-    match color {
-        ColorType::Gray => [s(0), s(0), s(0), 255],
-        ColorType::GrayAlpha => [s(0), s(0), s(0), s(1)],
-        ColorType::Rgb => [s(0), s(1), s(2), 255],
-        ColorType::Rgba | ColorType::Cmyk => [s(0), s(1), s(2), s(3)],
-    }
-}
-
-/// APNG frames composed onto the canvas as 8-bit RGBA, one per call (the default image is skipped when it is not part
-/// of the animation); a PNG without animation gives its image as the only frame. A file that breaks after the first
-/// frame ends the iteration without an error.
-pub(crate) struct Frames {
-    info: Info,
-    idat: Vec<u8>,
-    options: DecodeOptions,
-    pending: alloc::vec::IntoIter<AnimFrame>,
-    canvas: Vec<u8>,
-    still: Option<crate::Frame>,
-    produced: usize,
-    done: bool,
-}
-
-impl Frames {
-    pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
-        let mut parsed = parse(bytes, true, options.partial)?;
-        let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
-        let mut still = None;
-        let mut pending = Vec::new();
-        if parsed.animation_frames.is_none() {
-            let (color, pixels) = decode_pixels(
-                &parsed.info,
-                parsed.info.width,
-                parsed.info.height,
-                &parsed.idat,
-                options,
-            )?;
-            let bits = if parsed.info.depth == 16 { 16 } else { 8 };
-            let image = Image::new(parsed.info.width, parsed.info.height, bits, color, pixels)?;
-            still = Some(crate::Frame { image, delay_ms: 0 });
-        } else {
-            options.limits.check(w as u32, h as u32, 4, 1)?;
-            let count = parsed.animation_frames.unwrap_or(0) as usize;
-            pending = core::mem::take(&mut parsed.frames);
-            pending.truncate(count);
-            if pending.is_empty() {
-                return Err(corrupt("no animation frames"));
-            }
-        }
-        let canvas = if still.is_some() {
-            Vec::new()
-        } else {
-            vec![0u8; w * h * 4]
-        };
-        Ok(Self {
-            info: parsed.info,
-            idat: parsed.idat,
-            options: *options,
-            pending: pending.into_iter(),
-            canvas,
-            still,
-            produced: 0,
-            done: false,
-        })
-    }
-
-    pub(crate) fn frame_bytes(&self) -> u64 {
-        u64::from(self.info.width) * u64::from(self.info.height) * 4
-    }
-
-    fn compose(&mut self, frame: &AnimFrame) -> Result<crate::Frame> {
-        let (w, h) = (self.info.width as usize, self.info.height as usize);
-        let data = if frame.uses_idat { &self.idat } else { &frame.data };
-        let (fx, fy, fw, fh) = (
-            frame.x as usize,
-            frame.y as usize,
-            frame.width as usize,
-            frame.height as usize,
-        );
-        if fw == 0 || fh == 0 || fx.saturating_add(fw) > w || fy.saturating_add(fh) > h {
-            return Err(corrupt("frame outside the canvas"));
-        }
-        let (color, pixels) = decode_pixels(&self.info, fw as u32, fh as u32, data, &self.options)?;
-        let before = (frame.dispose == 2).then(|| self.canvas.clone());
-        for y in 0..fh {
-            for x in 0..fw {
-                let rgba = rgba8(color, &pixels, y * fw + x);
-                let dst = &mut self.canvas[((fy + y) * w + fx + x) * 4..][..4];
-                if frame.blend == 0 || rgba[3] == 255 {
-                    dst.copy_from_slice(&rgba);
-                } else if rgba[3] != 0 {
-                    let a = u32::from(rgba[3]);
-                    let b = u32::from(dst[3]);
-                    let out_a = a * 255 + b * (255 - a);
-                    for c in 0..3 {
-                        let top = u32::from(rgba[c]) * a * 255;
-                        let bottom = u32::from(dst[c]) * b * (255 - a);
-                        dst[c] = ((top + bottom + out_a / 2) / out_a.max(1)) as u8;
-                    }
-                    dst[3] = ((out_a + 127) / 255) as u8;
-                }
-            }
-        }
-        let den = if frame.delay_den == 0 {
-            100
-        } else {
-            u32::from(frame.delay_den)
-        };
-        let composed = crate::Frame {
-            image: Image::from_u8(w as u32, h as u32, ColorType::Rgba, self.canvas.clone())?,
-            delay_ms: u32::from(frame.delay_num) * 1000 / den,
-        };
-        match frame.dispose {
-            1 => {
-                for y in fy..fy + fh {
-                    self.canvas[(y * w + fx) * 4..(y * w + fx + fw) * 4].fill(0);
-                }
-            }
-            2 => {
-                if let Some(before) = before {
-                    self.canvas = before;
-                }
-            }
-            _ => {}
-        }
-        Ok(composed)
-    }
-}
-
-impl Iterator for Frames {
-    type Item = Result<crate::Frame>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.done {
-            return None;
-        }
-        if let Some(frame) = self.still.take() {
-            self.done = true;
-            return Some(Ok(frame));
-        }
-        let Some(frame) = self.pending.next() else {
-            self.done = true;
-            return None;
-        };
-        match crate::error::guard("png", || self.compose(&frame)) {
-            Ok(frame) => {
-                self.produced += 1;
-                Some(Ok(frame))
-            }
-            Err(e) => {
-                self.done = true;
-                (self.produced == 0).then_some(Err(e))
-            }
-        }
-    }
-}
-
-/// All frames of an APNG; see [`Frames`].
-pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    let frames = Frames::open(bytes, options)?;
-    let frame_bytes = frames.frame_bytes();
-    let mut out = Vec::new();
-    for frame in frames {
-        out.push(frame?);
-        crate::animation::check_total(out.len(), frame_bytes, options)?;
-    }
-    Ok(out)
 }
 
 fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
@@ -1449,173 +1268,6 @@ fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Set
     filtered.clear();
     filter_rows(&mut filtered, data, h, stride, bpp, filter, settings.threads);
     deflate::compress_with(&filtered, settings.deflate, settings.threads)
-}
-
-struct FramePlan {
-    x0: usize,
-    y0: usize,
-    fw: usize,
-    fh: usize,
-    compressed: Vec<u8>,
-    blend_over: bool,
-}
-
-fn pack_rect(canvas: &[u8], w: usize, channels: usize, (x0, y0, fw, fh): (usize, usize, usize, usize)) -> Vec<u8> {
-    let mut out = Vec::with_capacity(fw * fh * channels);
-    for y in y0..y0 + fh {
-        for p in canvas[(y * w + x0) * 4..(y * w + x0 + fw) * 4].as_chunks::<4>().0 {
-            out.extend_from_slice(&p[..channels]);
-        }
-    }
-    out
-}
-
-/// The smallest rectangle that turns `base` (the canvas before the frame, none for the first frame) into `canvas`, stored
-/// either as is or, when no changed pixel is translucent, with the unchanged pixels transparent for blend over.
-fn plan_frame(canvas: &[u8], base: Option<&[u8]>, w: usize, h: usize, channels: usize) -> FramePlan {
-    let (mut x0, mut y0, mut x1, mut y1) = (0, 0, w, h);
-    if let Some(base) = base {
-        (x0, y0, x1, y1) = (w, h, 0, 0);
-        for y in 0..h {
-            for x in 0..w {
-                let i = (y * w + x) * 4;
-                if base[i..i + 4] != canvas[i..i + 4] {
-                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
-                }
-            }
-        }
-        if x1 == 0 {
-            (x0, y0, x1, y1) = (0, 0, 1, 1);
-        }
-    }
-    let (fw, fh) = (x1 - x0, y1 - y0);
-    let rect = (x0, y0, fw, fh);
-    let mut compressed = compress_rows(
-        &pack_rect(canvas, w, channels, rect),
-        fh,
-        fw * channels,
-        channels,
-        DEFAULT,
-    );
-    let mut blend_over = false;
-    if let (Some(base), 4) = (base, channels) {
-        let mut over = pack_rect(canvas, w, channels, rect);
-        let mut valid = true;
-        for y in 0..fh {
-            for x in 0..fw {
-                let i = ((y0 + y) * w + x0 + x) * 4;
-                if base[i..i + 4] == canvas[i..i + 4] {
-                    over[(y * fw + x) * 4..(y * fw + x) * 4 + 4].fill(0);
-                } else if canvas[i + 3] != 255 {
-                    valid = false;
-                }
-            }
-        }
-        if valid {
-            let candidate = compress_rows(&over, fh, fw * 4, 4, DEFAULT);
-            if candidate.len() < compressed.len() {
-                (compressed, blend_over) = (candidate, true);
-            }
-        }
-    }
-    FramePlan {
-        x0,
-        y0,
-        fw,
-        fh,
-        compressed,
-        blend_over,
-    }
-}
-
-/// APNG: every frame after the first stores only the bounding box of the pixels that changed; blend over with the
-/// unchanged pixels transparent is used instead of blend source when it is smaller and no changed pixel is translucent.
-/// With an alpha channel the previous frame is also disposed to the background (transparent) when that makes the
-/// rectangle of the next frame smaller, or to the previous canvas (dispose op 2) when the frame after it returns to
-/// what was there before.
-pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let (w, h) = (first.image.width() as usize, first.image.height() as usize);
-    let mut canvases: Vec<Vec<u8>> = Vec::with_capacity(frames.len());
-    for f in frames {
-        if (f.image.width() as usize, f.image.height() as usize) != (w, h) {
-            return Err(Error::unsupported(CODEC, "all frames need the same size"));
-        }
-        if f.image.bits() != 8 {
-            return Err(Error::unsupported(CODEC, "animated PNG takes 8-bit frames"));
-        }
-        let rgba = f.image.to_color(ColorType::Rgba);
-        canvases.push(rgba.as_u8().map(<[u8]>::to_vec).unwrap_or_default());
-    }
-    let opaque = canvases
-        .iter()
-        .all(|c| c.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
-    let channels = if opaque { 3 } else { 4 };
-    let mut plans: Vec<FramePlan> = Vec::with_capacity(frames.len());
-    let mut disposes = vec![0u8; frames.len()];
-    for (n, canvas) in canvases.iter().enumerate() {
-        let base = (n > 0).then(|| canvases[n - 1].as_slice());
-        let mut plan = plan_frame(canvas, base, w, h, channels);
-        if n > 0 && channels == 4 {
-            let previous = &plans[n - 1];
-            let mut cleared = canvases[n - 1].clone();
-            for y in previous.y0..previous.y0 + previous.fh {
-                cleared[(y * w + previous.x0) * 4..(y * w + previous.x0 + previous.fw) * 4].fill(0);
-            }
-            if cleared != canvases[n - 1] {
-                let alternative = plan_frame(canvas, Some(&cleared), w, h, channels);
-                if alternative.compressed.len() < plan.compressed.len() {
-                    disposes[n - 1] = 1;
-                    plan = alternative;
-                }
-            }
-        }
-        // Restoring the canvas of two frames back is exact only when that frame was left in place.
-        if n >= 2 && disposes[n - 2] == 0 && canvases[n - 2] != canvases[n - 1] {
-            let alternative = plan_frame(canvas, Some(&canvases[n - 2]), w, h, channels);
-            if alternative.compressed.len() < plan.compressed.len() {
-                disposes[n - 1] = 2;
-                plan = alternative;
-            }
-        }
-        plans.push(plan);
-    }
-    let mut out = Vec::new();
-    out.extend_from_slice(SIGNATURE);
-    let mut header = Vec::with_capacity(13);
-    header.extend_from_slice(&(w as u32).to_be_bytes());
-    header.extend_from_slice(&(h as u32).to_be_bytes());
-    header.extend_from_slice(&[8, if opaque { 2 } else { 6 }, 0, 0, 0]);
-    write_chunk(&mut out, *b"IHDR", &header);
-    if frames.len() > 1 {
-        let mut actl = (frames.len() as u32).to_be_bytes().to_vec();
-        actl.extend_from_slice(&u32::from(loops).to_be_bytes());
-        write_chunk(&mut out, *b"acTL", &actl);
-    }
-    let mut sequence = 0u32;
-    for (n, (frame, plan)) in frames.iter().zip(&plans).enumerate() {
-        if frames.len() > 1 {
-            let mut fctl = Vec::with_capacity(26);
-            for v in [sequence, plan.fw as u32, plan.fh as u32, plan.x0 as u32, plan.y0 as u32] {
-                fctl.extend_from_slice(&v.to_be_bytes());
-            }
-            fctl.extend_from_slice(&(frame.delay_ms.min(65535) as u16).to_be_bytes());
-            fctl.extend_from_slice(&1000u16.to_be_bytes());
-            fctl.extend_from_slice(&[disposes[n], u8::from(plan.blend_over)]);
-            sequence += 1;
-            write_chunk(&mut out, *b"fcTL", &fctl);
-        }
-        if n == 0 {
-            write_chunk(&mut out, *b"IDAT", &plan.compressed);
-        } else {
-            let mut body = sequence.to_be_bytes().to_vec();
-            body.extend_from_slice(&plan.compressed);
-            sequence += 1;
-            write_chunk(&mut out, *b"fdAT", &body);
-        }
-    }
-    write_chunk(&mut out, *b"IEND", &[]);
-    Ok(out)
 }
 
 struct Palette {

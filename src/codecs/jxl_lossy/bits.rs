@@ -1,5 +1,6 @@
 //! Least significant bit first bit sink.
 
+use crate::prelude::*;
 #[derive(Default)]
 pub(crate) struct BitSink {
     bytes: Vec<u8>,
@@ -38,12 +39,8 @@ impl BitSink {
     }
 
     /// Appends all bits of `other` (including its unfinished byte).
-    pub(crate) fn append_bits(&mut self, other: Self) {
-        let (bytes, acc, used) = (other.bytes, other.acc, other.used);
-        for b in bytes {
-            self.put(8, u64::from(b));
-        }
-        self.put(used, acc);
+    pub(crate) fn append_bits(&mut self, other: &Self) {
+        other.for_each_part(|n, value| self.put(n, value));
     }
 
     /// Appends the bits of `data` in `range`, counted from the least significant bit of the first byte.
@@ -84,6 +81,14 @@ impl BitSink {
                 }
             }
         }
+    }
+
+    /// Calls `part` with the bit count and the value of each piece, in order.
+    pub(crate) fn for_each_part(&self, mut part: impl FnMut(u32, u64)) {
+        for &byte in &self.bytes {
+            part(8, u64::from(byte));
+        }
+        part(self.used, self.acc);
     }
 
     pub(crate) fn finish(mut self) -> Vec<u8> {

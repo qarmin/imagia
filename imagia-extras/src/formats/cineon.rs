@@ -104,13 +104,9 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
             })),
             _ => {
                 let shift = if packing == 5 { 2 } else { 0 };
-                for i in 0..samples_per_row.div_ceil(3) {
-                    let word = u32_at(row, i * 4, big)? as u32;
-                    out.extend((0..3).map(|k| ((word >> (shift + 20 - 10 * k)) & 0x3FF) as u16));
-                }
-                let extra = out.len() % samples_per_row;
-                if extra != 0 {
-                    out.truncate(out.len() - extra);
+                for i in 0..samples_per_row {
+                    let word = u32_at(row, i / 3 * 4, big)?;
+                    out.push(((word >> (shift + 20 - 10 * (i % 3))) & 0x3FF) as u16);
                 }
             }
         }

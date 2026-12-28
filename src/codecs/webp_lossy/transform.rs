@@ -170,35 +170,31 @@ pub(crate) fn wht4x4(block: &mut [i32; 16]) {
 }
 
 pub(crate) fn dct4x4(block: &mut [i32; 16]) {
-    // The intermediate results may overflow the types, so we stretch the type.
-    fn fetch(block: &[i32], idx: usize) -> i64 {
-        i64::from(block[idx])
+    // differences of 8-bit samples stay below 2^28 here
+    for row in block.as_chunks_mut::<4>().0 {
+        let [r0, r1, r2, r3] = *row;
+        let a = (r0 + r3) * 8;
+        let b = (r1 + r2) * 8;
+        let c = (r1 - r2) * 8;
+        let d = (r0 - r3) * 8;
+        *row = [
+            a + b,
+            (c * 2217 + d * 5352 + 14500) >> 12,
+            a - b,
+            (d * 2217 - c * 5352 + 7500) >> 12,
+        ];
     }
 
-    // vertical
     for i in 0..4 {
-        let a = (fetch(block, i * 4) + fetch(block, i * 4 + 3)) * 8;
-        let b = (fetch(block, i * 4 + 1) + fetch(block, i * 4 + 2)) * 8;
-        let c = (fetch(block, i * 4 + 1) - fetch(block, i * 4 + 2)) * 8;
-        let d = (fetch(block, i * 4) - fetch(block, i * 4 + 3)) * 8;
+        let a = block[i] + block[i + 12];
+        let b = block[i + 4] + block[i + 8];
+        let c = block[i + 4] - block[i + 8];
+        let d = block[i] - block[i + 12];
 
-        block[i * 4] = (a + b) as i32;
-        block[i * 4 + 2] = (a - b) as i32;
-        block[i * 4 + 1] = ((c * 2217 + d * 5352 + 14500) >> 12) as i32;
-        block[i * 4 + 3] = ((d * 2217 - c * 5352 + 7500) >> 12) as i32;
-    }
-
-    // horizontal
-    for i in 0..4 {
-        let a = fetch(block, i) + fetch(block, i + 12);
-        let b = fetch(block, i + 4) + fetch(block, i + 8);
-        let c = fetch(block, i + 4) - fetch(block, i + 8);
-        let d = fetch(block, i) - fetch(block, i + 12);
-
-        block[i] = ((a + b + 7) >> 4) as i32;
-        block[i + 8] = ((a - b + 7) >> 4) as i32;
-        block[i + 4] = (((c * 2217 + d * 5352 + 12000) >> 16) + if d != 0 { 1 } else { 0 }) as i32;
-        block[i + 12] = ((d * 2217 - c * 5352 + 51000) >> 16) as i32;
+        block[i] = (a + b + 7) >> 4;
+        block[i + 8] = (a - b + 7) >> 4;
+        block[i + 4] = ((c * 2217 + d * 5352 + 12000) >> 16) + i32::from(d != 0);
+        block[i + 12] = (d * 2217 - c * 5352 + 51000) >> 16;
     }
 }
 

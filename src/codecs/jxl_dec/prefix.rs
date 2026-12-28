@@ -1,7 +1,7 @@
 //! Brotli style prefix codes (canonical Huffman, least significant bit first) as used by JPEG XL entropy coding.
 
 use super::bitreader::BitReader;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 const MAX_BITS: usize = 15;

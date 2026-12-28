@@ -70,6 +70,15 @@ pub mod rust {
     input: &[i16], output: &mut [MaybeUninit<T>], stride: usize,
     tx_size: TxSize, tx_type: TxType, bd: usize, _cpu: CpuFeatureLevel,
   ) {
+    #[cfg(target_arch = "x86_64")]
+    if _cpu.has_avx2() {
+      // SAFETY: this level is only chosen when the CPU has AVX2.
+      return unsafe {
+        crate::rav1e::transform::avx2::forward::forward_transform(
+          input, output, stride, tx_size, tx_type, bd,
+        )
+      };
+    }
     assert!(valid_av1_transform(tx_size, tx_type));
 
     // Note when assigning txfm_size_col, we use the txfm_size from the

@@ -236,6 +236,15 @@ pub(super) enum Mode {
     Group4,
 }
 
+impl Mode {
+    fn is_group3(self) -> bool {
+        matches!(self, Self::Group3OneD | Self::Group3TwoD)
+    }
+}
+
+/// An end of line is at least this many zeros and a one.
+const EOL_ZEROS: usize = 11;
+
 struct Bits<'a> {
     data: &'a [u8],
     pos: usize,
@@ -263,7 +272,7 @@ impl Bits<'_> {
         let mut zeros = 0;
         while let Some(b) = self.bit() {
             if b == 1 {
-                if zeros >= 11 {
+                if zeros >= EOL_ZEROS {
                     return true;
                 }
                 break;
@@ -272,6 +281,31 @@ impl Bits<'_> {
         }
         self.pos = start;
         false
+    }
+
+    /// Moves to the end of line before the next row that needs no other row and gives the number of rows passed over;
+    /// `None` when the data has no such row.
+    fn skip_to_row(&mut self, mode: Mode) -> Option<usize> {
+        if !mode.is_group3() {
+            return None;
+        }
+        let (mut zeros, mut passed) = (0, 0);
+        while let Some(b) = self.bit() {
+            if b == 0 {
+                zeros += 1;
+                continue;
+            }
+            if zeros >= EOL_ZEROS {
+                let after = self.pos;
+                if mode == Mode::Group3OneD || self.bit() == Some(1) {
+                    self.pos = after - 1 - EOL_ZEROS;
+                    return Some(passed);
+                }
+                passed += 1;
+            }
+            zeros = 0;
+        }
+        None
     }
 
     fn run(&mut self, black: bool) -> Result<usize> {
@@ -392,16 +426,47 @@ fn paint(changes: &[usize], width: usize, out: &mut [u8]) {
     }
 }
 
-/// Packed rows of `width` bits, 1 = black, each row starting on a byte.
-pub(super) fn decode(data: &[u8], width: usize, rows: usize, mode: Mode) -> Result<Vec<u8>> {
+/// Packed rows of `width` bits, 1 = black, each row starting on a byte. Missing rows and rows of another length are an
+/// error only when `strict`.
+pub(super) fn decode(data: &[u8], width: usize, rows: usize, mode: Mode, strict: bool) -> Result<Vec<u8>> {
+    match decode_partial(data, width, rows, mode) {
+        (_, valid, None) if strict && valid < rows => Err(bad("missing rows or rows of another length")),
+        (out, _, None) => Ok(out),
+        (_, _, Some(damage)) => Err(damage),
+    }
+}
+
+/// [`decode`] that keeps the readable rows: the picture, the rows before the first missing or bad one and the error, if
+/// one was found. Group 3 data continues at the next end of line that starts a row coded on its own (libtiff does the
+/// same when a row ends early or late), the bad rows stay white.
+pub(super) fn decode_partial(data: &[u8], width: usize, rows: usize, mode: Mode) -> (Vec<u8>, usize, Option<Error>) {
     let stride = width.div_ceil(8);
     let mut out = vec![0u8; stride * rows];
     let mut bits = Bits { data, pos: 0 };
     let mut reference: Vec<usize> = Vec::new();
-    for row in 0..rows {
-        let target = &mut out[row * stride..(row + 1) * stride];
-        if bits.at_end() {
-            break;
+    let mut valid = None;
+    let mut damage = None;
+    let mut rows_end_with_eol = false;
+    let mut row = 0;
+    while row < rows && !bits.at_end() {
+        if mode.is_group3() {
+            let mut found = bits.eol();
+            if !found && rows_end_with_eol {
+                valid.get_or_insert(row.saturating_sub(1));
+                let Some(passed) = bits.skip_to_row(mode) else {
+                    damage.get_or_insert_with(|| bad("truncated data").with_kind(crate::ErrorKind::Truncated));
+                    break;
+                };
+                row += passed;
+                if row >= rows {
+                    break;
+                }
+                found = bits.eol();
+            }
+            rows_end_with_eol |= found;
+            while mode == Mode::Group3OneD && found {
+                found = bits.eol();
+            }
         }
         let changes = match mode {
             Mode::Group4 => row_2d(&mut bits, width, &reference),
@@ -409,24 +474,26 @@ pub(super) fn decode(data: &[u8], width: usize, rows: usize, mode: Mode) -> Resu
                 bits.align();
                 row_1d(&mut bits, width)
             }
-            Mode::Group3OneD | Mode::Group3TwoD => {
-                while bits.eol() {
-                    if mode == Mode::Group3TwoD {
-                        break;
-                    }
-                }
-                let one_d = mode == Mode::Group3OneD || bits.bit() == Some(1);
-                if one_d {
-                    row_1d(&mut bits, width)
-                } else {
-                    row_2d(&mut bits, width, &reference)
+            Mode::Group3TwoD if bits.bit() != Some(1) => row_2d(&mut bits, width, &reference),
+            Mode::Group3OneD | Mode::Group3TwoD => row_1d(&mut bits, width),
+        };
+        match changes {
+            Ok(changes) => {
+                paint(&changes, width, &mut out[row * stride..(row + 1) * stride]);
+                reference = changes;
+            }
+            Err(error) => {
+                valid.get_or_insert(row);
+                damage.get_or_insert(error);
+                match bits.skip_to_row(mode) {
+                    Some(passed) => row += passed,
+                    None => break,
                 }
             }
-        }?;
-        paint(&changes, width, target);
-        reference = changes;
+        }
+        row += 1;
     }
-    Ok(out)
+    (out, valid.unwrap_or(row).min(rows), damage)
 }
 
 struct BitWriter {

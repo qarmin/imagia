@@ -409,8 +409,8 @@ fn thread_count_does_not_change_pixels_for_every_compression_and_depth() {
 fn tiff_crate_reads_tiled_and_bigtiff_files() {
     for compression in COMPRESSIONS {
         if compression == TiffCompression::Lzw {
-            // tiff 0.11 reports "no lzw end code found" for tiled LZW files, also for ones written by libtiff and
-            // ImageMagick; libtiff reads ours in `tiled_files_round_trip_and_libtiff_reads_them`
+            // tiff 0.11 fails on well compressed tiles past the right edge, also of libtiff and ImageMagick
+            // (docs/EXTERNAL_DEPS.md); libtiff reads ours in `tiled_files_round_trip_and_libtiff_reads_them`
             continue;
         }
         for (kind, color, (w, h)) in [(0, ColorType::Rgb, (333u32, 211u32)), (1, ColorType::Gray, (130, 97))] {

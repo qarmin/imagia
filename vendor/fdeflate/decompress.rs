@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 use alloc::{vec, vec::Vec};
 
-use simd_adler32::Adler32;
+use crate::adler32::Adler32;
 
 use super::{
     huffman::{self, build_table},

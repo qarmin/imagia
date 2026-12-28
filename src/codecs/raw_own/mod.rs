@@ -103,12 +103,13 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         };
         let mut candidates: Vec<&[u8]> = candidates;
         preview_fit::order_candidates(&mut candidates);
+        mosaic.previews.limits = options.limits;
         mosaic.previews.jpegs = candidates.into_iter().map(<[u8]>::to_vec).collect();
     }
     Ok(mosaic)
 }
 
-/// Decodes the sensor data of a camera raw file without developing it. Only DNG is supported so far.
+/// Decodes the sensor data of a camera raw file without developing it.
 pub fn decode_mosaic(bytes: &[u8]) -> Result<RawMosaic> {
     decode_mosaic_limited(bytes, Limits::default())
 }

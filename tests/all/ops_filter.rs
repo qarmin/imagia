@@ -234,3 +234,16 @@ fn threaded_convolve_and_median_match_serial() {
         );
     }
 }
+
+#[test]
+fn blurs_refuse_radii_that_no_picture_needs() {
+    let image = gray(3, 3, (0..9).collect());
+    for sigma in [f32::INFINITY, f32::MAX, f32::NAN, 0.0, -1.0] {
+        image.gaussian_blur(sigma).unwrap_err();
+        image.fast_blur(sigma).unwrap_err();
+    }
+    image.box_blur(usize::MAX).unwrap_err();
+    let wide = image.gaussian_blur(1000.0).unwrap();
+    assert!(wide.as_u8().unwrap().iter().all(|&v| (3..=5).contains(&v)), "{wide:?}");
+    image.convolve(&[], usize::MAX, 1.0).unwrap_err();
+}

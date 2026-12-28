@@ -76,8 +76,8 @@ impl Value {
         Some(match type_id {
             1 => Self::Byte(raw.to_vec()),
             2 => {
-                let text = raw.strip_suffix(&[0]).unwrap_or(raw);
-                Self::Ascii(String::from_utf8_lossy(text).into_owned())
+                let end = raw.iter().rposition(|&b| b != 0).map_or(0, |last| last + 1);
+                Self::Ascii(String::from_utf8_lossy(&raw[..end]).into_owned())
             }
             3 => Self::Short(u16s().collect::<Option<_>>()?),
             4 | 13 => Self::Long(u32s().collect::<Option<_>>()?),
@@ -268,10 +268,7 @@ impl Value {
         let (code, text) = bytes.split_at_checked(8)?;
         let text = match code {
             b"ASCII\0\0\0" | b"\0\0\0\0\0\0\0\0" => String::from_utf8_lossy(text).into_owned(),
-            b"UNICODE\0" => {
-                let units: Vec<u16> = text.as_chunks::<2>().0.iter().map(|&c| u16::from_be_bytes(c)).collect();
-                String::from_utf16_lossy(&units)
-            }
+            b"UNICODE\0" => utf16_of_unknown_order(text),
             _ => return None,
         };
         Some(text.trim_end_matches('\0').to_owned())
@@ -306,6 +303,22 @@ impl Value {
             None
         }
     }
+}
+
+/// The standard does not say which byte order the text has: a byte order mark decides, else the order that gives more
+/// Latin code units (below 256), big endian when both give the same number.
+fn utf16_of_unknown_order(text: &[u8]) -> String {
+    const MARK: char = '\u{feff}';
+    let pairs = text.as_chunks::<2>().0;
+    let zeros = |byte: usize| pairs.iter().filter(|p| p[byte] == 0 && p[1 - byte] != 0).count();
+    let little = match pairs.first() {
+        Some([0xFF, 0xFE]) => true,
+        Some([0xFE, 0xFF]) => false,
+        _ => zeros(1) > zeros(0),
+    };
+    let decode = if little { u16::from_le_bytes } else { u16::from_be_bytes };
+    let units: Vec<u16> = pairs.iter().map(|&p| decode(p)).collect();
+    String::from_utf16_lossy(&units).trim_start_matches(MARK).to_owned()
 }
 
 fn join<T: fmt::Display>(f: &mut fmt::Formatter<'_>, items: &[T]) -> fmt::Result {

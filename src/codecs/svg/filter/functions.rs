@@ -5,7 +5,7 @@ use super::{
     matrices::{self},
 };
 use crate::codecs::svg::{
-    attr::{Color, Length, LengthUnit, Scanner, scan_color},
+    attr::{Color, Length, LengthUnit, Measure, Scanner, scan_color},
     build::Scope,
     tree::Rect,
     units::Axis,
@@ -13,16 +13,20 @@ use crate::codecs::svg::{
 
 const CURRENT_COLOR: &str = "currentColor";
 const NONE: &str = "none";
+const ZERO: Measure<'static> = Measure::Length(Length {
+    number: 0.0,
+    unit: LengthUnit::None,
+});
 
 #[derive(Clone, Copy)]
 pub(super) enum Function<'t> {
-    Blur(Length),
+    Blur(Measure<'t>),
     DropShadow {
         /// `None` for `currentColor` and for a missing colour.
         color: Option<Color>,
-        dx: Length,
-        dy: Length,
-        std_dev: Length,
+        dx: Measure<'t>,
+        dy: Measure<'t>,
+        std_dev: Measure<'t>,
     },
     Brightness(f32),
     Contrast(f32),
@@ -59,11 +63,7 @@ fn item<'t>(s: &mut Scanner<'t>) -> Option<Function<'t>> {
     s.skip_spaces();
     let empty = s.peek() == Some(b')');
     let function = match name {
-        "blur" => Function::Blur(if empty {
-            Length::new(0.0, LengthUnit::None)
-        } else {
-            positive_length(s)?
-        }),
+        "blur" => Function::Blur(if empty { ZERO } else { positive_length(s)? }),
         "drop-shadow" => drop_shadow(s)?,
         "hue-rotate" => Function::HueRotate(if empty { 0.0 } else { angle(s)? }),
         "brightness" => Function::Brightness(amount(s)?),
@@ -96,13 +96,13 @@ fn amount(s: &mut Scanner) -> Option<f32> {
     (!n.is_sign_negative()).then_some(n as f32)
 }
 
-fn length(s: &mut Scanner) -> Option<Length> {
-    let l = s.length()?;
-    (l.unit != LengthUnit::Percent).then_some(l)
+fn length<'t>(s: &mut Scanner<'t>) -> Option<Measure<'t>> {
+    s.measure()
+        .filter(|m| !matches!(m, Measure::Length(l) if l.unit == LengthUnit::Percent))
 }
 
-fn positive_length(s: &mut Scanner) -> Option<Length> {
-    length(s).filter(|l| !l.number.is_sign_negative())
+fn positive_length<'t>(s: &mut Scanner<'t>) -> Option<Measure<'t>> {
+    length(s).filter(|m| !matches!(m, Measure::Length(l) if l.number.is_sign_negative()))
 }
 
 fn angle(s: &mut Scanner) -> Option<f32> {
@@ -122,7 +122,7 @@ fn color_at(s: &mut Scanner) -> Option<Color> {
     Some(color)
 }
 
-fn drop_shadow(s: &mut Scanner) -> Option<Function<'static>> {
+fn drop_shadow<'t>(s: &mut Scanner<'t>) -> Option<Function<'t>> {
     if s.peek() == Some(b')') {
         return None;
     }
@@ -139,7 +139,7 @@ fn drop_shadow(s: &mut Scanner) -> Option<Function<'static>> {
     s.skip_spaces();
     let dy = length(s)?;
     s.skip_spaces();
-    let mut std_dev = Length::new(0.0, LengthUnit::None);
+    let mut std_dev = ZERO;
     let mut trial = *s;
     if let Some(v) = positive_length(&mut trial) {
         std_dev = v;
@@ -167,15 +167,15 @@ fn rgb_transfer(f: &TransferFunction) -> [TransferFunction; 4] {
 
 fn primitive_of(function: Function<'_>, scope: &Scope) -> Primitive {
     let units = scope.units();
-    let user = |l: Length, axis| units.resolve(l, axis) as f32;
+    let user = |m: Measure, axis| units.measure(m, axis).unwrap_or(0.0) as f32;
     match function {
         Function::Blur(l) => {
-            let s = user(l, Axis::X);
+            let s = user(l, Axis::X).max(0.0);
             Primitive::GaussianBlur { std_dev: [s, s] }
         }
         Function::DropShadow { color, dx, dy, std_dev } => {
             let c = color.unwrap_or(scope.style.color);
-            let s = user(std_dev, Axis::X);
+            let s = user(std_dev, Axis::X).max(0.0);
             Primitive::DropShadow {
                 dx: user(dx, Axis::X),
                 dy: user(dy, Axis::Y),

@@ -1,6 +1,6 @@
 //! `feConvolveMatrix` and `feDisplacementMap`.
 
-use super::{Area, Channel, Convolve, EdgeMode};
+use super::{Area, Channel, Convolve, EdgeMode, to_pixel};
 
 const CHANNELS: usize = 4;
 const ALPHA: usize = 3;
@@ -46,6 +46,14 @@ impl Kernel {
             edge_mode: c.edge_mode,
             preserve_alpha: c.preserve_alpha,
         })
+    }
+
+    /// Size of the buffer that holds the area with the margins of the kernel.
+    pub(super) fn padded_bytes(&self, area: Area) -> u64 {
+        const PIXEL_BYTES: u64 = (CHANNELS * size_of::<f32>()) as u64;
+        let [width, height] =
+            [(area.width(), self.size[0]), (area.height(), self.size[1])].map(|(side, kernel)| (side + kernel) as u64);
+        width.saturating_mul(height).saturating_mul(PIXEL_BYTES)
     }
 }
 
@@ -183,8 +191,8 @@ pub(super) fn displacement(
                     0.0
                 }
             };
-            let sx = x as i64 + (scale[0] * (value(cx) - 0.5)).round() as i64;
-            let sy = y as i64 + (scale[1] * (value(cy) - 0.5)).round() as i64;
+            let sx = x as i64 + to_pixel((scale[0] * (value(cx) - 0.5)).round());
+            let sy = y as i64 + to_pixel((scale[1] * (value(cy) - 0.5)).round());
             if sx >= 0 && sy >= 0 && (sx as usize) < width && (sy as usize) < height {
                 let from = (sy as usize * width + sx as usize) * CHANNELS;
                 dst[(y * width + x) * CHANNELS..][..CHANNELS].copy_from_slice(&src[from..from + CHANNELS]);

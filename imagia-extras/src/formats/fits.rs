@@ -5,7 +5,7 @@ use imagia::{ColorType, FloatImage, Image, Result};
 
 use crate::{
     Options,
-    support::{corrupt, unsupported},
+    support::{check_size, corrupt, unsupported},
 };
 
 const CODEC: &str = "fits";
@@ -18,6 +18,25 @@ struct Header {
     bzero: f64,
     bscale: f64,
     data: usize,
+}
+
+impl Header {
+    /// Width, height and colour planes; axes of length 1 after the second one hold no data of their own.
+    fn dimensions(&self) -> Result<(usize, usize, usize)> {
+        let (sides, rest) = self
+            .axes
+            .split_at_checked(2)
+            .ok_or_else(|| unsupported(CODEC, format!("axes {:?}", self.axes)))?;
+        let (w, ht) = (sides[0], sides[1]);
+        if w == 0 || ht == 0 {
+            return Err(corrupt(CODEC, "empty image"));
+        }
+        match rest {
+            [3, ones @ ..] if ones.iter().all(|&n| n == 1) => Ok((w, ht, 3)),
+            ones if ones.iter().all(|&n| n == 1) => Ok((w, ht, 1)),
+            _ => Err(unsupported(CODEC, format!("axes {:?}", self.axes))),
+        }
+    }
 }
 
 fn parse(bytes: &[u8]) -> Result<Header> {
@@ -35,7 +54,9 @@ fn parse(bytes: &[u8]) -> Result<Header> {
         let rest = String::from_utf8_lossy(&card[10..]);
         let value = rest.split('/').next().unwrap_or("").trim();
         let number = || {
+            // FITS also allows the Fortran exponent letter D
             value
+                .replace(['D', 'd'], "E")
                 .parse::<f64>()
                 .map_err(|_| corrupt(CODEC, format!("bad value for {key}")))
         };
@@ -74,15 +95,8 @@ pub fn decode_float(bytes: &[u8], options: &Options) -> Result<FloatImage> {
     if !matches!(h.bitpix, -32 | -64) {
         return decode(bytes, options).map(|image| FloatImage::from_image(&image));
     }
-    let (w, ht, planes) = match h.axes[..] {
-        [w, ht] => (w, ht, 1),
-        [w, ht, 3] => (w, ht, 3),
-        _ => return Err(unsupported(CODEC, format!("axes {:?}", h.axes))),
-    };
-    if w == 0 || ht == 0 {
-        return Err(corrupt(CODEC, "empty image"));
-    }
-    options.limits.check(w as u32, ht as u32, planes, 4)?;
+    let (w, ht, planes) = h.dimensions()?;
+    check_size(options, w, ht, planes, 4)?;
     let size = (-h.bitpix) as usize / 8;
     let data = bytes
         .get(h.data..h.data + w * ht * planes * size)
@@ -117,14 +131,7 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
     if matches!(h.bitpix, -32 | -64) {
         return decode_float(bytes, options)?.to_image(16);
     }
-    let (w, ht, planes) = match h.axes[..] {
-        [w, ht] => (w, ht, 1),
-        [w, ht, 3] => (w, ht, 3),
-        _ => return Err(unsupported(CODEC, format!("axes {:?}", h.axes))),
-    };
-    if w == 0 || ht == 0 {
-        return Err(corrupt(CODEC, "empty image"));
-    }
+    let (w, ht, planes) = h.dimensions()?;
     if matches!(h.bitpix, 32 | 64) && (h.bscale - 1.0).abs() <= f64::EPSILON {
         return decode_wide_integers(&h, bytes, (w, ht, planes), options);
     }
@@ -134,7 +141,7 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
             format!("BITPIX {} with BSCALE {}", h.bitpix, h.bscale),
         ));
     }
-    options.limits.check(w as u32, ht as u32, planes, 2)?;
+    check_size(options, w, ht, planes, 2)?;
     let width_bytes = h.bitpix as usize / 8;
     let data = bytes
         .get(h.data..h.data + w * ht * planes * width_bytes)
@@ -179,7 +186,7 @@ fn decode_wide_integers(h: &Header, bytes: &[u8], dims: (usize, usize, usize), o
             format!("BZERO {} with BITPIX {}", h.bzero, h.bitpix),
         ));
     }
-    options.limits.check(w as u32, ht as u32, planes, 2)?;
+    check_size(options, w, ht, planes, 2)?;
     let data = bytes
         .get(h.data..h.data + w * ht * planes * size)
         .ok_or_else(|| corrupt(CODEC, "truncated data"))?;

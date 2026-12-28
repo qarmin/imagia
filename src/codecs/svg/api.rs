@@ -374,7 +374,7 @@ fn describe(group: &tree::Group, parent: Transform) -> SvgElement {
 fn child_groups(group: &tree::Group) -> impl Iterator<Item = &tree::Group> {
     group.children.iter().filter_map(|n| match n {
         tree::Node::Group(g) => Some(g),
-        tree::Node::Path(_) => None,
+        tree::Node::Path(_) | tree::Node::Unpainted(_) => None,
     })
 }
 

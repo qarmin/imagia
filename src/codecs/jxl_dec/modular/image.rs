@@ -1,7 +1,6 @@
 //! Modular streams: header, tree, channel decoding, and the split of a frame's modular image into the global stream and group streams.
 
 use alloc::collections::BTreeMap;
-use std::collections::HashMap;
 
 use super::{
     ma::MaConfig,
@@ -11,6 +10,8 @@ use super::{
 use crate::{
     Error, Result,
     codecs::jxl_dec::bitreader::{BitReader, U32Dist},
+    collections::HashMap,
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";

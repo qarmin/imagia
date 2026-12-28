@@ -3,6 +3,9 @@
 const VAR_FUNCTION: &str = "var(";
 const CUSTOM_PREFIX: &str = "--";
 pub(super) const MAX_DEPTH: u32 = 8;
+/// References one property may follow, over all levels: values that refer to each other several times would multiply.
+pub(super) const MAX_LOOKUPS: u32 = 1 << 12;
+const MAX_LENGTH: usize = 1 << 20;
 
 pub(super) fn is_custom_property(name: &str) -> bool {
     name.starts_with(CUSTOM_PREFIX)
@@ -33,6 +36,9 @@ fn substitute_at(value: &str, lookup: &dyn Fn(&str) -> Option<String>, depth: u3
         };
         let resolved = lookup(name).or_else(|| fallback.and_then(|f| substitute_at(f, lookup, depth + 1)))?;
         out.push_str(resolved.trim());
+        if out.len() > MAX_LENGTH {
+            return None;
+        }
         rest = tail.strip_prefix(')')?;
     }
     out.push_str(rest);

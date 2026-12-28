@@ -1,11 +1,17 @@
 //! A conversion of 8-bit samples described by an ICC profile to 8-bit sRGB that is built once and then applied to any
 //! number of pixels with table lookups: per channel tables and a matrix for matrix/TRC profiles, one table for gray
-//! profiles, and a grid of colours interpolated between its nodes for profiles with lookup tables (RGB and CMYK).
+//! profiles, the CIE formula for L*a*b*, and a grid of colours interpolated between its nodes for profiles with lookup
+//! tables (RGB and CMYK).
 //! A PDF renderer converts every image and fill through one, so building costs once per profile.
 
 use alloc::sync::Arc;
 
-use super::{CMYK_CHANNELS, RenderingIntent, XYZ_D50_TO_SRGB, convert::Adjust, parse_with, srgb_encode};
+use super::{
+    CMYK_CHANNELS, RenderingIntent, XYZ_D50_TO_SRGB,
+    convert::Adjust,
+    lab::{D50, LabTables},
+    parse_with, srgb_encode,
+};
 use crate::{ColorType, Image, Result, prelude::*, sync::Mutex};
 
 const LEVELS: usize = 256;
@@ -15,12 +21,17 @@ const LINEAR_ONE: i32 = 1 << LINEAR_BITS;
 /// Nodes per input of the interpolated grid: 33^3 colours for RGB, 17^4 for CMYK.
 const RGB_SIDE: usize = 33;
 const CMYK_SIDE: usize = 17;
-const RGB_CHANNELS: usize = 3;
+pub(super) const RGB_CHANNELS: usize = 3;
 const GRID_BITS: u8 = 16;
 const GRID_MAX: f64 = 65535.0;
 /// Fraction bits of a node value (8-bit sRGB times 16) and of the position inside a cell.
 const NODE_BITS: u32 = 4;
 const CELL_BITS: u32 = 12;
+/// Room for the stride of an input (at most `CMYK_SIDE^3`) below its position in the sort key of a step.
+const STRIDE_BITS: u32 = 13;
+
+/// sRGB in fixed point; the fourth lane only makes it a vector of four.
+type Node = [i16; 4];
 
 enum Kind {
     /// The sRGB value of each gray level.
@@ -32,10 +43,12 @@ enum Kind {
         to_srgb: [[i32; RGB_CHANNELS]; RGB_CHANNELS],
         encode: Box<[u8]>,
     },
+    /// The CIE formula and the sRGB encoding of each fixed point linear value.
+    Lab { tables: Box<LabTables>, encode: Box<[u8]> },
     /// sRGB of `side^inputs` evenly spaced device colours (the first input changing slowest), in fixed point, and per
     /// input the offset of the cell each level falls in (scaled by the input's stride) and the position in it.
     Grid {
-        nodes: Vec<[i32; RGB_CHANNELS]>,
+        nodes: Vec<Node>,
         axes: Vec<[(u32, i32); LEVELS]>,
         strides: [u32; CMYK_CHANNELS],
     },
@@ -125,14 +138,11 @@ impl SrgbTransform {
                     )
                 })
             });
-            let encode = (0..=LINEAR_ONE)
-                .map(|i| (srgb_encode(f64::from(i) / f64::from(LINEAR_ONE)) * 255.0 + 0.5) as u8)
-                .collect();
             return Ok(Self {
                 kind: Kind::Matrix {
                     linear,
                     to_srgb,
-                    encode,
+                    encode: encode_table(),
                 },
                 channels: RGB_CHANNELS,
             });
@@ -147,10 +157,8 @@ impl SrgbTransform {
                 .into_iter()
                 .map(|xyz| {
                     let xyz = adjust.apply(xyz);
-                    core::array::from_fn(|i| {
-                        let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
-                        node_value(srgb_encode(linear))
-                    })
+                    let linear = XYZ_D50_TO_SRGB.map(|row| row.iter().zip(&xyz).map(|(m, v)| m * v).sum());
+                    node(linear.map(srgb_encode))
                 })
                 .collect()
         } else {
@@ -168,7 +176,7 @@ impl SrgbTransform {
                 .as_chunks::<RGB_CHANNELS>()
                 .0
                 .iter()
-                .map(|rgb| rgb.map(|v| node_value(f64::from(v) / GRID_MAX)))
+                .map(|rgb| node(rgb.map(|v| f64::from(v) / GRID_MAX)))
                 .collect()
         };
         Ok(Self {
@@ -178,26 +186,25 @@ impl SrgbTransform {
     }
 
     /// CIE L*a*b* (D50, the ICC 8-bit encoding: L* times 255 / 100, a* and b* plus 128) to sRGB, as an ICC profile
-    /// of the Lab colour space or a PDF `Lab` colour space describes samples.
+    /// of the Lab colour space describes samples.
     #[must_use]
     pub fn lab() -> Self {
-        let side = RGB_SIDE;
-        let level = |step: usize| step as f64 * (LEVELS - 1) as f64 / (side - 1) as f64;
-        let mut nodes = Vec::with_capacity(side * side * side);
-        for l in 0..side {
-            for a in 0..side {
-                for b in 0..side {
-                    let lab = [level(l) * 100.0 / 255.0, level(a) - 128.0, level(b) - 128.0];
-                    let xyz = lab_to_xyz_d50(lab);
-                    nodes.push(core::array::from_fn(|i| {
-                        let linear: f64 = XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(m, v)| m * v).sum();
-                        node_value(srgb_encode(linear))
-                    }));
-                }
-            }
-        }
+        Self::from_lab(LabTables::new(D50))
+    }
+
+    /// [`SrgbTransform::lab`] of a PDF `Lab` colour space, whose L*a*b* is relative to its own `WhitePoint` (XYZ). The
+    /// white is adapted to the one of sRGB (Bradford), so L* 100 without a* and b* is always white. An error when
+    /// `white` is no colour of a light.
+    pub fn lab_with_white_point(white: [f64; 3]) -> Result<Self> {
+        Ok(Self::from_lab(LabTables::with_white_of_file(white)?))
+    }
+
+    fn from_lab(tables: LabTables) -> Self {
         Self {
-            kind: grid(nodes, side, RGB_CHANNELS),
+            kind: Kind::Lab {
+                tables: Box::new(tables),
+                encode: encode_table(),
+            },
             channels: RGB_CHANNELS,
         }
     }
@@ -233,6 +240,12 @@ impl SrgbTransform {
                     }
                 }
             }
+            Kind::Lab { tables, encode } => {
+                for (lab, rgb) in pixels {
+                    let linear = tables.linear([lab[0], lab[1], lab[2]]);
+                    *rgb = linear.map(|v| encode[(v.clamp(0.0, 1.0) * LINEAR_ONE as f32 + 0.5) as usize]);
+                }
+            }
             Kind::Grid { nodes, axes, strides } => {
                 if self.channels == CMYK_CHANNELS {
                     grid_pixels::<CMYK_CHANNELS>(nodes, axes, strides, pixels);
@@ -256,14 +269,22 @@ impl SrgbTransform {
     }
 }
 
-/// A node of the grid from an sRGB value 0..1.
-fn node_value(srgb: f64) -> i32 {
-    (srgb * f64::from(255 << NODE_BITS)).round() as i32
+/// The 8-bit sRGB encoding of every fixed point linear value.
+fn encode_table() -> Box<[u8]> {
+    (0..=LINEAR_ONE)
+        .map(|i| (srgb_encode(f64::from(i) / f64::from(LINEAR_ONE)) * 255.0 + 0.5) as u8)
+        .collect()
+}
+
+/// A node of the grid from sRGB values 0..1.
+fn node(srgb: [f64; RGB_CHANNELS]) -> Node {
+    let [r, g, b] = srgb.map(|v| (v * f64::from(255 << NODE_BITS)).round() as i16);
+    [r, g, b, 0]
 }
 
 /// A grid of `side` nodes per input: per input and level the offset of the cell the level falls in (its stride times
 /// the lower node) and the position inside the cell.
-fn grid(nodes: Vec<[i32; RGB_CHANNELS]>, side: usize, inputs: usize) -> Kind {
+fn grid(nodes: Vec<Node>, side: usize, inputs: usize) -> Kind {
     let mut strides = [0; CMYK_CHANNELS];
     let axes = (0..inputs)
         .map(|axis| {
@@ -282,25 +303,9 @@ fn grid(nodes: Vec<[i32; RGB_CHANNELS]>, side: usize, inputs: usize) -> Kind {
     Kind::Grid { nodes, axes, strides }
 }
 
-/// CIE L*a*b* to XYZ relative to the D50 white of the ICC connection space.
-fn lab_to_xyz_d50([l, a, b]: [f64; 3]) -> [f64; 3] {
-    const WHITE: [f64; 3] = [0.9642, 1.0, 0.8249];
-    const EPSILON: f64 = 6.0 / 29.0;
-    let inverse = |t: f64| {
-        if t > EPSILON {
-            t * t * t
-        } else {
-            3.0 * EPSILON * EPSILON * (t - 4.0 / 29.0)
-        }
-    };
-    let fy = (l + 16.0) / 116.0;
-    let f = [fy + a / 500.0, fy, fy - b / 200.0];
-    core::array::from_fn(|i| WHITE[i] * inverse(f[i]))
-}
-
 /// Interpolates every pixel; a run of equal pixels (flat areas, fills) reuses the colour of the first.
 fn grid_pixels<'a, const N: usize>(
-    nodes: &[[i32; RGB_CHANNELS]],
+    nodes: &[Node],
     axes: &[[(u32, i32); LEVELS]],
     strides: &[u32; CMYK_CHANNELS],
     pixels: impl Iterator<Item = (&'a [u8], &'a mut [u8; RGB_CHANNELS])>,
@@ -322,38 +327,39 @@ fn grid_pixels<'a, const N: usize>(
 
 /// Simplex interpolation in a grid of `N` inputs (tetrahedral for three, five nodes for CMYK): from the lower corner
 /// of the cell, one step along each axis in the order of the largest position first.
+#[inline(always)]
 fn simplex<const N: usize>(
-    nodes: &[[i32; RGB_CHANNELS]],
+    nodes: &[Node],
     axes: &[[(u32, i32); LEVELS]],
     strides: &[u32; CMYK_CHANNELS],
     device: &[u8],
 ) -> [i32; RGB_CHANNELS] {
-    let mut base = 0;
-    let mut steps = [(0, 0); N];
+    let mut index = 0;
+    // position and stride in one number, so that ordering the steps needs no branches
+    let mut steps = [0_u32; N];
     for axis in 0..N {
         let (offset, position) = axes[axis][usize::from(device[axis])];
-        base += offset;
-        steps[axis] = (position, strides[axis]);
+        index += offset;
+        steps[axis] = (position as u32) << STRIDE_BITS | strides[axis];
     }
-    for i in 1..N {
-        let mut j = i;
-        while j > 0 && steps[j - 1].0 < steps[j].0 {
-            steps.swap(j - 1, j);
-            j -= 1;
+    for end in (1..N).rev() {
+        for i in 0..end {
+            (steps[i], steps[i + 1]) = (steps[i].max(steps[i + 1]), steps[i].min(steps[i + 1]));
         }
     }
-    let start = nodes[base as usize];
-    let mut previous = start;
-    let mut index = base;
-    let mut sum = [0; RGB_CHANNELS];
-    for (position, stride) in steps {
-        index += stride;
-        let next = nodes[index as usize];
-        for c in 0..RGB_CHANNELS {
-            sum[c] += position * (next[c] - previous[c]);
+    let mut sum = [1 << (CELL_BITS - 1); 4];
+    let mut add = |index: u32, weight: i32| {
+        for (sum, value) in sum.iter_mut().zip(nodes[index as usize]) {
+            *sum += weight * i32::from(value);
         }
-        previous = next;
+    };
+    let mut above = 1 << CELL_BITS;
+    for step in steps {
+        let position = (step >> STRIDE_BITS) as i32;
+        add(index, above - position);
+        above = position;
+        index += step & ((1 << STRIDE_BITS) - 1);
     }
-    let half = 1 << (CELL_BITS - 1);
-    core::array::from_fn(|c| start[c] + ((sum[c] + half) >> CELL_BITS))
+    add(index, above);
+    [sum[0], sum[1], sum[2]].map(|v| v >> CELL_BITS)
 }

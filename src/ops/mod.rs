@@ -38,13 +38,22 @@ pub fn downscale_box(image: &Image, factor: u32) -> Image {
         return image.clone();
     }
     let (w, h, c) = (image.width() as usize, image.height() as usize, image.channels());
-    let f = factor as usize;
+    let f = (factor as usize).min(w.max(h));
     let (ow, oh) = (w.div_ceil(f), h.div_ceil(f));
     let pixels = match image.pixels() {
         Pixels::U8(v) => Pixels::U8(box_means(v, (w, h, c), f)),
         Pixels::U16(v) => Pixels::U16(box_means(v, (w, h, c), f)),
     };
     Image::new(ow as u32, oh as u32, image.bits(), image.color(), pixels).unwrap_or_else(|_| image.clone())
+}
+
+#[cfg(feature = "resize")]
+fn sample_count(width: u32, height: u32, per_pixel: usize) -> crate::Result<usize> {
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(per_pixel))
+        .filter(|&n| isize::try_from(n).is_ok())
+        .ok_or_else(|| crate::Error::InvalidArgument("target size overflows".into()))
 }
 
 fn box_means<T: BoxSample>(samples: &[T], (w, h, c): (usize, usize, usize), f: usize) -> Vec<T> {

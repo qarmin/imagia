@@ -1043,7 +1043,6 @@ dependencies = [
  "paste",
  "rayon",
  "roxmltree",
- "simd-adler32",
  "skrifa",
  "spin",
  "static_assertions",

@@ -21,8 +21,13 @@ const PERCENT: f32 = 100.0;
 
 impl Extent {
     pub(super) fn of(props: &Props, name: &str, units: &Units) -> Self {
-        let Some(length) = props.get(name).and_then(|v| length_of(v.trim())) else {
+        let Some(text) = props.get(name) else {
             return Self::Auto;
+        };
+        let Some(length) = length_of(text) else {
+            return units
+                .text_against(text, units.font_size)
+                .map_or(Self::Auto, |v| Self::Px(v as f32));
         };
         match length.unit {
             LengthUnit::Em => Self::Em(length.number as f32),

@@ -185,3 +185,15 @@ fn gif_encode_thresholds_partial_alpha() {
     assert_eq!(rgba[3], 255);
     assert_eq!(rgba[7], 0);
 }
+
+#[test]
+fn positions_at_the_end_of_the_range_are_outside_the_canvas() {
+    let mut base = Image::filled_rgba8(2, 2, [1, 2, 3, 255]).unwrap();
+    let top = Image::filled_rgba8(2, 2, [9, 9, 9, 128]).unwrap();
+    let before = base.clone();
+    for (x, y) in [(i64::MAX, 0), (0, i64::MAX), (i64::MIN, 0), (0, i64::MIN)] {
+        base.paste(&top, x, y).unwrap();
+        base.blend_over(&top, x, y).unwrap();
+        assert_eq!(base, before);
+    }
+}

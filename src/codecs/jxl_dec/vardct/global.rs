@@ -10,6 +10,7 @@ use crate::{
     codecs::jxl_dec::{
         bitreader::BitReader, modular::ma::MaConfig, noise::NoiseParams, patches::Patches, splines::Splines,
     },
+    prelude::*,
 };
 
 /// Parameters of the LF global section that precede the global modular part of a `VarDCT` frame.

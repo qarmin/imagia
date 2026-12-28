@@ -5,7 +5,7 @@ use super::{
     entropy::Decoder,
     vardct::hf_dequant::SamplePlane,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 
@@ -219,6 +219,51 @@ pub(crate) fn blend_pixel(p: &PixelBlend, base: f32, new: f32, base_alpha: f32, 
     }
 }
 
+/// The part of a patch inside both the frame and the reference frame: its corner in each and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Region {
+    base: (usize, usize),
+    reference: (usize, usize),
+    width: usize,
+    height: usize,
+}
+
+impl PatchRef {
+    fn visible(&self, target: &PatchTarget, base: &SamplePlane, reference: &SamplePlane) -> Option<Region> {
+        let (x, from_x, width) = clip(target.x, self.x0, self.width, base.width, reference.width)?;
+        let (y, from_y, height) = clip(target.y, self.y0, self.height, base.height, reference.height)?;
+        Some(Region {
+            base: (x, y),
+            reference: (from_x, from_y),
+            width,
+            height,
+        })
+    }
+
+    /// Samples of one channel that all targets together change.
+    pub(crate) fn visible_area(&self, base: &SamplePlane, reference: &SamplePlane) -> u64 {
+        self.targets
+            .iter()
+            .filter_map(|target| self.visible(target, base, reference))
+            .map(|region| region.width as u64 * region.height as u64)
+            .fold(0, u64::saturating_add)
+    }
+}
+
+/// `length` samples from `from` on, placed at `at`, cut to both sides: the start in each and the length left.
+fn clip(at: i32, from: u32, length: u32, base: usize, reference: usize) -> Option<(usize, usize, usize)> {
+    let (at, from) = (i64::from(at), i64::from(from));
+    let skipped = (-at).max(0);
+    let end = i64::from(length).min(base as i64 - at).min(reference as i64 - from);
+    (skipped < end).then(|| {
+        (
+            (at + skipped) as usize,
+            (from + skipped) as usize,
+            (end - skipped) as usize,
+        )
+    })
+}
+
 /// Blends the patches of `patch_ref` taken from `reference` into `base`; both hold the colour channels first, then the extra channels, all at the frame size of their own frame. `alpha_premultiplied[i]` tells whether extra channel `i` is premultiplied alpha.
 pub(crate) fn apply_patch_ref(
     base: &mut [SamplePlane],
@@ -239,8 +284,6 @@ pub(crate) fn apply_patch_ref(
             if info.mode == PatchBlendMode::None {
                 continue;
             }
-            let (bw, bh) = (base[idx].width as i64, base[idx].height as i64);
-            let (rw, rh) = (reference[idx].width as i64, reference[idx].height as i64);
             let alpha_idx = info
                 .mode
                 .uses_alpha()
@@ -256,27 +299,20 @@ pub(crate) fn apply_patch_ref(
                     .and_then(|a| alpha_premultiplied.get(a - color_channels).copied())
                     .unwrap_or(false),
             };
-            let base_alpha: Option<Vec<f32>> = alpha_idx.filter(|&a| a != idx).map(|a| base[a].data.clone());
-            let new_alpha = alpha_idx.filter(|&a| a != idx).map(|a| &reference[a]);
-            let (tx, ty) = (target.x as i64, target.y as i64);
-            let (sx0, sy0) = (patch_ref.x0 as i64, patch_ref.y0 as i64);
-            let (pw, ph) = (patch_ref.width as i64, patch_ref.height as i64);
-            for dy in 0..ph {
-                let (by, sy) = (ty + dy, sy0 + dy);
-                if by < 0 || by >= bh || sy >= rh {
-                    continue;
-                }
-                for dx in 0..pw {
-                    let (bx, sx) = (tx + dx, sx0 + dx);
-                    if bx < 0 || bx >= bw || sx >= rw {
-                        continue;
-                    }
-                    let b_pos = by as usize * bw as usize + bx as usize;
-                    let s_pos = sy as usize * rw as usize + sx as usize;
-                    let ba = base_alpha.as_ref().map_or(0.0, |a| a[b_pos]);
-                    let na = new_alpha.map_or(0.0, |a| a.data.get(s_pos).copied().unwrap_or(0.0));
-                    let out = blend_pixel(&params, base[idx].data[b_pos], reference[idx].data[s_pos], ba, na);
-                    base[idx].data[b_pos] = out;
+            let Some(region) = patch_ref.visible(target, &base[idx], &reference[idx]) else {
+                continue;
+            };
+            let other_alpha = alpha_idx.filter(|&a| a != idx);
+            for dy in 0..region.height {
+                let to = (region.base.1 + dy) * base[idx].width + region.base.0;
+                let from = (region.reference.1 + dy) * reference[idx].width + region.reference.0;
+                for dx in 0..region.width {
+                    let (to, from) = (to + dx, from + dx);
+                    let alpha = |planes: &[SamplePlane], at: usize| {
+                        other_alpha.map_or(0.0, |a| planes[a].data.get(at).copied().unwrap_or(0.0))
+                    };
+                    let (old, new) = (base[idx].data[to], reference[idx].data[from]);
+                    base[idx].data[to] = blend_pixel(&params, old, new, alpha(base, to), alpha(reference, from));
                 }
             }
         }
@@ -330,6 +366,20 @@ mod tests {
         assert_eq!(base[0].data[3], 3.0);
         assert_eq!(base[0].data[2], 1.0);
         assert_eq!(base[0].data[4 + 3], 1.0);
+    }
+
+    #[test]
+    fn a_patch_far_larger_than_its_frames_ends_at_their_edges() {
+        let mut patch = one_target(PatchBlendMode::Add, -1, 2);
+        (patch.width, patch.height) = (u32::MAX, u32::MAX);
+        let mut base = vec![plane(5, 4, 1.0)];
+        let refp = plane(4, 3, 2.0);
+        assert_eq!(patch.visible_area(&base[0], &refp), 4);
+        apply_patch_ref(&mut base, &[refp], &patch, 1, &[]).unwrap();
+        let (rows, _) = base[0].data.as_chunks::<5>();
+        assert_eq!(rows[1], [1.0; 5]);
+        assert_eq!(rows[2], [3.0, 3.0, 1.0, 1.0, 1.0]);
+        assert_eq!(rows[3], [3.0, 3.0, 1.0, 1.0, 1.0]);
     }
 
     #[test]

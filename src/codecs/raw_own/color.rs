@@ -2,25 +2,15 @@
 //! colour temperature, forward matrices when the profile has them, Bradford adaptation otherwise.
 
 use super::{Calibration, RawMosaic, corrupt};
-use crate::Result;
+use crate::{
+    Result,
+    icc::{XYZ_D50_TO_SRGB, lab::BRADFORD},
+};
 
 pub(super) type Matrix = [[f64; 3]; 3];
 
 const D50_XY: [f64; 2] = [0.3457, 0.3585];
 const D50: [f64; 3] = [0.9642, 1.0, 0.8249];
-
-/// XYZ (D50) to linear sRGB, the Bradford adapted matrix of the sRGB primaries.
-const XYZ_D50_TO_SRGB: Matrix = [
-    [3.133_856_1, -1.616_866_7, -0.490_614_6],
-    [-0.978_768_4, 1.916_141_5, 0.033_454_0],
-    [0.071_945_3, -0.228_991_4, 1.405_242_7],
-];
-
-const BRADFORD: Matrix = [
-    [0.8951, 0.2664, -0.1614],
-    [-0.7502, 1.7135, 0.0367],
-    [0.0389, -0.0685, 1.0296],
-];
 
 fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
     let mut out = [[0.0; 3]; 3];
@@ -193,17 +183,45 @@ fn interpolate(list: &[(f64, &Calibration)], cct: f64) -> Option<Interpolated> {
     })
 }
 
+/// `AnalogBalance * CameraCalibration * ColorMatrix` at a colour temperature, with the parts it was made of.
+fn profile_at(mosaic: &RawMosaic, list: &[(f64, &Calibration)], cct: f64) -> Result<(Interpolated, Matrix)> {
+    let p = interpolate(list, cct).ok_or_else(|| corrupt("calibration matrices"))?;
+    let xyz_to_camera = multiply(&analog_balance(mosaic), &multiply(&p.calibration, &p.color));
+    Ok((p, xyz_to_camera))
+}
+
+fn analog_balance(mosaic: &RawMosaic) -> Matrix {
+    match mosaic.analog_balance.as_slice() {
+        [a, b, c] => diagonal([*a, *b, *c]),
+        _ => diagonal([1.0; 3]),
+    }
+}
+
+fn as_shot_white(mosaic: &RawMosaic) -> Option<[f64; 2]> {
+    mosaic.as_shot_white_xy.filter(|xy| xy[1] > 0.0)
+}
+
+/// The camera values of a neutral object: `AsShotNeutral`, or what the profile gives for `AsShotWhiteXY`, scaled to a
+/// largest value of 1.
+pub(super) fn camera_neutral(mosaic: &RawMosaic) -> Option<[f64; 3]> {
+    if let [a, b, c] = mosaic.as_shot_neutral.as_slice()
+        && *a > 0.0
+        && *b > 0.0
+        && *c > 0.0
+    {
+        return Some([*a, *b, *c]);
+    }
+    let white = as_shot_white(mosaic)?;
+    let (_, xyz_to_camera) = profile_at(mosaic, &ordered(&mosaic.calibrations), cct_of_xy(white)).ok()?;
+    let camera = apply(&xyz_to_camera, xy_to_xyz(white));
+    let highest = camera.iter().copied().fold(0.0, f64::max);
+    camera.iter().all(|&v| v > 0.0).then(|| camera.map(|v| v / highest))
+}
+
 /// The matrix from camera native samples (black subtracted, scaled to 0..1) to linear sRGB, with the as-shot white
 /// balance included.
 pub(super) fn camera_to_srgb(mosaic: &RawMosaic) -> Result<Matrix> {
-    let analog = match mosaic.analog_balance.as_slice() {
-        [a, b, c] => diagonal([*a, *b, *c]),
-        _ => diagonal([1.0; 3]),
-    };
-    let neutral = match mosaic.as_shot_neutral.as_slice() {
-        [a, b, c] if *a > 0.0 && *b > 0.0 && *c > 0.0 => Some([*a, *b, *c]),
-        _ => None,
-    };
+    let neutral = camera_neutral(mosaic);
     let list = ordered(&mosaic.calibrations);
     if list.is_empty() {
         let balance = diagonal(neutral.unwrap_or([1.0; 3]).map(|v| 1.0 / v));
@@ -212,20 +230,13 @@ pub(super) fn camera_to_srgb(mosaic: &RawMosaic) -> Result<Matrix> {
             None => balance,
         });
     }
-    let to_camera = |cct: f64| -> Option<(Interpolated, Matrix)> {
-        let p = interpolate(&list, cct)?;
-        let xyz_to_camera = multiply(&analog, &multiply(&p.calibration, &p.color));
-        Some((p, xyz_to_camera))
-    };
-    let (mut white_xy, mut cct) = match mosaic.as_shot_white_xy {
-        Some(xy) if xy[1] > 0.0 => (Some(xy), cct_of_xy(xy)),
-        _ => (None, 5000.0),
-    };
+    let mut white_xy = as_shot_white(mosaic);
+    let mut cct = white_xy.map_or(5000.0, cct_of_xy);
     if white_xy.is_none()
         && let Some(n) = neutral
     {
         for _ in 0..30 {
-            let (_, m) = to_camera(cct).ok_or_else(|| corrupt("calibration matrices"))?;
+            let (_, m) = profile_at(mosaic, &list, cct)?;
             let inverse = invert(&m).ok_or_else(|| corrupt("singular ColorMatrix"))?;
             let next = cct_of_xy(xyz_to_xy(apply(&inverse, n)));
             let done = (next - cct).abs() < 1.0;
@@ -234,14 +245,14 @@ pub(super) fn camera_to_srgb(mosaic: &RawMosaic) -> Result<Matrix> {
                 break;
             }
         }
-        let (_, m) = to_camera(cct).ok_or_else(|| corrupt("calibration matrices"))?;
+        let (_, m) = profile_at(mosaic, &list, cct)?;
         let inverse = invert(&m).ok_or_else(|| corrupt("singular ColorMatrix"))?;
         white_xy = Some(xyz_to_xy(apply(&inverse, n)));
     }
-    let (profile, xyz_to_camera) = to_camera(cct).ok_or_else(|| corrupt("calibration matrices"))?;
+    let (profile, xyz_to_camera) = profile_at(mosaic, &list, cct)?;
     let camera_to_xyz = if let (Some(forward), Some(n)) = (profile.forward, neutral) {
-        let reference =
-            invert(&multiply(&analog, &profile.calibration)).ok_or_else(|| corrupt("singular CameraCalibration"))?;
+        let reference = invert(&multiply(&analog_balance(mosaic), &profile.calibration))
+            .ok_or_else(|| corrupt("singular CameraCalibration"))?;
         let reference_neutral = apply(&reference, n);
         let d = diagonal(reference_neutral.map(|v| if v.abs() < 1e-9 { 1.0 } else { 1.0 / v }));
         multiply(&forward, &multiply(&d, &reference))

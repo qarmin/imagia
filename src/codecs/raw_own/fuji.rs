@@ -25,7 +25,7 @@ const PATTERN: u16 = 0x0131;
 const OLD_WB: u16 = 0x2FF0;
 
 fn be32(b: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
+    Some(u32::from_be_bytes(crate::slices::part(b, at, 4)?.try_into().ok()?) as usize)
 }
 
 fn be16_pair(v: &[u8]) -> Option<(u32, u32)> {
@@ -293,7 +293,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         default_scale: [1.0, 1.0],
     };
     if phase_unknown {
-        choose_red_and_blue(&mut mosaic, preview(bytes))?;
+        choose_red_and_blue(&mut mosaic, preview(bytes), options.limits)?;
     }
     Ok(mosaic)
 }
@@ -322,11 +322,11 @@ fn bayer_by_green_sites(s: &Section) -> Cfa {
 }
 
 /// Swaps red and blue when that brings the sensor colours closer to the embedded JPEG's.
-fn choose_red_and_blue(mosaic: &mut RawMosaic, jpeg: Option<&[u8]>) -> Result<()> {
+fn choose_red_and_blue(mosaic: &mut RawMosaic, jpeg: Option<&[u8]>, limits: crate::Limits) -> Result<()> {
     let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let jpeg = jpeg.ok_or_else(|| unsupported("RAF without a colour pattern record or a preview"))?;
     let error = |m: &RawMosaic| {
-        super::preview_fit::colour_error(m, jpeg, &identity)
+        super::preview_fit::colour_error(m, jpeg, &identity, limits)
             .ok_or_else(|| unsupported("RAF without a colour pattern record: the preview does not match"))
     };
     let as_guessed = error(mosaic)?;

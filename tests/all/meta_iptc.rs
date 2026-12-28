@@ -225,3 +225,55 @@ fn edit_iptc_changes_and_adds_the_png_text_chunk() {
     assert_eq!(edited.windows(21).filter(|w| *w == b"Raw profile type iptc").count(), 1);
     assert_eq!(imagia::read_iptc(&edited).unwrap().unwrap().get("City"), ["Gdynia"]);
 }
+
+#[test]
+fn latin_1_texts_become_utf_8_together_with_the_character_set() {
+    let mut block = b"\x1C\x02\x5A\x00\x04K\xF6ln".to_vec();
+    block.extend_from_slice(b"\x1C\x02\xCA\x00\x02\xFF\xD8");
+    let mut iptc = Iptc::parse(&block).unwrap();
+    assert_eq!(iptc.get("City"), ["Köln"]);
+    iptc.set("Headline", &["zażółć"]).unwrap();
+    let back = Iptc::parse(&iptc.to_bytes()).unwrap();
+    let data = |record, number| {
+        let found = back
+            .datasets()
+            .iter()
+            .find(|d| (d.record, d.number) == (record, number));
+        found.unwrap().data.clone()
+    };
+    assert_eq!(data(1, 90), b"\x1B%G");
+    assert_eq!(data(2, 90), "Köln".as_bytes());
+    assert_eq!(data(2, 105), "zażółć".as_bytes());
+    assert_eq!(data(2, 202), [0xFF, 0xD8], "the preview is not a text");
+}
+
+#[test]
+fn zeros_that_pad_the_block_to_32_bit_words_are_ignored() {
+    let block = b"\x1C\x02\x5A\x00\x04City\0\0\0";
+    let iptc = Iptc::parse(block).unwrap();
+    assert_eq!(iptc.get("City"), ["City"]);
+    assert_eq!(iptc.to_bytes(), &block[..9]);
+    Iptc::parse(b"\x1C\x02\x5A\x00\x04City\0x").unwrap_err();
+}
+
+#[test]
+fn photoshop_resources_of_other_programs_are_kept() {
+    let iptc = b"\x1C\x02\x5A\x00\x03Old";
+    let resources = [
+        &b"Photoshop 3.0\0MeSa\x1B\x58\0\0\0\0\0\x02ab"[..],
+        b"8BIM\x04\x04\0\0\0\0\0\x08",
+        iptc,
+        b"8BIM\x04\x0B\0\0\0\0\0\x03url",
+    ]
+    .concat();
+    let mut segment = vec![0xFF, 0xED];
+    segment.extend_from_slice(&((resources.len() + 2) as u16).to_be_bytes());
+    segment.extend_from_slice(&resources);
+    let plain = jpeg();
+    let file = [&plain[..2], &segment, &plain[2..]].concat();
+    assert_eq!(read_iptc(&file).unwrap().unwrap().get("City"), ["Old"]);
+    let edited = edit_iptc(&file, |i| i.set("City", &["New"])).unwrap();
+    assert_eq!(read_iptc(&edited).unwrap().unwrap().get("City"), ["New"]);
+    assert!(edited.windows(14).any(|w| w == b"MeSa\x1B\x58\0\0\0\0\0\x02ab"));
+    assert!(edited.windows(3).any(|w| w == b"url"));
+}

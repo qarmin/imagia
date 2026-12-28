@@ -18,7 +18,6 @@ use super::{
 use crate::{
     Result,
     codecs::svg::{
-        attr::length_list,
         build::{self, Builder, Scope},
         props::Props,
         raster::Transform,
@@ -140,8 +139,8 @@ impl<'a> Builder<'a> {
         let text_length = frame
             .node
             .attribute("textLength")
-            .and_then(length_of)
-            .map(|l| frame.scope.units().resolve(l, Axis::X) as f32)
+            .and_then(|v| frame.scope.units().text(v, Axis::X))
+            .map(|v| v as f32)
             .filter(|n| *n >= 0.0);
         let length_adjust = match own_or_parent("lengthAdjust") {
             Some("spacingAndGlyphs") => LengthAdjust::SpacingAndGlyphs,
@@ -186,12 +185,7 @@ impl<'a> Builder<'a> {
     fn list_of(frame: &Frame<'a>, name: &str, axis: Axis) -> Option<Vec<f32>> {
         let text = frame.node.attribute(name)?;
         let units: Units = frame.scope.units();
-        Some(
-            length_list(text)
-                .flatten()
-                .map(|l| units.resolve(l, axis) as f32)
-                .collect(),
-        )
+        Some(units.list(text, axis).flatten().map(|v| v as f32).collect())
     }
 
     fn positions(walk: &Walk<'_, 'a>) -> Vec<CharPosition> {

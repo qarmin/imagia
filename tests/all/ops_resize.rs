@@ -1,7 +1,7 @@
 //! Premultiplied alpha, fractional source boxes and the extra resampling filters of `Image::resize`.
 #![cfg(feature = "resize")]
 #![allow(clippy::unwrap_used)]
-use imagia::{ColorType, Image, ops::Filter};
+use imagia::{ColorType, FloatImage, Image, Pixels, ops::Filter};
 
 #[test]
 fn transparent_pixels_do_not_bleed_their_colour() {
@@ -174,4 +174,36 @@ fn downscale_box_averages_every_block_and_cuts_the_edge_blocks() {
             );
         }
     }
+}
+
+#[test]
+fn pictures_below_8_bits_resize_within_their_range() {
+    // a hard edge makes Lanczos overshoot above the largest sample
+    let edge: Vec<u8> = (0..16 * 16).map(|i| if i % 16 < 8 { 0 } else { 15 }).collect();
+    let image = Image::new(16, 16, 4, ColorType::Gray, Pixels::U8(edge)).unwrap();
+    let large = image.resize(40, 40, Filter::Lanczos3).unwrap();
+    assert_eq!(large.bits(), 4);
+    let row = &large.as_u8().unwrap()[20 * 40..21 * 40];
+    assert_eq!((row[0], row[39]), (0, 15));
+    assert!(row.iter().all(|&v| v <= 15));
+}
+
+#[test]
+fn alpha_below_8_bits_is_a_full_range_alpha() {
+    let opaque = [3u8, 9, 15, 15].repeat(64);
+    let image = Image::new(8, 8, 4, ColorType::Rgba, Pixels::U8(opaque)).unwrap();
+    for filter in [Filter::Box, Filter::Lanczos3] {
+        let small = image.resize(3, 3, filter).unwrap();
+        for px in small.as_u8().unwrap().chunks(4) {
+            assert_eq!(px, [3, 9, 15, 15], "{filter:?}");
+        }
+    }
+}
+
+#[test]
+fn target_sizes_that_overflow_are_refused() {
+    let image = Image::from_u8(1, 1, ColorType::Rgba, vec![1, 2, 3, 4]).unwrap();
+    image.resize(u32::MAX, u32::MAX, Filter::Nearest).unwrap_err();
+    let float = FloatImage::new(1, 1, ColorType::Rgba, vec![0.5; 4]).unwrap();
+    float.resize(u32::MAX, u32::MAX, Filter::Nearest).unwrap_err();
 }

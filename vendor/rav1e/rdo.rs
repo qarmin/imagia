@@ -2294,6 +2294,7 @@ pub fn rdo_loop_decision<T: Pixel, W: Writer>(
       &tileblocks_subset.as_const(),
       crop_w,
       crop_h,
+      1,
     );
 
     // Deblock the contents of our reconstruction copy.
@@ -2311,6 +2312,7 @@ pub fn rdo_loop_decision<T: Pixel, W: Writer>(
         crop_h,
         fi.sequence.bit_depth,
         planes,
+        1,
       );
     }
   }

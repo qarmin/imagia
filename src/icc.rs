@@ -10,6 +10,7 @@ use crate::{ColorType, Error, Image, Result, prelude::*};
 
 mod b2a;
 mod convert;
+pub(crate) mod lab;
 mod lut;
 mod space;
 mod transform;
@@ -23,7 +24,7 @@ const CODEC: &str = "icc";
 const CMYK_CHANNELS: usize = 4;
 
 /// XYZ (D50) to linear sRGB, the inverse of the Bradford-adapted sRGB colorants.
-const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
+pub(crate) const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
     [3.133_856_1, -1.616_866_7, -0.490_614_6],
     [-0.978_768_4, 1.916_141_5, 0.033_454_0],
     [0.071_945_3, -0.228_991_4, 1.405_242_7],
@@ -96,7 +97,7 @@ struct Profile {
 }
 
 fn be32(d: &[u8], at: usize) -> Result<u32> {
-    d.get(at..at + 4)
+    crate::slices::part(d, at, 4)
         .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated profile").with_kind(crate::ErrorKind::Truncated))
 }
@@ -182,14 +183,16 @@ fn curve(d: &[u8]) -> Result<Curve> {
 /// A profile without the chosen table falls back to the perceptual one, then to the relative colorimetric one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RenderingIntent {
+    /// The black that version 4 profiles define for their perceptual tables is mapped to the black of the other profile.
     #[default]
     Perceptual,
     RelativeColorimetric,
     Saturation,
-    /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent).
+    /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent and for display
+    /// profiles before version 4).
     AbsoluteColorimetric,
     /// The relative colorimetric tables with black point compensation: the XYZ range between the black of the source and the
-    /// black of the target (the device black seen through the lookup table, zero for matrix profiles) is mapped linearly.
+    /// black of the target (the darkest colour of the device seen through the lookup table, zero for matrix profiles) is mapped linearly.
     RelativeColorimetricBlackPoint,
 }
 

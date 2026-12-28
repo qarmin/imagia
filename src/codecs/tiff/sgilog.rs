@@ -324,7 +324,7 @@ pub(super) fn decode(ifd: &Ifd, bytes: &[u8], (width, height): (usize, usize), p
         let rows_per_strip = (ifd.int_or(278, height as u64).min(height as u64) as usize).max(1);
         (width, rows_per_strip, 273, 279)
     };
-    if block_width * block_height > (width * height).max(1 << 20) * 4 {
+    if block_width as u64 * block_height as u64 > (width as u64 * height as u64).max(1 << 20) * 4 {
         return Err(corrupt("SGILog tiles far larger than the image"));
     }
     let offsets = ifd.ints(offset_tag).ok_or_else(|| corrupt("no block offsets"))?;

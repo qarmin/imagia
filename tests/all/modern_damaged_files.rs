@@ -49,8 +49,10 @@ fn damage_file(name: &str, bytes: &[u8], problems: &mut Vec<String>) {
     }
 }
 
-#[test]
-fn damaged_committed_modern_files_never_panic() {
+/// Parts of the files with a test each, because one test for all runs into the time limit of the emulated ARM build.
+const PARTS: usize = 3;
+
+fn damaged_committed_files_never_panic(part: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for dir in DIRS {
@@ -67,7 +69,9 @@ fn damaged_committed_modern_files_never_panic() {
         }
     }
     eprintln!("{} files", files.len());
-    assert!(!files.is_empty());
+    assert!(files.len() >= PARTS);
+    files.sort();
+    let files: Vec<_> = files.into_iter().skip(part).step_by(PARTS).collect();
     let problems = crate::par::for_each(&files, |(name, bytes), problems| damage_file(name, bytes, problems));
     assert!(
         problems.is_empty(),
@@ -75,6 +79,21 @@ fn damaged_committed_modern_files_never_panic() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+#[test]
+fn damaged_committed_modern_files_never_panic_part_0() {
+    damaged_committed_files_never_panic(0);
+}
+
+#[test]
+fn damaged_committed_modern_files_never_panic_part_1() {
+    damaged_committed_files_never_panic(1);
+}
+
+#[test]
+fn damaged_committed_modern_files_never_panic_part_2() {
+    damaged_committed_files_never_panic(2);
 }
 
 #[test]

@@ -1,12 +1,13 @@
 //! Radiance HDR (RGBE, `#?RADIANCE`): flat, old and new run-length scanlines in any of the eight orientations. The
 //! radiance is converted to 16-bit RGB as stored: clamped to 0..1 and scaled, without gamma or tone mapping (as
-//! `ImageMagick` does).
-//! `32-bit_rle_rgbe` and `32-bit_rle_xyze` (converted to RGB with Radiance's primaries).
+//! `ImageMagick` does). `32-bit_rle_xyze` pixels are converted to RGB with Radiance's primaries.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Result, prelude::*};
 
 const CODEC: &str = "hdr";
+/// Depth of the integer picture [`decode`] gives.
+const INTEGER_BITS: u8 = 16;
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
@@ -67,14 +68,15 @@ fn read_scanline(bytes: &[u8], at: &mut usize, width: usize, out: &mut [[u8; 4]]
         let p = bytes.get(*at..*at + 4).ok_or_else(truncated)?;
         *at += 4;
         if p[..3] == [1, 1, 1] {
-            let run = usize::from(p[3]) << shift;
-            if x == 0 || x + run > width {
+            // every further run pixel in a row holds the next higher byte of the count
+            let run = usize::from(p[3]).checked_shl(shift).unwrap_or(0);
+            if x == 0 || run > width - x {
                 return Err(corrupt("bad old-style run"));
             }
             let previous = out[x - 1];
             out[x..x + run].fill(previous);
             x += run;
-            shift += 8;
+            shift = shift.saturating_add(8);
         } else {
             out[x] = [p[0], p[1], p[2], p[3]];
             x += 1;
@@ -92,11 +94,98 @@ const XYZ_TO_RGB: [[f32; 3]; 3] = [
     [0.074724, -0.251940, 1.177215],
 ];
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    decode_float(bytes, options)?.to_image(16)
+/// Where the stored scanlines go: along rows (`Y` first) or columns (`X` first), each axis possibly reversed.
+struct Layout {
+    width: usize,
+    height: usize,
+    columns: bool,
+    flip_x: bool,
+    flip_y: bool,
 }
 
-pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+impl Layout {
+    fn parse(line: &[u8]) -> Result<Self> {
+        let text = core::str::from_utf8(line).map_err(|_| corrupt("bad resolution line"))?;
+        let parts: Vec<&str> = text.split_whitespace().collect();
+        let [first, a, second, b] = parts[..] else {
+            return Err(corrupt("bad resolution line"));
+        };
+        let columns = match (first, second) {
+            ("+Y" | "-Y", "+X" | "-X") => false,
+            ("+X" | "-X", "+Y" | "-Y") => true,
+            _ => return Err(corrupt("bad axes in the resolution line")),
+        };
+        let ((x, width), (y, height)) = if columns {
+            ((first, a), (second, b))
+        } else {
+            ((second, b), (first, a))
+        };
+        let side = |text: &str, what| text.parse::<u32>().map_err(|_| corrupt(what));
+        let layout = Self {
+            width: side(width, "bad width")? as usize,
+            height: side(height, "bad height")? as usize,
+            columns,
+            flip_x: x == "-X",
+            flip_y: y == "+Y",
+        };
+        if layout.width == 0 || layout.height == 0 {
+            return Err(corrupt("empty image"));
+        }
+        Ok(layout)
+    }
+
+    const fn scanline_len(&self) -> usize {
+        if self.columns { self.height } else { self.width }
+    }
+
+    /// Index in the top-down picture of the first pixel of scanline `line`, and the distance to the next one.
+    const fn placement(&self, line: usize) -> (usize, isize) {
+        let (x, y) = if self.columns { (line, 0) } else { (0, line) };
+        let x = if self.flip_x { self.width - 1 - x } else { x };
+        let y = if self.flip_y { self.height - 1 - y } else { y };
+        let (forward, reversed) = if self.columns {
+            (self.width as isize, self.flip_y)
+        } else {
+            (1, self.flip_x)
+        };
+        (y * self.width + x, if reversed { -forward } else { forward })
+    }
+
+    /// Reports the rows of a picture cut after `lines` scanlines; whole rows are missing only when scanlines are rows.
+    fn record_cut(&self, lines: usize) {
+        if self.columns {
+            crate::report::record_rows(0, self.height);
+        } else if self.flip_y {
+            crate::report::record_rows_from_bottom(lines, self.height);
+        } else {
+            crate::report::record_rows(lines, self.height);
+        }
+    }
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    decode_float(bytes, options)?.to_image(INTEGER_BITS)
+}
+
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let Header { layout, .. } = parse_header(bytes)?;
+    Ok(crate::Info {
+        format: crate::Format::Hdr,
+        width: layout.width as u32,
+        height: layout.height as u32,
+        bits: INTEGER_BITS,
+        channels: ColorType::Rgb.channels(),
+    })
+}
+
+struct Header {
+    layout: Layout,
+    xyze: bool,
+    data: usize,
+}
+
+fn parse_header(bytes: &[u8]) -> Result<Header> {
     if !is_hdr(bytes) {
         return Err(corrupt("not a Radiance file").with_kind(crate::ErrorKind::BadHeader));
     }
@@ -117,32 +206,26 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             }
         }
     }
-    let resolution = line(bytes, &mut at).ok_or_else(|| corrupt("missing resolution"))?;
-    let text = core::str::from_utf8(resolution).map_err(|_| corrupt("bad resolution line"))?;
-    let parts: Vec<&str> = text.split_whitespace().collect();
-    let [first, a, second, b] = parts[..] else {
-        return Err(corrupt("bad resolution line"));
-    };
-    if !first.ends_with('Y') || !second.ends_with('X') {
-        return Err(Error::unsupported(CODEC, "column-major scanlines"));
-    }
-    let (height, width): (usize, usize) = (
-        a.parse().map_err(|_| corrupt("bad height"))?,
-        b.parse().map_err(|_| corrupt("bad width"))?,
-    );
-    if width == 0 || height == 0 {
-        return Err(corrupt("empty image"));
-    }
+    let layout = Layout::parse(line(bytes, &mut at).ok_or_else(|| corrupt("missing resolution"))?)?;
+    Ok(Header { layout, xyze, data: at })
+}
+
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    let Header {
+        layout,
+        xyze,
+        data: mut at,
+    } = parse_header(bytes)?;
+    let (width, height) = (layout.width, layout.height);
     options.limits.check(width as u32, height as u32, 3, 2)?;
-    let (flip_y, flip_x) = (first.starts_with('+'), second.starts_with('-'));
     let mut pixels = vec![[0u8; 4]; width * height];
-    for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
-        if let Err(error) = read_scanline(bytes, &mut at, width, row) {
-            if !options.partial || y == 0 {
+    for (n, scanline) in pixels.chunks_exact_mut(layout.scanline_len()).enumerate() {
+        if let Err(error) = read_scanline(bytes, &mut at, layout.scanline_len(), scanline) {
+            if !options.partial || n == 0 {
                 return Err(error);
             }
-            row.fill([0; 4]);
-            crate::report::record_rows(y, height);
+            scanline.fill([0; 4]);
+            layout.record_cut(n);
             break;
         }
     }
@@ -151,15 +234,11 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     }
     let scales: [f32; 256] = core::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];
-    for y in 0..height {
-        for x in 0..width {
-            let rgbe = pixels[y * width + x];
+    for (n, scanline) in pixels.chunks_exact(layout.scanline_len()).enumerate() {
+        let (first, step) = layout.placement(n);
+        for (at, rgbe) in scanline.iter().enumerate() {
             let scale = scales[usize::from(rgbe[3])];
-            let (dx, dy) = (
-                if flip_x { width - 1 - x } else { x },
-                if flip_y { height - 1 - y } else { y },
-            );
-            let dest = &mut out[(dy * width + dx) * 3..][..3];
+            let dest = &mut out[first.wrapping_add_signed(at as isize * step) * 3..][..3];
             for c in 0..3 {
                 dest[c] = f32::from(rgbe[c]) * scale;
             }
@@ -174,14 +253,20 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     FloatImage::new(width as u32, height as u32, ColorType::Rgb, out)
 }
 
+/// Largest value RGBE can hold: mantissa 255 with the exponent byte 255.
+const MAX_RGBE: f32 = 255.0 * f32::from_bits((255 - 136 + 127) << 23);
+
+/// Negative values and NaN become 0, values above [`MAX_RGBE`] (infinity too) are clamped to it.
 fn to_rgbe(rgb: [f32; 3]) -> [u8; 4] {
+    let rgb = rgb.map(|v| if v > 0.0 { v.min(MAX_RGBE) } else { 0.0 });
     let max = rgb[0].max(rgb[1]).max(rgb[2]);
     if max < 1e-32 {
         return [0; 4];
     }
-    let exponent = max.log2().floor() as i32 + 1;
-    let scale = 256.0 / f32::from_bits(((exponent + 127) as u32) << 23);
-    let byte = |v: f32| (v * scale).clamp(0.0, 255.0) as u8;
+    // the unbiased exponent bits plus one, as `frexp` gives it
+    let exponent = (max.to_bits() >> 23) as i32 - 126;
+    let scale = f32::from_bits(((8 - exponent + 127) as u32) << 23);
+    let byte = |v: f32| (v * scale) as u8;
     [byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), (exponent + 128) as u8]
 }
 

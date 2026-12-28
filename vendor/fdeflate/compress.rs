@@ -1,4 +1,4 @@
-use simd_adler32::Adler32;
+use crate::adler32::Adler32;
 // Only a `Vec<u8>` is ever written to; this stands in for `std::io::Write` so the crate builds without `std`.
 mod io {
     use alloc::vec::Vec;

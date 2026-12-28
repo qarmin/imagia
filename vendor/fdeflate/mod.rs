@@ -1,5 +1,6 @@
 // Vendored from fdeflate 0.3.7 (MIT OR Apache-2.0, see LICENSE-MIT and LICENSE-APACHE) so it builds without `std`:
-// `StoredOnlyCompressor`, the `std::io` writer generics and the tests were removed.
+// `StoredOnlyCompressor`, the `std::io` writer generics and the tests were removed, the checksum is
+// `crate::adler32` instead of `simd-adler32` (which has no run time detection without `std`).
 #![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
 
 //! A fast deflate implementation.

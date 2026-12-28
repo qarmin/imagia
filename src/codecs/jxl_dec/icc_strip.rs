@@ -5,7 +5,7 @@ use super::{
     headers::{ImageHeader, colour_space},
     icc,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const SIGNATURE: [u8; 2] = [0xFF, 0x0A];
 

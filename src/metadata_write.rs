@@ -1,12 +1,17 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF, and JPEG XL, where the ICC profile is written into the codestream header), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF, and JPEG XL, where the ICC profile is written into the codestream header, and `OpenEXR` without ICC), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
-use crate::{Error, Format, Metadata, Result, prelude::*};
+use crate::{
+    Error, Format, Metadata, Result,
+    metadata::big_tiff::{TAG_ICC, TAG_XMP},
+    prelude::*,
+};
 
 pub(crate) mod big_tiff;
 
 const CODEC: &str = "metadata";
 const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const XMP_EXTENSION_JPEG: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 const ICC_JPEG: &[u8] = b"ICC_PROFILE\0";
 const MAX_SEGMENT: usize = 65533;
 
@@ -21,6 +26,7 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         Format::Tiff => with_iptc(tiff(bytes, meta)?, meta),
         Format::Jxl => jxl(bytes, meta),
         Format::Jpeg2000 | Format::Htj2k => jp2(bytes, meta),
+        Format::Exr => exr(bytes, meta),
         #[cfg(any(feature = "heif", feature = "avif"))]
         Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
         other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
@@ -29,10 +35,22 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
 
 /// ICC in the `colr` box, EXIF, XMP and IPTC in `uuid` boxes.
 fn jp2(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    let mut out = match &meta.icc {
+    let out = match &meta.icc {
         Some(profile) => crate::meta::set_jp2_icc(bytes, profile)?,
         None => bytes.to_vec(),
     };
+    with_iptc(with_exif_and_xmp(out, meta)?, meta)
+}
+
+/// EXIF and XMP in header attributes.
+fn exr(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if meta.icc.is_some() {
+        return Err(Error::unsupported(CODEC, "ICC profiles in OpenEXR files"));
+    }
+    with_exif_and_xmp(bytes.to_vec(), meta)
+}
+
+fn with_exif_and_xmp(mut out: Vec<u8>, meta: &Metadata) -> Result<Vec<u8>> {
     if let Some(raw) = &meta.exif {
         let exif = crate::meta::Exif::parse(raw)?;
         out = crate::meta::edit_exif(&out, |block| {
@@ -49,7 +67,7 @@ fn jp2(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         })?
         .into_owned();
     }
-    with_iptc(out, meta)
+    Ok(out)
 }
 
 fn corrupt(m: &str) -> Error {
@@ -108,7 +126,9 @@ fn jpeg(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
             .ok_or_else(|| corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated))?;
         let body = &segment[4..];
         let replaced = (marker == 0xE1 && meta.exif.is_some() && body.starts_with(b"Exif\0\0"))
-            || (marker == 0xE1 && meta.xmp.is_some() && body.starts_with(XMP_JPEG))
+            || (marker == 0xE1
+                && meta.xmp.is_some()
+                && (body.starts_with(XMP_JPEG) || body.starts_with(XMP_EXTENSION_JPEG)))
             || (marker == 0xE2 && meta.icc.is_some() && body.starts_with(ICC_JPEG));
         if !replaced {
             kept.push(segment);
@@ -143,6 +163,7 @@ fn jpeg(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         out.extend_from_slice(segment);
     }
     out.extend_from_slice(&bytes[scan_start..]);
+    crate::meta::mpf::follow_moved_pictures(bytes, &mut out);
     Ok(out)
 }
 
@@ -161,11 +182,15 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     }
     let mut chunks: Vec<([u8; 4], &[u8])> = Vec::new();
     let mut at = 12;
+    let riff_end = (u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize).saturating_add(8);
     while let Some(head) = bytes.get(at..at + 8) {
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let body = bytes
-            .get(at + 8..at + 8 + len)
-            .ok_or_else(|| corrupt("truncated chunk").with_kind(crate::ErrorKind::Truncated))?;
+        let body = crate::slices::part(bytes, at + 8, len);
+        let is_tag = head[..4].iter().all(|b| (b' '..=b'~').contains(b));
+        if at >= riff_end && (body.is_none() || !is_tag) {
+            break;
+        }
+        let body = body.ok_or_else(|| corrupt("truncated chunk").with_kind(crate::ErrorKind::Truncated))?;
         chunks.push(([head[0], head[1], head[2], head[3]], body));
         at += 8 + len + (len & 1);
     }
@@ -177,6 +202,9 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         }
         Some((kind, body)) if kind == b"VP8L" || kind == b"VP8 " => {
             let info = crate::info(bytes)?;
+            if info.width == 0 || info.height == 0 {
+                return Err(corrupt("empty image"));
+            }
             let alpha = kind == b"VP8L" && body.get(4).is_some_and(|b| b & 0x10 != 0);
             let mut v = vec![if alpha { 0x10 } else { 0 }, 0, 0, 0];
             v.extend_from_slice(&(info.width - 1).to_le_bytes()[..3]);
@@ -205,9 +233,7 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         push_chunk(&mut body, b"ICCP", icc);
     }
     for (kind, data) in &chunks {
-        if kind != b"ICCP" {
-            push_chunk(&mut body, kind, data);
-        }
+        push_chunk(&mut body, kind, data);
     }
     if let Some(exif) = &meta.exif {
         push_chunk(&mut body, b"EXIF", exif);
@@ -218,6 +244,7 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     let mut out = b"RIFF".to_vec();
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(&body);
+    out.extend_from_slice(bytes.get(at..).unwrap_or_default());
     Ok(out)
 }
 
@@ -265,7 +292,7 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     for i in 0..count {
         let at = ifd + 2 + i * 12;
         let tag = u16_at(at)?;
-        let replaced = (tag == 34675 && meta.icc.is_some()) || (tag == 700 && meta.xmp.is_some());
+        let replaced = (tag == TAG_ICC && meta.icc.is_some()) || (tag == TAG_XMP && meta.xmp.is_some());
         if !replaced {
             let mut rest = [0u8; 10];
             rest.copy_from_slice(
@@ -278,11 +305,16 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     }
     let mut out = bytes.to_vec();
     if let Some(exif) = &meta.exif {
-        let exif_entries = append_exif(&mut out, exif, little)?;
+        let mut exif_entries = append_exif(&mut out, exif, little)?;
+        exif_entries.retain(|&(tag, _)| {
+            !(crate::meta::describes_image(tag)
+                || tag == TAG_ICC && meta.icc.is_some()
+                || tag == TAG_XMP && meta.xmp.is_some())
+        });
         entries.retain(|e| !exif_entries.iter().any(|x| x.0 == e.0));
         entries.extend(exif_entries);
     }
-    for (tag, kind, data) in [(34675u16, 7u16, &meta.icc), (700, 1, &meta.xmp)] {
+    for (tag, kind, data) in [(TAG_ICC, 7u16, &meta.icc), (TAG_XMP, 1, &meta.xmp)] {
         let Some(data) = data else { continue };
         let mut rest = [0u8; 10];
         rest[..2].copy_from_slice(&put16(kind));
@@ -313,7 +345,7 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
 fn tiff_type_size(kind: u16) -> usize {
     match kind {
         3 | 8 => 2,
-        4 | 9 | 11 => 4,
+        4 | 9 | 11 | 13 => 4,
         5 | 10 | 12 => 8,
         _ => 1,
     }
@@ -367,7 +399,7 @@ fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth:
         let kind = exif_u16(block, little, at + 2)?;
         let n = exif_u32(block, little, at + 4)? as usize;
         let value = at + 8;
-        if matches!(tag, 34665 | 34853 | 40965) && kind == 4 {
+        if matches!(tag, 34665 | 34853 | 40965) && matches!(kind, 4 | 13) {
             let sub = exif_u32(block, little, value)?;
             rebase_exif_ifd(block, little, sub as usize, base, depth + 1)?;
             exif_put_u32(
@@ -395,13 +427,14 @@ fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth:
 /// order; `little` is its current one. Undefined data such as the `MakerNote` is kept byte for byte.
 fn swap_exif_byte_order(block: &mut [u8], little: bool) -> Result<()> {
     let ifd = exif_u32(block, little, 4)? as usize;
-    swap_exif_ifd(block, little, ifd, 0)?;
+    swap_exif_ifd(block, little, ifd, &mut Vec::new(), 0)?;
     block[..4].copy_from_slice(if little { b"MM\0*" } else { b"II*\0" });
     block[4..8].reverse();
     Ok(())
 }
 
-fn swap_exif_ifd(block: &mut [u8], little: bool, ifd: usize, depth: u8) -> Result<()> {
+/// `swapped` holds the offsets of the values already done: entries may share one.
+fn swap_exif_ifd(block: &mut [u8], little: bool, ifd: usize, swapped: &mut Vec<usize>, depth: u8) -> Result<()> {
     if depth > 3 {
         return Err(corrupt("EXIF directories nest too deep"));
     }
@@ -430,13 +463,16 @@ fn swap_exif_ifd(block: &mut [u8], little: bool, ifd: usize, depth: u8) -> Resul
         };
         if matches!(tag, 34665 | 34853 | 40965) && matches!(kind, 4 | 13) && n == 1 {
             let sub = exif_u32(block, little, at + 8)? as usize;
-            swap_exif_ifd(block, little, sub, depth + 1)?;
+            swap_exif_ifd(block, little, sub, swapped, depth + 1)?;
         }
         let values = block
             .get_mut(data..data.saturating_add(len))
             .ok_or_else(|| corrupt("EXIF value outside the block"))?;
-        for element in values.chunks_exact_mut(unit) {
-            element.reverse();
+        if len <= 4 || !swapped.contains(&data) {
+            for element in values.chunks_exact_mut(unit) {
+                element.reverse();
+            }
+            swapped.push(data);
         }
         block[at..at + 2].reverse();
         block[at + 2..at + 4].reverse();
@@ -555,7 +591,13 @@ fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         Ok(())
     };
     for (kind, body) in &boxes {
-        let replaced = (kind == b"Exif" && meta.exif.is_some()) || (kind == b"xml " && meta.xmp.is_some());
+        let content = if kind == b"brob" {
+            body.get(..4)
+        } else {
+            Some(&kind[..])
+        };
+        let replaced =
+            (content == Some(b"Exif") && meta.exif.is_some()) || (content == Some(b"xml ") && meta.xmp.is_some());
         if !replaced {
             if !inserted && matches!(kind, b"jxlc" | b"jxlp") {
                 insert(&mut out)?;

@@ -4,7 +4,7 @@ use super::{
     budget::{Budget, LimitError},
     dash::{Dash, dash_contours},
     fill::{FillRule, fill_polygons},
-    flatten::{Contour, flatten},
+    flatten::{Contour, flatten, flatten_for_stroke},
     geom::{IRect, Point, Rect, Transform},
     path::Path,
     pixmap::{Mask, Pixmap},
@@ -293,7 +293,7 @@ fn outline(
     } else {
         visible_user_rect(ts, within, reach)
     };
-    let mut contours = flatten(path, tolerance, cull.as_ref(), budget)?;
+    let mut contours = flatten_for_stroke(path, tolerance, stroke.width / 2.0, cull.as_ref(), budget)?;
     if let Some(dash) = &stroke.dash
         && let Some(dashed) = dash_contours(&contours, dash, budget)?
     {

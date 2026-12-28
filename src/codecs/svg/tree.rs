@@ -20,6 +20,8 @@ pub(super) struct Tree {
 pub(super) enum Node {
     Group(Group),
     Path(PathNode),
+    /// The bounds of a shape without fill and stroke: it counts for the bounding boxes of the elements around it only.
+    Unpainted(super::raster::Rect),
 }
 
 pub(super) struct Group {
@@ -97,6 +99,7 @@ impl Group {
                 && self.children.iter().all(|node| match node {
                     Node::Group(group) => group.draws_nothing(),
                     Node::Path(path) => path.fill.is_none() && path.stroke.is_none(),
+                    Node::Unpainted(_) => true,
                 })
     }
 

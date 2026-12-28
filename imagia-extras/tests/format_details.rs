@@ -13,7 +13,7 @@ mod common;
 
 use common::try_decode;
 use imagia::{ColorType, Image, Pixels};
-use imagia_extras::{pcx, sgi, xpm};
+use imagia_extras::{pcx, sgi, xpm, xwd};
 
 fn noise_image(width: u32, height: u32, color: ColorType, seed: u32) -> Image {
     let mut state = seed | 1;
@@ -109,6 +109,14 @@ fn xwd_masks_and_colormaps() {
     let gray = dump(2, 8, 3, [0; 3], &[[0, 0, 0], [65535, 65535, 65535]], &[1, 0]);
     let decoded = try_decode(&gray).unwrap();
     assert_eq!((decoded.channels(), decoded.as_u8().unwrap()), (1, &[255u8, 0][..]));
+}
+
+#[test]
+fn xwd_pixels_are_opaque_for_readers_that_take_the_unused_byte_for_alpha() {
+    let image = Image::from_u8(2, 1, ColorType::Rgb, vec![1, 2, 3, 40, 50, 60]).unwrap();
+    let file = xwd::encode(&image).unwrap();
+    assert!(file.ends_with(&[0xFF, 1, 2, 3, 0xFF, 40, 50, 60]));
+    assert_eq!(try_decode(&file).unwrap(), image);
 }
 
 #[test]

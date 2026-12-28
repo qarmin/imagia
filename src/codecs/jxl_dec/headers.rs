@@ -3,7 +3,7 @@
 use core::ops::Range;
 
 use super::bitreader::{BitReader, U32Dist, unpack_signed};
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 

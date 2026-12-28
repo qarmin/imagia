@@ -76,10 +76,10 @@ pub fn adaptive_threshold_parallel(image: &Image, radius: usize, delta: i32, thr
     let (w, h) = (gray.w, gray.h);
     let rows: Vec<usize> = (0..h).collect();
     let on_rows: Vec<Vec<bool>> = crate::threading::map_parallel(&rows, threads, |&y| {
-        let (y0, y1) = (y.saturating_sub(radius), (y + radius + 1).min(h));
+        let (y0, y1) = (y.saturating_sub(radius), y.saturating_add(radius).min(h - 1) + 1);
         (0..w)
             .map(|x| {
-                let (x0, x1) = (x.saturating_sub(radius), (x + radius + 1).min(w));
+                let (x0, x1) = (x.saturating_sub(radius), x.saturating_add(radius).min(w - 1) + 1);
                 let area = ((x1 - x0) * (y1 - y0)) as f64;
                 let mean = integral.sum(x0, y0, x1 - x0, y1 - y0) as f64 / area;
                 f64::from(gray.at(x, y)) > mean - f64::from(delta)

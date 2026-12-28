@@ -220,6 +220,9 @@ pub(crate) mod rust {
   use super::*;
   use num_traits::*;
 
+  #[cfg(target_arch = "x86_64")]
+  use crate::rav1e::mc_avx2::Interpolation;
+
   unsafe fn run_filter<T: AsPrimitive<i32>>(
     src: *const T, stride: usize, filter: [i32; 8],
   ) -> i32 {
@@ -255,6 +258,18 @@ pub(crate) mod rust {
     let ref_stride = src.plane.cfg.stride;
     let y_filter = get_filter(mode_y, row_frac, height);
     let x_filter = get_filter(mode_x, col_frac, width);
+    #[cfg(target_arch = "x86_64")]
+    if _cpu.has_avx2() && Interpolation::supports(width) && (col_frac, row_frac) != (0, 0) {
+      let how = Interpolation {
+        width,
+        height,
+        x: (col_frac != 0).then_some(x_filter),
+        y: (row_frac != 0).then_some(y_filter),
+        bit_depth,
+      };
+      // SAFETY: this level is only chosen when the CPU has AVX2.
+      return unsafe { crate::rav1e::mc_avx2::put_8tap(dst, src, &how) };
+    }
     let max_sample_val = (1 << bit_depth) - 1;
     let intermediate_bits = 4 - if bit_depth == 12 { 2 } else { 0 };
     match (col_frac, row_frac) {
@@ -365,6 +380,18 @@ pub(crate) mod rust {
     let x_filter = get_filter(mode_x, col_frac, width);
     let intermediate_bits = 4 - if bit_depth == 12 { 2 } else { 0 };
     let prep_bias = if bit_depth == 8 { 0 } else { PREP_BIAS };
+    #[cfg(target_arch = "x86_64")]
+    if _cpu.has_avx2() && Interpolation::supports(width) {
+      let how = Interpolation {
+        width,
+        height,
+        x: (col_frac != 0).then_some(x_filter),
+        y: (row_frac != 0).then_some(y_filter),
+        bit_depth,
+      };
+      // SAFETY: this level is only chosen when the CPU has AVX2.
+      return unsafe { crate::rav1e::mc_avx2::prep_8tap(tmp, src, prep_bias, &how) };
+    }
     match (col_frac, row_frac) {
       (0, 0) => {
         for r in 0..height {
@@ -443,6 +470,8 @@ pub(crate) mod rust {
       }
     }
   }
+  avx2_dispatch! {
+  _cpu;
   pub fn mc_avg<T: Pixel>(
     dst: &mut PlaneRegionMut<'_, T>, tmp1: &[i16], tmp2: &[i16], width: usize,
     height: usize, bit_depth: usize, _cpu: CpuFeatureLevel,
@@ -468,5 +497,6 @@ pub(crate) mod rust {
         );
       }
     }
+  }
   }
 }

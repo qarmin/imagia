@@ -11,11 +11,14 @@ pub struct LimitError {
 const POINTS_PER_OPERATION: usize = 1 << 23;
 /// Points of a whole picture.
 const POINTS_PER_PICTURE: usize = 1 << 26;
+/// Kernel values times pixels of all convolutions of a picture, a few seconds of work.
+const CONVOLUTION_STEPS_PER_PICTURE: u64 = 1 << 34;
 
 #[derive(Debug, Clone)]
 pub struct Budget {
     picture_left: usize,
     operation_used: usize,
+    convolution_left: u64,
 }
 
 impl Default for Budget {
@@ -23,6 +26,7 @@ impl Default for Budget {
         Self {
             picture_left: POINTS_PER_PICTURE,
             operation_used: 0,
+            convolution_left: CONVOLUTION_STEPS_PER_PICTURE,
         }
     }
 }
@@ -30,6 +34,14 @@ impl Default for Budget {
 impl Budget {
     pub fn begin_operation(&mut self) {
         self.operation_used = 0;
+    }
+
+    pub fn spend_convolution(&mut self, steps: u64) -> Result<(), LimitError> {
+        self.convolution_left = self.convolution_left.checked_sub(steps).ok_or(LimitError {
+            what: "svg convolution steps of the picture",
+            limit: CONVOLUTION_STEPS_PER_PICTURE,
+        })?;
+        Ok(())
     }
 
     pub fn spend(&mut self, points: usize) -> Result<(), LimitError> {

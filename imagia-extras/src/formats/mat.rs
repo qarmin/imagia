@@ -15,6 +15,9 @@ const MI_INT32: u32 = 5;
 const MI_MATRIX: u32 = 14;
 const MI_COMPRESSED: u32 = 15;
 
+const MAX_ARRAY_HEADER: usize = 1 << 16;
+const MAX_ELEMENT: usize = 1 << 30;
+
 fn corrupt(m: &str) -> Error {
     crate::support::corrupt(CODEC, m)
 }
@@ -73,7 +76,12 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
         at = next;
         let owned;
         let (kind, payload) = if kind == MI_COMPRESSED {
-            owned = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(payload, 1 << 30)
+            // the element holds the array and a header of names and dimensions
+            let limit = usize::try_from(options.limits.max_bytes)
+                .unwrap_or(usize::MAX)
+                .saturating_add(MAX_ARRAY_HEADER)
+                .min(MAX_ELEMENT);
+            owned = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(payload, limit)
                 .map_err(|_| corrupt("bad zlib data"))?;
             let (kind, inner, _) = reader.element(&owned, 0)?;
             (kind, inner)

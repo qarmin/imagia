@@ -1,15 +1,21 @@
 //! Presentation properties of an element: attributes, `<style>` rules and the `style` attribute merged.
 
 use alloc::borrow::Cow;
+use core::cell::Cell;
 use std::collections::HashMap;
 
 use roxmltree::Node;
 
 use super::{
     build::in_svg_namespace,
-    css::{AttributeCase, AttributeOperator, DeclarationTokenizer, Element, PseudoClass, StyleSheet},
-    css_media, css_var, font_shorthand,
+    css::{DeclarationTokenizer, StyleSheet},
+    css_media, css_var,
+    css_words::split_words,
+    font_shorthand,
+    xml_element::XmlElement,
 };
+
+const NONE: &str = "none";
 
 /// The properties that can come from CSS; everything else is read from attributes only.
 const PRESENTATION: &[&str] = &[
@@ -53,6 +59,7 @@ const PRESENTATION: &[&str] = &[
     "animation-iteration-count",
     "animation-direction",
     "animation-fill-mode",
+    "animation-play-state",
     "animation-timing-function",
     "vector-effect",
     "overflow",
@@ -125,6 +132,7 @@ const CSS_ONLY: &[&str] = &[
     "animation-iteration-count",
     "animation-direction",
     "animation-fill-mode",
+    "animation-play-state",
     "animation-timing-function",
     "mix-blend-mode",
     "isolation",
@@ -157,6 +165,10 @@ const FONT_KERNING_AUTO: &str = "auto";
 const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
 
+pub(super) fn is_presentation(name: &str) -> bool {
+    PRESENTATION.contains(&name)
+}
+
 /// Whether CSS can set the property, so an animation of it has to go through the `style` attribute to beat style sheets.
 pub(super) fn is_style_property(name: &str) -> bool {
     name != "transform" && PRESENTATION.contains(&name)
@@ -175,68 +187,6 @@ impl Props<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct XmlElement<'a>(Node<'a, 'a>);
-
-impl Element for XmlElement<'_> {
-    fn parent_element(&self) -> Option<Self> {
-        self.0.parent_element().map(Self)
-    }
-
-    fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_siblings().skip(1).find(Node::is_element).map(Self)
-    }
-
-    fn next_sibling_element(&self) -> Option<Self> {
-        self.0.next_siblings().skip(1).find(Node::is_element).map(Self)
-    }
-
-    fn first_child_element(&self) -> Option<Self> {
-        self.0.children().find(Node::is_element).map(Self)
-    }
-
-    fn has_local_name(&self, name: &str) -> bool {
-        self.0.tag_name().name() == name
-    }
-
-    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool {
-        self.0.attribute(local_name).is_some_and(|v| operator.matches(v, case))
-    }
-
-    fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool {
-        match class {
-            PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
-            PseudoClass::LastChild => self.next_sibling_element().is_none(),
-            PseudoClass::OnlyChild => self.prev_sibling_element().is_none() && self.next_sibling_element().is_none(),
-            PseudoClass::Empty => self
-                .0
-                .children()
-                .all(|c| c.is_comment() || c.is_text() && c.text().is_some_and(str::is_empty)),
-            PseudoClass::Root => self.0.parent_element().is_none(),
-            PseudoClass::NthChild(nth) => nth.matches(self.0.prev_siblings().filter(Node::is_element).count() as i64),
-            PseudoClass::NthLastChild(nth) => {
-                nth.matches(self.0.next_siblings().filter(Node::is_element).count() as i64)
-            }
-            PseudoClass::NthOfType(nth) => nth.matches(self.same_type_siblings(self.0.prev_siblings())),
-            PseudoClass::NthLastOfType(nth) => nth.matches(self.same_type_siblings(self.0.next_siblings())),
-            PseudoClass::OnlyOfType => {
-                self.same_type_siblings(self.0.prev_siblings()) == 1
-                    && self.same_type_siblings(self.0.next_siblings()) == 1
-            }
-            _ => false,
-        }
-    }
-}
-
-impl XmlElement<'_> {
-    /// Elements of the same name among `siblings` (which include the node itself), counted as 1-based position.
-    fn same_type_siblings<'n>(&self, siblings: impl Iterator<Item = Node<'n, 'n>>) -> i64 {
-        siblings
-            .filter(|n| n.is_element() && n.tag_name() == self.0.tag_name())
-            .count() as i64
-    }
-}
-
 pub(super) fn parse_stylesheets<'a>(root: Node<'a, 'a>) -> StyleSheet<'a> {
     const CSS_TYPE: &str = "text/css";
     let mut sheet = StyleSheet::new();
@@ -248,6 +198,12 @@ pub(super) fn parse_stylesheets<'a>(root: Node<'a, 'a>) -> StyleSheet<'a> {
         if node
             .attribute("type")
             .is_some_and(|t| !t.is_empty() && !t.eq_ignore_ascii_case(CSS_TYPE))
+        {
+            continue;
+        }
+        if node
+            .attribute("media")
+            .is_some_and(|query| !css_media::query_matches(query))
         {
             continue;
         }
@@ -299,17 +255,20 @@ fn insert<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &str, value: 
     }
 }
 
-/// Declarations that apply to `node` in cascade order (a later one wins): rules, then `style`; `!important` last.
+/// Declarations that apply to `node` in cascade order (a later one wins): rules, then `style`; then the `!important` ones of both.
 fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut(&'a str, &'a str)) {
-    let element = XmlElement(node);
+    let element = XmlElement {
+        node,
+        cache: &sheet.siblings,
+    };
     for important in [false, true] {
         for rule in sheet.rules.iter().filter(|rule| rule.selector.matches(&element)) {
             for declaration in rule.declarations.iter().filter(|d| d.important == important) {
                 apply(declaration.name, declaration.value);
             }
         }
-        if !important && let Some(style) = node.attribute("style") {
-            for declaration in DeclarationTokenizer::from(style) {
+        if let Some(style) = node.attribute("style") {
+            for declaration in DeclarationTokenizer::from(style).filter(|d| d.important == important) {
                 apply(declaration.name, declaration.value);
             }
         }
@@ -317,10 +276,17 @@ fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut
 }
 
 /// The inherited value of the custom property `name` as seen from `node`, its references resolved where it is declared.
-fn custom_property(node: Node<'_, '_>, sheet: &StyleSheet<'_>, name: &str, depth: u32) -> Option<String> {
+fn custom_property(
+    node: Node<'_, '_>,
+    sheet: &StyleSheet<'_>,
+    name: &str,
+    depth: u32,
+    lookups_left: &Cell<u32>,
+) -> Option<String> {
     if depth > css_var::MAX_DEPTH {
         return None;
     }
+    lookups_left.set(lookups_left.get().checked_sub(1)?);
     let (owner, raw) = node.ancestors().filter(Node::is_element).find_map(|ancestor| {
         let mut found = None;
         cascade(ancestor, sheet, |declared, value| {
@@ -330,11 +296,14 @@ fn custom_property(node: Node<'_, '_>, sheet: &StyleSheet<'_>, name: &str, depth
         });
         found.map(|value| (ancestor, value))
     })?;
-    css_var::substitute(raw, &|inner| custom_property(owner, sheet, inner, depth + 1))
+    css_var::substitute(raw, &|inner| {
+        custom_property(owner, sheet, inner, depth + 1, lookups_left)
+    })
 }
 
 fn resolve_references(node: Node<'_, '_>, sheet: &StyleSheet<'_>, map: &mut HashMap<&'static str, Cow<'_, str>>) {
-    let lookup = |name: &str| custom_property(node, sheet, name, 0);
+    let lookups_left = Cell::new(css_var::MAX_LOOKUPS);
+    let lookup = |name: &str| custom_property(node, sheet, name, 0, &lookups_left);
     map.retain(|_, value| {
         if !css_var::contains_reference(value) {
             return true;
@@ -385,17 +354,17 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, time: Opti
     resolve_references(node, sheet, &mut map);
     fold_math(&mut map);
     if let Some(time) = time {
-        super::css_animation::apply(&mut map, sheet, time);
+        super::css_animation::apply(&mut map, node, sheet, time);
     }
     compose_individual_transforms(&mut map);
     Props(map)
 }
 
-/// CSS `translate`, `rotate`, `scale` and the motion path (`offset-*`) apply before `transform`, in that order; only the plain forms are handled.
+/// CSS `translate`, `rotate`, `scale` and the motion path (`offset-*`) apply before `transform`, in that order.
 fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) {
-    let translate = map.remove("translate").and_then(|v| individual("translate", &v, 1..=2));
-    let rotate = map.remove("rotate").and_then(|v| individual("rotate", &v, 1..=1));
-    let scale = map.remove("scale").and_then(|v| individual("scale", &v, 1..=2));
+    let translate = map.remove("translate").and_then(|v| individual("translate", &v));
+    let rotate = map.remove("rotate").and_then(|v| individual_rotate(&v));
+    let scale = map.remove("scale").and_then(|v| individual("scale", &v));
     let offset = map.remove("offset-path").and_then(|path| {
         let distance = map.remove("offset-distance");
         let turn = map.remove("offset-rotate");
@@ -413,9 +382,41 @@ fn compose_individual_transforms(map: &mut HashMap<&'static str, Cow<'_, str>>) 
     map.insert("transform", Cow::Owned(composed));
 }
 
-fn individual(function: &str, value: &str, count: core::ops::RangeInclusive<usize>) -> Option<String> {
-    let value = value.trim();
-    let words = value.split_whitespace().count();
-    (count.contains(&words) && !value.contains(['(', ',', ';']))
-        .then(|| format!("{function}({})", value.split_whitespace().collect::<Vec<_>>().join(" ")))
+/// `translate` or `scale` as a transform function; the third dimension has no effect on a flat picture.
+fn individual(function: &str, value: &str) -> Option<String> {
+    let words = split_words(value);
+    if words == [NONE] || !words.iter().all(|w| is_plain_word(w)) {
+        return None;
+    }
+    let flat = words
+        .get(..words.len().min(2))
+        .filter(|_| (1..=3).contains(&words.len()))?;
+    Some(format!("{function}({})", flat.join(" ")))
+}
+
+/// `rotate` in the plane of the picture: an angle alone, with the axis `z` or with a vector along it.
+fn individual_rotate(value: &str) -> Option<String> {
+    let words = split_words(value);
+    let (angle, axis) = match words.as_slice() {
+        [angle] | [angle, "z"] | ["z", angle] => (*angle, 1.0),
+        [x, y, z, angle] | [angle, x, y, z] if [x, y, z].iter().all(|w| w.parse::<f64>().is_ok()) => {
+            let parsed = |w: &str| w.parse::<f64>().ok();
+            if parsed(x)? != 0.0 || parsed(y)? != 0.0 {
+                return None;
+            }
+            (*angle, parsed(z)?)
+        }
+        _ => return None,
+    };
+    if angle == NONE || axis == 0.0 || !is_plain_word(angle) {
+        return None;
+    }
+    let sign = if axis < 0.0 { "scale(-1 1) " } else { "" };
+    let back = if axis < 0.0 { " scale(-1 1)" } else { "" };
+    Some(format!("{sign}rotate({angle}){back}"))
+}
+
+/// A word that stays one argument inside a transform function.
+fn is_plain_word(word: &str) -> bool {
+    super::css_calc::is_function(word) || !word.contains(['(', ')', ',', ';'])
 }

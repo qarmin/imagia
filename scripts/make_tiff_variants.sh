@@ -18,3 +18,6 @@ tiffcp -c packbits -B $src-rgb16-lzw.tif $out/big-endian-16bit-packbits.tif
 tiffcp -c lzw:2 -B $src-rgb16-lzw.tif $out/big-endian-16bit-predictor.tif
 tiffcp -c jpeg:r:50 -t -w 16 -l 16 $src-rgb-raw.tif $out/jpeg-tiled.tif
 tiffcp -c lzw -f lsb2msb $src-gray-lzw.tif $out/fill-order-lsb.tif
+tiffcp -c jpeg:r:90 -r 24 $src-rgb-raw.tif $out/jpeg-strips.tif
+tiffcp -c lzma -r 48 $src-rgb-raw.tif $out/lzma-one-strip.tif
+tiffcp -c jpeg:r:90 -r 48 $src-cmyk-lzw.tif $out/jpeg-cmyk-one-strip.tif

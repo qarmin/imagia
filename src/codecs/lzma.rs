@@ -94,6 +94,14 @@ pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
     }
 }
 
+/// What a damaged or cut stream gives before it fails, at most `limit` bytes.
+pub(crate) fn decompress_partial(data: &[u8], limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = stream(&mut Reader { data, at: 0 }, &mut out, limit);
+    out.truncate(limit);
+    out
+}
+
 fn check_size(kind: u8) -> usize {
     match kind {
         0 => 0,
@@ -127,13 +135,14 @@ fn stream(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fai
         let delta = block_header(&body[1..])?;
         let data_start = r.at;
         let block_start = out.len();
-        lzma2(r, out, limit)?;
+        let read = lzma2(r, out, limit);
         if let Some(distance) = delta {
             let block = &mut out[block_start..];
             for i in distance..block.len() {
                 block[i] = block[i].wrapping_add(block[i - distance]);
             }
         }
+        read?;
         if out.len() >= limit {
             return Ok(());
         }
@@ -213,11 +222,16 @@ impl<'a> Range<'a> {
         })
     }
 
+    /// Bytes behind the end of the chunk were needed, zeros took their place.
+    #[inline]
+    fn overrun(&self) -> bool {
+        self.at > self.data.len()
+    }
+
     #[inline]
     fn normalize(&mut self) {
         if self.range < 1 << 24 {
             self.range <<= 8;
-            // Past the end of the chunk reads zeros; the chunk's sizes are checked when it ends.
             self.code = (self.code << 8) | u32::from(self.data.get(self.at).copied().unwrap_or(0));
             self.at += 1;
         }
@@ -383,11 +397,14 @@ impl Lzma {
         }
     }
 
-    /// Decodes until `out` holds `end` bytes; `dict_start` is where the dictionary was last reset.
+    /// Decodes until `out` holds `end` bytes; `dict_start` is where the dictionary was last reset. When the chunk ends too early
+    /// `out` keeps the symbols that needed none of the missing bytes.
     fn run(&mut self, rc: &mut Range<'_>, out: &mut Vec<u8>, dict_start: usize, end: usize) -> Result<(), Fail> {
         let pb_mask = (1 << self.props.pb) - 1;
         let lp_mask = (1 << self.props.lp) - 1;
-        while out.len() < end {
+        let mut certain = out.len();
+        while out.len() < end && !rc.overrun() {
+            certain = out.len();
             let pos = out.len() - dict_start;
             let pos_state = pos & pb_mask;
             let s = self.state;
@@ -475,6 +492,10 @@ impl Lzma {
                 }
             }
         }
+        if rc.overrun() {
+            out.truncate(certain);
+            return Err("LZMA2 chunk overruns its packed size".into());
+        }
         Ok(())
     }
 }
@@ -500,7 +521,9 @@ fn lzma2(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fail
             } else if need_dict_reset {
                 return Err("LZMA2 data without a dictionary reset".into());
             }
-            out.extend_from_slice(r.take(size)?);
+            let stored = r.data.get(r.at..).unwrap_or_default();
+            out.extend_from_slice(&stored[..size.min(stored.len())]);
+            r.take(size)?;
         } else {
             let unpacked =
                 ((usize::from(control & 0x1F) << 16) | usize::from(u16::from_be_bytes([r.byte()?, r.byte()?]))) + 1;
@@ -519,13 +542,13 @@ fn lzma2(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fail
                 lzma = Some(Lzma::new(props));
             }
             let state = lzma.as_mut().ok_or("LZMA2 chunk without properties")?;
-            let chunk = r.take(packed)?;
-            let mut rc = Range::new(chunk)?;
+            let stored = r.data.get(r.at..).unwrap_or_default();
+            let chunk = &stored[..packed.min(stored.len())];
             let end = out.len() + unpacked;
-            state.run(&mut rc, out, dict_start, end)?;
-            if rc.at > chunk.len() {
-                return Err("LZMA2 chunk overruns its packed size".into());
-            }
+            let read = Range::new(chunk).and_then(|mut rc| state.run(&mut rc, out, dict_start, end));
+            // a cut chunk is reported as such, whatever it did to the decoder
+            r.take(packed)?;
+            read?;
         }
         if out.len() >= limit {
             return Ok(());

@@ -101,6 +101,8 @@ pub enum SensorLayout {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Previews {
     pub jpegs: Vec<Vec<u8>>,
+    /// Bounds on decoding a preview, those the file itself was decoded with.
+    pub limits: crate::Limits,
     pub estimate: crate::sync::OnceLock<Option<[[f64; 3]; 3]>>,
 }
 
@@ -124,7 +126,7 @@ impl RawMosaic {
                 self.previews
                     .jpegs
                     .iter()
-                    .find_map(|jpeg| super::preview_fit::estimate(target, jpeg))
+                    .find_map(|jpeg| super::preview_fit::estimate(target, jpeg, self.previews.limits))
             })
         })
     }

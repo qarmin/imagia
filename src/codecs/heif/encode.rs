@@ -3,7 +3,7 @@
 //! this crate) show them.
 
 use super::write::{boxed, full_box, ispe};
-use crate::{ColorType, Image, Result, Subsampling};
+use crate::{ColorType, Image, Result, Subsampling, prelude::*};
 
 /// `ftyp`, `meta` and `mdat` of a file with one primary item whose payload and properties are given.
 fn container(item_type: [u8; 4], brands: &[u8], payload: &[u8], properties: &[Vec<u8>]) -> Vec<u8> {

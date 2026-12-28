@@ -11,7 +11,8 @@ pub struct Counting;
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
-#[allow(unsafe_code)]
+#[expect(unsafe_code)]
+// SAFETY: every call goes to the system allocator unchanged, only the sizes are counted.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwards to the system allocator with the same layout.

@@ -19,7 +19,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<(String, String)>> {
     let mut at = SIGNATURE.len();
     while let Some(head) = bytes.get(at..at + 8) {
         let len = be32(bytes, at) as usize;
-        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+        let Some(body) = crate::slices::part(bytes, at + 8, len) else {
             break;
         };
         let entry = match &head[4..8] {
@@ -52,7 +52,7 @@ pub fn write(png: &[u8], entries: &[(&str, &str)]) -> Result<Vec<u8>> {
     while let Some(head) = png.get(at..at + 8) {
         let len = be32(png, at) as usize;
         let chunk = png
-            .get(at..at + 12 + len)
+            .get(at..len.saturating_add(at + 12))
             .ok_or_else(|| corrupt("truncated chunk").with_kind(ErrorKind::Truncated))?;
         let kind = &head[4..8];
         let body = &chunk[8..8 + len];

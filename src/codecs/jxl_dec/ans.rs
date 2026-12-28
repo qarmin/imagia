@@ -1,7 +1,7 @@
 //! rANS symbol distributions with the alias table lookup of JPEG XL (12 bit probabilities).
 
 use super::bitreader::BitReader;
-use crate::{Error, Result};
+use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 const TOTAL: u32 = 1 << 12;

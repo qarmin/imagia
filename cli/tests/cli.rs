@@ -251,3 +251,137 @@ fn repair_writes_a_cut_png_back_as_a_valid_png() {
             .success()
     );
 }
+
+fn frames(loops: u16) -> Vec<u8> {
+    let frames: Vec<_> = (0..3u8)
+        .map(|n| imagia::Frame {
+            image: imagia::Image::from_u8(24, 16, imagia::ColorType::Rgb, vec![n * 80; 24 * 16 * 3]).unwrap(),
+            delay_ms: 50,
+        })
+        .collect();
+    imagia::encode_frames(&frames, imagia::Encode::Png, loops).unwrap()
+}
+
+fn turned(file: &[u8]) -> Vec<u8> {
+    let mut exif = imagia::meta::Exif::empty();
+    exif.set(imagia::meta::Tag::ORIENTATION, 6_u16).unwrap();
+    exif.set(imagia::meta::Tag::SOFTWARE, "test").unwrap();
+    let metadata = imagia::Metadata {
+        exif: Some(exif.into_bytes()),
+        ..Default::default()
+    };
+    imagia::embed_metadata(file, &metadata).unwrap()
+}
+
+#[test]
+fn animations_keep_their_repeat_count_and_metadata() {
+    let dir = out_dir("loops");
+    let input = dir.join("in.png");
+    std::fs::write(&input, turned(&frames(3))).unwrap();
+    for output in ["all.webp", "all.avif"] {
+        let all = dir.join(output);
+        ok(&["convert", path(&input), path(&all), "--all-frames", "--keep-metadata"]);
+        let bytes = std::fs::read(&all).unwrap();
+        assert_eq!(imagia::animation_loops(&bytes), Some(3), "{output}");
+        let metadata = imagia::metadata(&bytes).unwrap();
+        assert_eq!(metadata.orientation, Some(imagia::ops::Orientation::Normal));
+        let info = ok(&["info", path(&all)]);
+        assert!(
+            info.contains("16x24") && info.contains("frames:    3 (150 ms)"),
+            "{output}: {info}"
+        );
+    }
+
+    let one = dir.join("one.png");
+    ok(&["convert", path(&input), path(&one), "--frame", "2", "--no-orient"]);
+    let image = imagia::decode(&std::fs::read(&one).unwrap()).unwrap();
+    assert_eq!((image.width(), image.height()), (24, 16));
+    assert!(image.samples_u16().iter().all(|&v| v == 160 || v == 255));
+    let missing = run(&["convert", path(&input), path(&one), "--frame", "3"]);
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("the file has 3"));
+}
+
+#[test]
+fn process_turns_a_photo_upright_unless_told_not_to() {
+    let dir = out_dir("process_orient");
+    let input = dir.join("in.png");
+    std::fs::write(&input, turned(&std::fs::read(small_png(&dir)).unwrap())).unwrap();
+    let output = dir.join("out.png");
+    ok(&["process", path(&input), path(&output)]);
+    assert!(ok(&["info", path(&output)]).contains("48x36"));
+    ok(&["process", path(&input), path(&output), "--no-orient"]);
+    assert!(ok(&["info", path(&output)]).contains("36x48"));
+}
+
+/// The header of an ICC profile of a colour space, enough to tell what it describes.
+fn profile(space: [u8; 4]) -> Vec<u8> {
+    let mut icc = vec![0; 132];
+    icc[..4].copy_from_slice(&132_u32.to_be_bytes());
+    icc[16..20].copy_from_slice(&space);
+    icc[36..40].copy_from_slice(b"acsp");
+    icc
+}
+
+fn icc_of(file: &std::path::Path) -> Option<Vec<u8>> {
+    imagia::metadata(&std::fs::read(file).unwrap()).unwrap().icc
+}
+
+#[test]
+fn a_kept_profile_describes_the_colours_of_the_output() {
+    let dir = out_dir("profiles");
+    let with_profile = |name: &str, color: imagia::ColorType, how: imagia::Encode, space: [u8; 4]| {
+        let samples = vec![90; 16 * 16 * color.channels()];
+        let file = imagia::Image::from_u8(16, 16, color, samples)
+            .unwrap()
+            .encode(how)
+            .unwrap();
+        let metadata = imagia::Metadata {
+            icc: Some(profile(space)),
+            ..Default::default()
+        };
+        let input = dir.join(name);
+        std::fs::write(&input, imagia::embed_metadata(&file, &metadata).unwrap()).unwrap();
+        input
+    };
+    let cmyk = imagia::Encode::Jpeg {
+        quality: 90,
+        subsampling: imagia::Subsampling::S444,
+    };
+    let inks = with_profile("inks.jpg", imagia::ColorType::Cmyk, cmyk, *b"CMYK");
+    let rgb = with_profile("rgb.png", imagia::ColorType::Rgb, imagia::Encode::Png, *b"RGB ");
+    let convert = |input: &std::path::Path, name: &str, more: &[&str]| {
+        let output = dir.join(name);
+        let args = [&["convert", path(input), path(&output), "--keep-metadata"], more].concat();
+        ok(&args);
+        output
+    };
+
+    assert_eq!(icc_of(&convert(&inks, "a.png", &[])), None);
+    let kept = convert(&inks, "b.jpg", &["--keep-cmyk"]);
+    assert_eq!(icc_of(&kept), Some(profile(*b"CMYK")));
+    let decoded = imagia::Decode::new(&std::fs::read(&kept).unwrap())
+        .keep_cmyk(true)
+        .run()
+        .unwrap();
+    assert_eq!(decoded.color(), imagia::ColorType::Cmyk);
+
+    assert_eq!(icc_of(&convert(&rgb, "c.jpg", &[])), Some(profile(*b"RGB ")));
+    let bilevel = ["--encoder", "tiff-with", "--compression", "ccitt-g4"];
+    assert_eq!(icc_of(&convert(&rgb, "d.tif", &bilevel)), None);
+    assert_eq!(icc_of(&convert(&rgb, "e.jpg", &["--encoder", "jpeg-ycck"])), None);
+}
+
+#[test]
+fn float_files_keep_values_above_one_between_float_formats() {
+    let dir = out_dir("float");
+    let samples = vec![0.0, 0.25, 7.5, 1.0 / 1024.0, 1.0, 40.0];
+    let picture = imagia::FloatImage::new(2, 1, imagia::ColorType::Rgb, samples.clone()).unwrap();
+    let input = dir.join("in.tif");
+    std::fs::write(&input, picture.encode(imagia::EncodeFloat::Tiff).unwrap()).unwrap();
+    for extension in ["exr", "pfm"] {
+        let output = dir.join(format!("out.{extension}"));
+        ok(&["convert", path(&input), path(&output)]);
+        let back = imagia::decode_float(&std::fs::read(&output).unwrap()).unwrap();
+        assert_eq!(back.data(), samples, "{extension}");
+    }
+}

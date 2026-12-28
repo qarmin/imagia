@@ -13,18 +13,27 @@ pub(crate) struct ArithmeticEncoder {
     bit_num: i32,
 }
 
+/// More decisions than any tree of VP8 is deep.
+const MAX_DECISIONS: usize = 16;
+
 /// The (bit, probability index) pairs that code `value` in `tree`, first to last.
-pub(crate) fn tree_decisions(tree: &[i8], value: i8, start_index: usize) -> Vec<(bool, usize)> {
+pub(crate) fn tree_decisions(tree: &[i8], value: i8, start_index: usize) -> impl Iterator<Item = (bool, usize)> {
     // the values are encoded as negative or zero in the tree, positive values are indexes
     let mut current_index = tree.iter().position(|x| *x == -value).unwrap();
-    let mut decisions = vec![];
+    // found from the leaf up, so filled from the end
+    let mut decisions = [(false, 0); MAX_DECISIONS];
+    let mut first = MAX_DECISIONS;
+    let mut push = |bit: bool, index: usize| {
+        first -= 1;
+        decisions[first] = (bit, index);
+    };
     loop {
         if current_index == start_index {
-            decisions.push((false, current_index / 2));
+            push(false, current_index / 2);
             break;
         }
         if current_index == start_index + 1 {
-            decisions.push((true, current_index / 2));
+            push(true, current_index / 2);
             break;
         }
         let encode_val = if current_index % 2 == 0 {
@@ -33,14 +42,13 @@ pub(crate) fn tree_decisions(tree: &[i8], value: i8, start_index: usize) -> Vec<
             current_index -= 1;
             true
         };
-        decisions.push((encode_val, current_index / 2));
+        push(encode_val, current_index / 2);
         current_index = tree
             .iter()
             .position(|x| *x == (current_index as i8))
             .unwrap_or_else(|| panic!("Failed to encode {value} for tree {tree:?}"));
     }
-    decisions.reverse();
-    decisions
+    decisions.into_iter().skip(first)
 }
 
 impl ArithmeticEncoder {
@@ -55,9 +63,9 @@ impl ArithmeticEncoder {
 
     // we need to go back and add one to existing values
     fn add_one_to_output(&mut self) {
-        while let Some(value) = self.writer.pop() {
-            if value < 255 {
-                self.writer.push(value + 1);
+        for value in self.writer.iter_mut().rev() {
+            *value = value.wrapping_add(1);
+            if *value != 0 {
                 break;
             }
         }
@@ -221,6 +229,14 @@ mod tests {
         assert_eq!(decoder.read_bool(10).or_accumulate(&mut res), false);
         assert_eq!(decoder.read_bool(5).or_accumulate(&mut res), true);
         decoder.check(res, ()).unwrap();
+    }
+
+    #[test]
+    fn a_carry_passes_through_bytes_of_255() {
+        let mut encoder = ArithmeticEncoder::new();
+        encoder.writer = vec![7, 5, 255, 255];
+        encoder.add_one_to_output();
+        assert_eq!(encoder.writer, [7, 6, 0, 0]);
     }
 
     #[test]

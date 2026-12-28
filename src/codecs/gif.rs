@@ -4,13 +4,22 @@
 
 use alloc::sync::Arc;
 
+use repair::{Control, Frame};
+
 use super::{
     DecodeOptions, neuquant,
     quantize::{NearestSearch, median_cut},
 };
 use crate::{ColorType, Error, Image, Pixels, Quantizer, Result, collections::HashMap, prelude::*};
 
+mod repair;
+
 const CODEC: &str = "gif";
+const SIGNATURE_LEN: usize = 6;
+/// First bytes of the blocks after the screen descriptor.
+const EXTENSION: u8 = 0x21;
+const IMAGE: u8 = 0x2C;
+const TRAILER: u8 = 0x3B;
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt(CODEC, m)
@@ -19,9 +28,21 @@ fn corrupt(m: &str) -> Error {
 struct Reader<'a> {
     b: &'a [u8],
     at: usize,
+    partial: bool,
+    /// Steps left for the searches in a damaged file.
+    budget: usize,
 }
 
 impl<'a> Reader<'a> {
+    fn new(b: &'a [u8], partial: bool) -> Self {
+        Self {
+            b,
+            at: SIGNATURE_LEN,
+            partial,
+            budget: repair::search_budget(b),
+        }
+    }
+
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let s = self
             .b
@@ -41,39 +62,15 @@ impl<'a> Reader<'a> {
     }
 
     /// With `partial`, a table cut by the end of the file is padded with black entries.
-    fn palette(&mut self, packed: u8, partial: bool) -> Result<Vec<[u8; 3]>> {
+    fn palette(&mut self, packed: u8) -> Result<Vec<[u8; 3]>> {
         let n = 2usize << (packed & 7);
-        if partial && self.b.len().saturating_sub(self.at) < n * 3 {
+        if self.partial && self.b.len().saturating_sub(self.at) < n * 3 {
             let mut table: Vec<[u8; 3]> = self.b[self.at.min(self.b.len())..].as_chunks::<3>().0.to_vec();
             table.resize(n, [0; 3]);
             self.at = self.b.len();
             return Ok(table);
         }
         Ok(self.take(n * 3)?.as_chunks::<3>().0.to_vec())
-    }
-
-    /// Image data sub-blocks; with `partial` a missing terminator or a cut block ends the data instead of failing.
-    fn image_blocks(&mut self, partial: bool) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        loop {
-            let n = match self.u8() {
-                Ok(n) => usize::from(n),
-                Err(_) if partial => return Ok(out),
-                Err(e) => return Err(e),
-            };
-            if n == 0 {
-                return Ok(out);
-            }
-            match self.take(n) {
-                Ok(block) => out.extend_from_slice(block),
-                Err(_) if partial => {
-                    out.extend_from_slice(&self.b[self.at.min(self.b.len())..]);
-                    self.at = self.b.len();
-                    return Ok(out);
-                }
-                Err(e) => return Err(e),
-            }
-        }
     }
 
     /// Concatenated data sub-blocks up to the zero-length terminator.
@@ -89,21 +86,62 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// With `partial`, damaged or truncated data keeps the pixels decoded so far and fills the rest with index 0.
-fn lzw_decode(data: &[u8], min_code: u8, pixels: usize, partial: bool) -> Result<Vec<u8>> {
-    #[allow(clippy::slow_vector_initialization)]
-    let mut out = Vec::with_capacity(pixels);
-    match lzw_fill(data, min_code, pixels, &mut out) {
-        Ok(()) => Ok(out),
-        Err(_) if partial && !out.is_empty() => {
-            out.resize(pixels, 0);
-            Ok(out)
-        }
-        Err(e) => Err(e),
+/// The colour indices of a frame in the order they are stored.
+struct Indices {
+    values: Vec<u8>,
+    /// How many of `values` were read; the others are zero.
+    read: usize,
+    /// Something of the damaged file had to be guessed to read them.
+    repaired: bool,
+}
+
+/// First row and row distance of the four passes of an interlaced frame.
+const PASSES: [(usize, usize); 4] = [(0, 8), (4, 8), (2, 4), (1, 2)];
+
+/// The picture row of every stored row.
+fn stored_rows(h: usize, interlaced: bool) -> Vec<usize> {
+    if interlaced {
+        PASSES
+            .iter()
+            .flat_map(|&(start, step)| (start..h).step_by(step))
+            .collect()
+    } else {
+        (0..h).collect()
     }
 }
 
-fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Result<()> {
+/// Gives the missing rows of a cut interlaced frame the row of an earlier pass above them, so that the picture is
+/// coarse instead of striped, and returns how many leading picture rows show something read from the file.
+fn conceal_missing_rows(indices: &mut Indices, w: usize, h: usize, interlaced: bool) -> usize {
+    let read_rows = indices.read / w;
+    if !interlaced || read_rows >= h {
+        return read_rows.min(h);
+    }
+    let mut stored_at = vec![0; h];
+    let mut stored = 0;
+    for (start, step) in PASSES {
+        for y in (start..h).step_by(step) {
+            stored_at[y] = stored;
+            if stored >= read_rows && start > 0 {
+                let from = stored_at[y - start] * w;
+                indices.values.copy_within(from..from + w, stored * w);
+            }
+            stored += 1;
+        }
+    }
+    (read_rows * PASSES[0].1).min(h)
+}
+
+/// How the image data ended.
+enum LzwEnd {
+    /// With as many pixels as asked for.
+    Full,
+    /// With an end code, before the last `unread` bytes.
+    Code { unread: usize },
+}
+
+/// Appends at most `pixels` pixels. With `lenient`, a code that cannot be right repeats the one before it: the codes after it are read correctly again from the next clear code on.
+fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>, lenient: bool) -> Result<LzwEnd> {
     if !(1..=11).contains(&min_code) {
         return Err(corrupt("bad LZW code size"));
     }
@@ -127,7 +165,7 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
             bits |= u32::from(b) << nbits;
             nbits += 8;
         }
-        let code = (bits & ((1 << width) - 1)) as u16;
+        let mut code = (bits & ((1 << width) - 1)) as u16;
         bits >>= width;
         nbits -= width;
         if code == clear {
@@ -137,7 +175,10 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
             continue;
         }
         if code == end {
-            break;
+            if !lenient || bytes.len() <= 1 {
+                return Ok(LzwEnd::Code { unread: bytes.len() });
+            }
+            code = previous.unwrap_or(0);
         }
         let first_of = |mut c: u16, prefix: &[u16]| {
             while c >= clear {
@@ -147,7 +188,10 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
         };
         let Some(prev) = previous else {
             if code >= clear {
-                return Err(corrupt("bad first LZW code"));
+                if !lenient {
+                    return Err(corrupt("bad first LZW code"));
+                }
+                code = 0;
             }
             out.push(code as u8);
             previous = Some(code);
@@ -156,6 +200,10 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
         let start = match code.cmp(&next) {
             core::cmp::Ordering::Less => code,
             core::cmp::Ordering::Equal => prev,
+            core::cmp::Ordering::Greater if lenient => {
+                code = prev;
+                prev
+            }
             core::cmp::Ordering::Greater => return Err(corrupt("LZW code out of range")),
         };
         let first = first_of(start, &prefix);
@@ -181,23 +229,89 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
         previous = Some(code);
     }
     out.truncate(pixels);
-    if out.len() < pixels {
-        return Err(corrupt("LZW data ends early").with_kind(crate::ErrorKind::Truncated));
-    }
-    Ok(())
+    Ok(LzwEnd::Full)
 }
 
-/// With `partial`, an empty frame or one entirely outside the screen is taken to cover the whole screen.
-fn repaired_frame(
-    partial: bool,
-    screen: (usize, usize),
-    (left, top, w, h): (usize, usize, usize, usize),
-) -> (usize, usize, usize, usize) {
-    let broken = w == 0 || h == 0 || (screen.0 > 0 && left >= screen.0) || (screen.1 > 0 && top >= screen.1);
-    if partial && broken && screen.0 > 0 && screen.1 > 0 {
-        (0, 0, screen.0, screen.1)
+/// The pixels of an undamaged image.
+fn lzw_decode(data: &[u8], min_code: u8, pixels: usize) -> Result<Indices> {
+    let mut values = Vec::with_capacity(pixels);
+    lzw_fill(data, min_code, pixels, &mut values, false)?;
+    if values.len() < pixels {
+        return Err(corrupt("LZW data ends early").with_kind(crate::ErrorKind::Truncated));
+    }
+    Ok(Indices {
+        values,
+        read: pixels,
+        repaired: false,
+    })
+}
+
+/// An image descriptor with its colour table (or the global one).
+struct ImageHeader {
+    /// What the descriptor says; `frame` is another place when this one cannot be right.
+    stated: Frame,
+    frame: Frame,
+    flags: u8,
+    palette: Vec<[u8; 3]>,
+}
+
+impl Reader<'_> {
+    fn image_header(&mut self, screen: (usize, usize), global: &[[u8; 3]]) -> Result<ImageHeader> {
+        let (left, top, w, h) = (self.u16()?, self.u16()?, self.u16()?, self.u16()?);
+        let flags = self.u8()?;
+        let stated = Frame {
+            left,
+            top,
+            w,
+            h,
+            interlaced: flags & INTERLACED != 0,
+        };
+        let table_flags = self.repaired_table_flags(flags);
+        let palette = if table_flags & 0x80 != 0 {
+            self.palette(table_flags)?
+        } else {
+            global.to_vec()
+        };
+        Ok(ImageHeader {
+            stated,
+            frame: if self.partial {
+                repaired_frame(screen, stated)
+            } else {
+                stated
+            },
+            flags,
+            palette,
+        })
+    }
+
+    /// The pixels after the code size `min_code`; with `partial`, the frame and the palette of `header` may be repaired.
+    fn indices(&mut self, min_code: u8, header: &mut ImageHeader, screen: (usize, usize)) -> Result<Indices> {
+        let min_code = repaired_palette_and_code(self.partial, &mut header.palette, min_code);
+        let data = self.image_blocks()?;
+        if self.partial {
+            repair::decode_indices(&data, min_code, header, screen)
+        } else {
+            lzw_decode(&data, min_code, header.frame.w * header.frame.h)
+        }
+    }
+}
+
+/// Flag of the image descriptor.
+const INTERLACED: u8 = 0x40;
+
+/// An empty frame or one entirely outside the screen is taken to cover the whole screen.
+fn repaired_frame(screen: (usize, usize), frame: Frame) -> Frame {
+    if screen.0 > 0 && screen.1 > 0 && (frame.w == 0 || frame.h == 0 || frame.left >= screen.0 || frame.top >= screen.1)
+    {
+        Frame {
+            left: 0,
+            top: 0,
+            w: screen.0,
+            h: screen.1,
+            ..frame
+        }
     } else {
-        (left, top, w, h)
+        frame
     }
 }
 
@@ -223,6 +337,7 @@ fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions
         return Err(corrupt("truncated data").with_kind(crate::ErrorKind::Truncated));
     }
     options.limits.check(w as u32, h as u32, 3, 1)?;
+    crate::report::record_rows(0, h);
     let fill = palette.first().copied().unwrap_or([0; 3]);
     Image::from_u8(w as u32, h as u32, ColorType::Rgb, fill.repeat(w * h))
 }
@@ -259,12 +374,12 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return None;
     }
-    let mut r = Reader { b: bytes, at: 6 };
+    let mut r = Reader::new(bytes, false);
     let screen = (r.u16().ok()?, r.u16().ok()?);
     let packed = r.u8().ok()?;
     r.take(2).ok()?;
     let global = if packed & 0x80 != 0 {
-        r.palette(packed, false).ok()?
+        r.palette(packed).ok()?
     } else {
         Vec::new()
     };
@@ -274,8 +389,8 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
             0x21 => {
                 let label = r.u8().ok()?;
                 let data = r.blocks().ok()?;
-                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
-                    transparent = Some(data[3]);
+                if label == 0xF9 && data.len() >= 4 {
+                    transparent = (data[0] & 1 != 0).then_some(data[3]);
                 }
             }
             0x2C => break,
@@ -288,7 +403,7 @@ pub(crate) fn info(bytes: &[u8]) -> Option<crate::Info> {
     }
     let local_packed = r.u8().ok()?;
     let palette = if local_packed & 0x80 != 0 {
-        r.palette(local_packed, false).ok()?
+        r.palette(local_packed).ok()?
     } else {
         global
     };
@@ -306,48 +421,24 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
     }
-    let mut r = Reader { b: bytes, at: 6 };
+    let mut r = Reader::new(bytes, options.partial);
     let (screen_w, screen_h) = (r.u16()?, r.u16()?);
     let packed = r.u8()?;
     r.take(2)?;
     let global = if packed & 0x80 != 0 {
-        r.palette(packed, options.partial)?
+        r.palette(packed)?
     } else {
         Vec::new()
     };
-    let mut transparent = None;
-    loop {
-        let block = match r.u8() {
-            Ok(block) => block,
-            Err(_) if options.partial => return blank_screen(screen_w, screen_h, &global, options),
-            Err(e) => return Err(e),
-        };
-        match block {
-            0x21 => {
-                let label = r.u8()?;
-                let data = match r.blocks() {
-                    Ok(data) => data,
-                    Err(_) if options.partial => continue,
-                    Err(e) => return Err(e),
-                };
-                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
-                    transparent = Some(data[3]);
-                }
-            }
-            0x2C => break,
-            0x3B => return Err(corrupt("no image in the file")),
-            _ if options.partial => {}
-            _ => return Err(corrupt("unknown block")),
+    let control = match r.seek_image((screen_w, screen_h), true) {
+        Ok(control) => control,
+        Err(_) if options.partial && r.at >= bytes.len() => {
+            return blank_screen(screen_w, screen_h, &global, options);
         }
-    }
-    let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
-    let local_packed = r.u8()?;
-    let mut palette = if local_packed & 0x80 != 0 {
-        r.palette(local_packed, options.partial)?
-    } else {
-        global
+        Err(e) => return Err(e),
     };
-    let (left, top, w, h) = repaired_frame(options.partial, (screen_w, screen_h), (left, top, w, h));
+    let mut header = r.image_header((screen_w, screen_h), &global)?;
+    let Frame { left, top, w, h, .. } = header.frame;
     let (screen_w, screen_h) = screen_or_frame((screen_w, screen_h), (left, top, w, h));
     if w == 0 || h == 0 {
         return Err(corrupt("empty frame"));
@@ -355,23 +446,29 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
     options.limits.check(w as u32, h as u32, 1, 1)?;
     let Ok(min_code) = r.u8() else {
-        return blank_screen(screen_w, screen_h, &palette, options);
+        return blank_screen(screen_w, screen_h, &header.palette, options);
     };
-    let min_code = repaired_palette_and_code(options.partial, &mut palette, min_code);
-    let data = r.image_blocks(options.partial)?;
-    let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
+    let mut indices = r.indices(min_code, &mut header, (screen_w, screen_h))?;
+    let palette = header.palette;
+    let Frame {
+        left,
+        top,
+        w,
+        h,
+        interlaced,
+    } = header.frame;
+    let transparent = control.transparent;
     let channels = first_frame_channels((screen_w, screen_h), (left, top, w, h), &palette, transparent);
     let mut out = vec![0u8; screen_w * screen_h * channels];
-    let rows: Vec<usize> = if local_packed & 0x40 != 0 {
-        [(0, 8), (4, 8), (2, 4), (1, 2)]
-            .iter()
-            .flat_map(|&(start, step)| (start..h).step_by(step))
-            .collect()
-    } else {
-        (0..h).collect()
-    };
+    if indices.read < w * h {
+        let rows = conceal_missing_rows(&mut indices, w, h, interlaced);
+        crate::report::record_rows((top + rows).min(screen_h), screen_h);
+    } else if indices.repaired {
+        crate::report::record_rows(screen_h, screen_h);
+    }
+    let rows = stored_rows(h, interlaced);
     for (stored, &y) in rows.iter().enumerate() {
-        let (dy, src) = (y + top, &indices[stored * w..][..w]);
+        let (dy, src) = (y + top, &indices.values[stored * w..][..w]);
         if dy >= screen_h {
             continue;
         }
@@ -407,9 +504,7 @@ pub(crate) struct Frames {
     screen_h: usize,
     global: Vec<[u8; 3]>,
     canvas: Vec<u8>,
-    disposal: u8,
-    delay: u32,
-    transparent: Option<u8>,
+    search_budget: usize,
     produced: usize,
     done: bool,
 }
@@ -419,17 +514,18 @@ impl Frames {
         if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
             return Err(corrupt("missing header").with_kind(crate::ErrorKind::BadHeader));
         }
-        let mut r = Reader { b: bytes, at: 6 };
-        let (screen_w, screen_h) = (r.u16()?, r.u16()?);
+        let mut r = Reader::new(bytes, options.partial);
+        let (mut screen_w, mut screen_h) = (r.u16()?, r.u16()?);
         let packed = r.u8()?;
         r.take(2)?;
         let global = if packed & 0x80 != 0 {
-            r.palette(packed, options.partial)?
+            r.palette(packed)?
         } else {
             Vec::new()
         };
         if screen_w == 0 || screen_h == 0 {
-            return Err(corrupt("empty screen"));
+            let first = info(bytes).ok_or_else(|| corrupt("empty screen"))?;
+            (screen_w, screen_h) = (first.width as usize, first.height as usize);
         }
         options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
         Ok(Self {
@@ -440,9 +536,7 @@ impl Frames {
             screen_h,
             global,
             canvas: vec![0u8; screen_w * screen_h * 4],
-            disposal: 0,
-            delay: 0,
-            transparent: None,
+            search_budget: r.budget,
             produced: 0,
             done: false,
         })
@@ -465,63 +559,51 @@ impl Frames {
     }
 
     fn read_next(&mut self, r: &mut Reader) -> Result<(Image, u32)> {
-        loop {
-            match r.u8()? {
-                0x21 => {
-                    let label = r.u8()?;
-                    let data = match r.blocks() {
-                        Ok(data) => data,
-                        Err(_) if self.options.partial => continue,
-                        Err(e) => return Err(e),
-                    };
-                    if label == 0xF9 && data.len() >= 4 {
-                        self.disposal = (data[0] >> 2) & 7;
-                        self.transparent = (data[0] & 1 != 0).then_some(data[3]);
-                        self.delay = u32::from(u16::from_le_bytes([data[1], data[2]])) * 10;
-                    }
-                }
-                0x2C => break,
-                0x3B => return Err(corrupt("end of file")),
-                _ if self.options.partial => {}
-                _ => return Err(corrupt("unknown block")),
-            }
-        }
-        let (screen_w, screen_h) = (self.screen_w, self.screen_h);
-        let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
-        let local_packed = r.u8()?;
-        let mut palette = if local_packed & 0x80 != 0 {
-            r.palette(local_packed, self.options.partial)?
-        } else {
-            self.global.clone()
-        };
-        let (left, top, w, h) = repaired_frame(self.options.partial, (screen_w, screen_h), (left, top, w, h));
-        if w == 0 || h == 0 {
+        let screen = (self.screen_w, self.screen_h);
+        let (screen_w, screen_h) = screen;
+        let Control {
+            disposal,
+            delay,
+            transparent,
+        } = r.seek_image(screen, self.produced == 0)?;
+        let mut header = r.image_header(screen, &self.global)?;
+        let frame = header.frame;
+        if frame.w == 0 || frame.h == 0 {
             return Err(corrupt("empty frame"));
         }
-        self.options.limits.check(w as u32, h as u32, 1, 1)?;
-        let min_code = repaired_palette_and_code(self.options.partial, &mut palette, r.u8()?);
-        let data = r.image_blocks(self.options.partial)?;
-        let indices = lzw_decode(&data, min_code, w * h, self.options.partial)?;
-        let previous = (self.disposal == 3).then(|| self.canvas.clone());
-        let rows: Vec<usize> = if local_packed & 0x40 != 0 {
-            [(0, 8), (4, 8), (2, 4), (1, 2)]
-                .iter()
-                .flat_map(|&(start, step)| (start..h).step_by(step))
-                .collect()
+        self.options.limits.check(frame.w as u32, frame.h as u32, 1, 1)?;
+        let min_code = r.u8()?;
+        let mut indices = r.indices(min_code, &mut header, screen)?;
+        let palette = header.palette;
+        let Frame {
+            left,
+            top,
+            w,
+            h,
+            interlaced,
+        } = header.frame;
+        let previous = (disposal == 3).then(|| self.canvas.clone());
+        if interlaced {
+            conceal_missing_rows(&mut indices, w, h, interlaced);
+        }
+        // the rows a later frame lacks keep what the frames before it show
+        let shown = if interlaced || self.produced == 0 {
+            w * h
         } else {
-            (0..h).collect()
+            indices.read
         };
-        for (stored, &y) in rows.iter().enumerate() {
+        for (stored, &y) in stored_rows(h, interlaced).iter().enumerate() {
             let dy = y + top;
             if dy >= screen_h {
                 continue;
             }
-            for (x, &i) in indices[stored * w..][..w].iter().enumerate() {
+            let row = stored * w..(stored * w + w).min(shown).max(stored * w);
+            for (x, &i) in indices.values[row].iter().enumerate() {
                 let dx = x + left;
                 if dx >= screen_w {
                     break;
                 }
-                if self.transparent == Some(i) {
+                if transparent == Some(i) {
                     continue;
                 }
                 let c = palette.get(usize::from(i)).copied().unwrap_or([0; 3]);
@@ -530,18 +612,17 @@ impl Frames {
         }
         let frame = (
             Image::from_u8(screen_w as u32, screen_h as u32, ColorType::Rgba, self.canvas.clone())?,
-            self.delay,
+            delay,
         );
         if let Some(previous) = previous {
             self.canvas = previous;
-        } else if self.disposal == 2 {
+        } else if disposal == 2 {
             for y in top..(top + h).min(screen_h) {
                 let row = &mut self.canvas
                     [(y * screen_w + left.min(screen_w)) * 4..(y * screen_w + (left + w).min(screen_w)) * 4];
                 row.fill(0);
             }
         }
-        (self.disposal, self.delay, self.transparent) = (0, 0, None);
         Ok(frame)
     }
 }
@@ -554,9 +635,14 @@ impl Iterator for Frames {
             return None;
         }
         let bytes = Arc::clone(&self.bytes);
-        let mut r = Reader { b: &bytes, at: self.at };
+        let mut r = Reader {
+            b: &bytes,
+            at: self.at,
+            partial: self.options.partial,
+            budget: self.search_budget,
+        };
         let result = crate::error::guard(CODEC, || self.read_next(&mut r));
-        self.at = r.at;
+        (self.at, self.search_budget) = (r.at, r.budget);
         match result {
             Ok(frame) => {
                 self.produced += 1;

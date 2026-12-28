@@ -65,7 +65,7 @@ pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
     let start = HEADER + h.id_len + map_bytes;
     let pixel_bytes = usize::from(h.depth).div_ceil(8);
     if h.kind < 8 {
-        bytes.len() >= start + h.width * h.height * pixel_bytes
+        bytes.len() as u64 >= start as u64 + h.width as u64 * h.height as u64 * pixel_bytes as u64
     } else {
         bytes.len() > start
     }
@@ -215,7 +215,7 @@ pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
     }
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+fn parse_supported(bytes: &[u8]) -> Result<Header> {
     let h =
         parse(bytes).ok_or_else(|| Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader))?;
     if !valid(&h) {
@@ -224,6 +224,43 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             format!("image type {} with {} bits", h.kind, h.depth),
         ));
     }
+    Ok(h)
+}
+
+impl Header {
+    fn indexed(&self) -> bool {
+        self.kind & 3 == 1
+    }
+
+    fn gray(&self) -> bool {
+        self.kind & 3 == 3
+    }
+
+    fn color(&self) -> ColorType {
+        let alpha = self.depth == 32 || (self.indexed() && self.map_depth == 32) || (self.gray() && self.depth == 16);
+        match (self.gray(), alpha) {
+            (true, true) => ColorType::GrayAlpha,
+            (true, false) => ColorType::Gray,
+            (false, true) => ColorType::Rgba,
+            (false, false) => ColorType::Rgb,
+        }
+    }
+}
+
+/// Size and layout from the header alone, the same as [`decode`] gives.
+pub(crate) fn info(bytes: &[u8]) -> Result<crate::Info> {
+    let h = parse_supported(bytes)?;
+    Ok(crate::Info {
+        format: crate::Format::Tga,
+        width: h.width as u32,
+        height: h.height as u32,
+        bits: 8,
+        channels: h.color().channels(),
+    })
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let h = parse_supported(bytes)?;
     options.limits.check(h.width as u32, h.height as u32, 4, 1)?;
     let (w, ht) = (h.width, h.height);
     let map_entry = usize::from(h.map_depth).div_ceil(8);
@@ -242,8 +279,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             crate::report::record_rows_from_bottom(read / w.max(1), ht);
         }
     }
-    let indexed = h.kind & 3 == 1;
-    let gray = h.kind & 3 == 3;
+    let (indexed, gray) = (h.indexed(), h.gray());
     let rgba_of = |p: &[u8]| -> [u8; 4] {
         if indexed {
             let i = usize::from(p[0]).wrapping_sub(h.map_first);
@@ -254,19 +290,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             unpack(h.depth, p)
         }
     };
-    let alpha = h.depth == 32 || (indexed && h.map_depth == 32) || (gray && h.depth == 16);
-    let channels = match (gray, alpha) {
-        (true, true) => 2,
-        (true, false) => 1,
-        (false, true) => 4,
-        (false, false) => 3,
-    };
-    let color = match channels {
-        1 => ColorType::Gray,
-        2 => ColorType::GrayAlpha,
-        3 => ColorType::Rgb,
-        _ => ColorType::Rgba,
-    };
+    let color = h.color();
+    let (alpha, channels) = (color.has_alpha(), color.channels());
     let top_down = h.descriptor & 0x20 != 0;
     let right_to_left = h.descriptor & 0x10 != 0;
     let mut out = vec![0u8; w * ht * channels];

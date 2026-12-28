@@ -60,6 +60,63 @@ fn info_describes_what_decode_returns_for_every_test_file() {
     }
 }
 
+/// The file without the tags that say where its picture data is.
+fn without_data_offsets(bytes: &[u8]) -> Option<Vec<u8>> {
+    const UNKNOWN_TAG: u16 = 65000;
+    let little = bytes.starts_with(b"II*\0");
+    if !little && !bytes.starts_with(b"MM\0*") {
+        return None;
+    }
+    let short = |at: usize| {
+        let b = [bytes[at], bytes[at + 1]];
+        if little {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        }
+    };
+    let long = |at: usize| {
+        let (a, b) = (usize::from(short(at)), usize::from(short(at + 2)));
+        if little { b << 16 | a } else { a << 16 | b }
+    };
+    let directory = long(4);
+    let mut out = bytes.to_vec();
+    for entry in 0..usize::from(short(directory)) {
+        let at = directory + 2 + entry * 12;
+        if matches!(short(at), 273 | 324) {
+            out[at..at + 2].copy_from_slice(&if little {
+                UNKNOWN_TAG.to_le_bytes()
+            } else {
+                UNKNOWN_TAG.to_be_bytes()
+            });
+        }
+    }
+    Some(out)
+}
+
+/// Every supported compression and colour space, JPEG, `SGILog`, CMYK and `CIELab` included.
+#[test]
+fn info_reads_nothing_but_the_tags() {
+    let mut files = Vec::new();
+    tiff_files(Path::new(DATA), &mut files);
+    tiff_files(Path::new("tests/corpus/tiff"), &mut files);
+    let mut checked = 0;
+    for path in files {
+        let bytes = std::fs::read(&path).unwrap();
+        if imagia::Format::detect(&bytes) != Some(imagia::Format::Tiff) {
+            continue;
+        }
+        let (Some(expected), Some(headless)) = (decoded_info(&bytes), without_data_offsets(&bytes)) else {
+            continue;
+        };
+        imagia::decode(&headless).unwrap_err();
+        let info = imagia::info(&headless).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(info, expected, "{}", path.display());
+        checked += 1;
+    }
+    assert!(checked > 100, "{checked} files");
+}
+
 #[test]
 fn info_describes_what_decode_returns_for_every_written_layout() {
     for (bits, color) in [

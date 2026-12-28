@@ -8,6 +8,7 @@ use crate::{
         include::dav1d::headers::Rav1dPixelLayout,
         rust_api::{Decoder, Picture, PlanarImageComponent, Settings},
     },
+    threading::CAN_SPAWN,
 };
 
 /// AV1 still-picture backend on top of the vendored rav1d decoder.
@@ -37,6 +38,12 @@ fn map_err(e: Rav1dError) -> Error {
     }
 }
 
+impl Av1Backend {
+    fn worker_threads(self) -> u32 {
+        if CAN_SPAWN { self.threads } else { 1 }
+    }
+}
+
 impl CodecBackend for Av1Backend {
     fn handles(&self, item_type: FourCc) -> bool {
         &item_type == b"av01"
@@ -45,7 +52,7 @@ impl CodecBackend for Av1Backend {
     fn sequence_decoder<'b>(&'b self, config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
         let config = Av1Config::parse(config)?;
         let mut settings = Settings::new();
-        settings.set_n_threads(self.threads);
+        settings.set_n_threads(self.worker_threads());
         settings.set_max_frame_delay(1);
         settings.set_all_layers(false);
         settings.set_frame_size_limit(self.max_pixels);
@@ -61,20 +68,30 @@ impl CodecBackend for Av1Backend {
             return Err(Error::Invalid("empty AV1 item"));
         }
         let mut settings = Settings::new();
-        settings.set_n_threads(self.threads);
+        settings.set_n_threads(self.worker_threads());
         settings.set_all_layers(false);
         settings.set_frame_size_limit(self.max_pixels);
         let mut decoder = Decoder::with_settings(&settings).map_err(map_err)?;
         let mut data = Vec::with_capacity(config.config_obus.len() + payload.len());
         data.extend_from_slice(config.config_obus);
         data.extend_from_slice(payload);
-        match decoder.send_data(data.into_boxed_slice(), None, None, None) {
-            Ok(()) | Err(Rav1dError::TryAgain) => {}
-            Err(e) => return Err(map_err(e)),
-        }
-        let picture = next_picture(&mut decoder, payload.len())?;
-        picture_to_yuv(&picture)
+        let picture = match decoder.send_data(data.into_boxed_slice(), None, None, None) {
+            Ok(()) | Err(Rav1dError::TryAgain) => next_picture(&mut decoder, payload.len()),
+            Err(e) => Err(map_err(e)),
+        };
+        let picture = match picture {
+            Err(e) if self.worker_threads() > 1 => picture_before_damage(&mut decoder).ok_or(e),
+            picture => picture,
+        };
+        picture_to_yuv(&picture?)
     }
+}
+
+/// The picture that worker threads were still decoding when the data behind it turned out to be damaged; a single thread
+/// returns the picture before it reads on.
+fn picture_before_damage(decoder: &mut Decoder) -> Option<Picture> {
+    // the first call only looks for a finished picture, the second one waits for it
+    decoder.get_picture().or_else(|_| decoder.get_picture()).ok()
 }
 
 /// The next shown picture. Each `TryAgain` either consumes more pending data or means the stream holds no picture; the
@@ -155,4 +172,37 @@ fn picture_to_yuv(p: &Picture) -> Result<YuvImage> {
         full_range: p.color_range_is_full(),
     };
     Ok(yuv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::heif::{Container, Limits, Property};
+
+    #[test]
+    fn damage_behind_the_picture_does_not_depend_on_the_threads() {
+        // an OBU of type frame that claims 16383 bytes
+        const CUT_FRAME: [u8; 3] = [0x32, 0xFF, 0x7F];
+        let file = include_bytes!("../../../tests/avif_fixtures/encoded/gradient_33x17.avif");
+        let container = Container::parse(file, Limits::default()).unwrap();
+        let item = container.primary().unwrap();
+        let config = container.find_property(item, |p| match p {
+            Property::CodecConfig { data, .. } => Some(data.clone()),
+            _ => None,
+        });
+        let config = config.unwrap();
+        let mut payload = container.item_data(item).unwrap().to_vec();
+        let whole = Av1Backend::default().decode(&config, &payload).unwrap();
+        payload.extend(CUT_FRAME);
+        for threads in [1, 2, 8] {
+            let backend = Av1Backend {
+                threads,
+                ..Av1Backend::default()
+            };
+            assert!(
+                backend.decode(&config, &payload).unwrap().planes == whole.planes,
+                "{threads} threads"
+            );
+        }
+    }
 }

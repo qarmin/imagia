@@ -6,8 +6,11 @@ use super::{
     raster::Transform,
     render,
     tree::Group,
-    units::{Axis, Units, Viewport},
+    units::{Units, Viewport},
 };
+
+/// The initial `transform-origin` of elements in SVG, which refers to the box too.
+const BOX_CORNER: &str = "0 0";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TransformBox {
@@ -36,7 +39,7 @@ pub(super) fn transform_in_box(
     origin: Option<&str>,
     units: Units,
 ) -> Option<Transform> {
-    let (x_offset, y_offset) = parse_transform_origin(origin?)?;
+    let text = text?;
     let bbox = match mode {
         TransformBox::ViewBox => return None,
         TransformBox::FillBox => group
@@ -52,8 +55,8 @@ pub(super) fn transform_in_box(
         },
         ..units
     };
-    let dx = units.resolve(x_offset, Axis::X) as f32 + bbox.x();
-    let dy = units.resolve(y_offset, Axis::Y) as f32 + bbox.y();
-    let ts = text.and_then(transform).unwrap_or_default();
+    let (x_offset, y_offset) = parse_transform_origin(origin.unwrap_or(BOX_CORNER), units)?;
+    let (dx, dy) = (x_offset as f32 + bbox.x(), y_offset as f32 + bbox.y());
+    let ts = transform(text, units).unwrap_or_default();
     Some(Transform::from_translate(dx, dy).pre_concat(ts).pre_translate(-dx, -dy))
 }

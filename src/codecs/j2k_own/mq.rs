@@ -200,6 +200,28 @@ pub(crate) struct Encoder {
     ct: u32,
 }
 
+/// Where a codeword segment can be cut after a pass, see [`Encoder::ending`].
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SegmentEnd {
+    keep: u32,
+    tail: [u8; SEGMENT_TAIL],
+    tail_len: u8,
+}
+
+/// The last byte written, which can still take a carry, and the two of the flush.
+const SEGMENT_TAIL: usize = 3;
+
+impl SegmentEnd {
+    pub(crate) fn len(self) -> u32 {
+        self.keep + u32::from(self.tail_len)
+    }
+
+    /// The two pieces of the shortened segment.
+    pub(crate) fn pieces<'a>(&'a self, segment: &'a [u8]) -> [&'a [u8]; 2] {
+        [&segment[..self.keep as usize], &self.tail[..usize::from(self.tail_len)]]
+    }
+}
+
 impl Encoder {
     pub(crate) fn new() -> Self {
         Self {
@@ -286,6 +308,27 @@ impl Encoder {
     /// Bytes that decode everything coded so far: those written plus the up to four still held in the registers.
     pub(crate) fn len_estimate(&self) -> u32 {
         self.out.len() as u32 - 1 + 5
+    }
+
+    /// The end of the segment if it stopped after what was coded so far: how many of the bytes written stay and the bytes that follow them.
+    pub(crate) fn ending(&self) -> SegmentEnd {
+        let start = self.out.len() - 1;
+        let tail = Self {
+            out: vec![0, self.out[start]],
+            ..*self
+        };
+        let bytes = tail.finish();
+        // the dummy byte in front of the first real one is no part of the segment
+        let skip = usize::from(start == 0);
+        let mut end = SegmentEnd {
+            keep: start.saturating_sub(1) as u32,
+            ..SegmentEnd::default()
+        };
+        for (slot, &byte) in end.tail.iter_mut().zip(&bytes[skip..]) {
+            *slot = byte;
+            end.tail_len += 1;
+        }
+        end
     }
 
     /// Terminates the stream (T.800 C.2.9) and returns its bytes without the dummy byte and a trailing 0xFF.

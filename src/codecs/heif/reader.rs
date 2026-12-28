@@ -1,4 +1,7 @@
-use crate::codecs::heif::error::{Error, Result};
+use crate::{
+    codecs::heif::error::{Error, Result},
+    prelude::*,
+};
 
 /// Bounds-checked big-endian cursor; every read fails with `Invalid` instead of panicking.
 #[derive(Clone)]

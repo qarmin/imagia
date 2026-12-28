@@ -446,7 +446,7 @@ fn verification(run: &Run<'_>) -> String {
                     out,
                     "- `{name}` na `{}`: {}",
                     run.samples[r.sample].id,
-                    r.outcome.as_ref().err().map(String::as_str).unwrap_or("")
+                    r.outcome.as_ref().err().map_or("", String::as_str)
                 );
             }
         }

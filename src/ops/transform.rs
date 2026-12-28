@@ -22,6 +22,16 @@ impl Orientation {
         )
     }
 
+    /// The rows read of the displayed picture; `None` when they are columns there.
+    #[cfg(any(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
+    pub(crate) fn turn_extent(self, extent: crate::Extent) -> Option<crate::Extent> {
+        match self {
+            Self::Normal | Self::FlipHorizontal => Some(extent),
+            Self::Rotate180 | Self::FlipVertical => Some(extent.upside_down()),
+            Self::Transpose | Self::Rotate90 | Self::Transverse | Self::Rotate270 => None,
+        }
+    }
+
     pub fn from_exif(value: u16) -> Option<Self> {
         Some(match value {
             1 => Self::Normal,
@@ -75,7 +85,7 @@ impl Orientation {
     }
 
     /// Where the displayed pixel `(x, y)` lies in a stored picture of `width` x `height` (both at least 1).
-    fn source(self, width: usize, height: usize) -> impl Fn(usize, usize) -> (usize, usize) {
+    pub(super) fn source(self, width: usize, height: usize) -> impl Fn(usize, usize) -> (usize, usize) {
         let (right, bottom) = (width - 1, height - 1);
         move |x, y| match self {
             Self::Normal => (x, y),
@@ -209,12 +219,12 @@ impl Image {
         remap(self, self.height(), self.width(), |x, y| (w - 1 - y, x))
     }
 
-    /// Turns an image stored with an EXIF orientation into how it should be displayed.
     /// Applies an EXIF orientation value (1 to 8, as in the `Orientation` tag); other values leave the image as it is.
     pub fn apply_exif_orientation(&self, value: u16) -> Self {
         Orientation::from_exif(value).map_or_else(|| self.clone(), |o| self.apply_orientation(o))
     }
 
+    /// Turns an image stored with an EXIF orientation into how it should be displayed.
     pub fn apply_orientation(&self, orientation: Orientation) -> Self {
         let (width, height) = orientation.displayed(self.width(), self.height());
         remap(

@@ -1,6 +1,9 @@
 //! Scan orders (H.265 §6.5): CTB raster/tile scan conversion and coefficient scans.
 
-use crate::codecs::heif::hevc::params::{Pps, Sps};
+use crate::{
+    codecs::heif::hevc::params::{Pps, Sps},
+    prelude::*,
+};
 
 /// Coefficient scan types (`scanIdx`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,7 +1,11 @@
 //! Rate-distortion layers: every block keeps the passes whose distortion drop per byte is above the threshold of the layer (EBCOT post-compression rate allocation, T.800 annex J.14).
 
-use super::{EncodedBlock, dwt, t1};
-use crate::{prelude::*, sync::OnceLock};
+use super::{
+    BandBlocks, EncodedBlock, dwt,
+    packet::{BandState, packet_parts},
+    t1,
+};
+use crate::{Error, Result, prelude::*, sync::OnceLock};
 
 const MEASURED_LEVELS: usize = 6;
 const MEASURE_LENGTH: usize = 2048;
@@ -23,13 +27,15 @@ fn inverse_levels(signal: &mut [f32], levels: usize, reversible: bool) {
         let stride = 1usize << (level - 1);
         if reversible {
             let mut lane: Vec<i32> = signal.iter().step_by(stride).map(|&v| v as i32).collect();
-            dwt::inverse_53(&mut lane, 0);
+            let mut halves = vec![0; lane.len()];
+            dwt::inverse_53(&mut lane, 0, &mut halves);
             for (slot, v) in signal.iter_mut().step_by(stride).zip(lane) {
                 *slot = v as f32;
             }
         } else {
             let mut lane: Vec<f32> = signal.iter().step_by(stride).copied().collect();
-            dwt::inverse_97(&mut lane, 0);
+            let mut halves = vec![0.0; lane.len()];
+            dwt::inverse_97(&mut lane, 0, &mut halves);
             for (slot, v) in signal.iter_mut().step_by(stride).zip(lane) {
                 *slot = v;
             }
@@ -75,10 +81,25 @@ fn level_gains(level: usize, reversible: bool) -> (f64, f64) {
 
 /// Squared error in the image per squared unit of an error in a coefficient of a band: `horizontal` and `vertical` tell whether the band is high-pass in that direction, `level` is its decomposition level (1: finest).
 pub(super) fn band_energy(level: usize, horizontal: bool, vertical: bool, reversible: bool) -> f64 {
+    if level == 0 {
+        return 1.0;
+    }
     let (low, high) = level_gains(level, reversible);
     let pick = |is_high: bool| if is_high { high } else { low };
     let gain = pick(horizontal) * pick(vertical);
     gain * gain
+}
+
+/// Squared error over red, green and blue per squared error of component `component` after the inverse colour transform (T.800 G.1 and G.2); 1 for the components behind the first three.
+pub(super) fn colour_energy(component: usize, reversible: bool) -> f64 {
+    let columns: [[f64; 3]; 3] = if reversible {
+        [[1.0, 1.0, 1.0], [-0.25, -0.25, 0.75], [0.75, -0.25, -0.25]]
+    } else {
+        [[1.0, 1.0, 1.0], [0.0, -0.344_13, 1.772], [1.402, -0.714_14, 0.0]]
+    };
+    columns
+        .get(component)
+        .map_or(1.0, |column| column.iter().map(|part| part * part).sum())
 }
 
 /// The truncation points on the lower convex hull of rate and remaining distortion.
@@ -161,10 +182,69 @@ pub(super) fn thresholds(hulls: &[Vec<HullPoint>], layers: u32) -> Vec<f64> {
         .collect()
 }
 
+/// The slopes at which the layers end.
+pub(super) struct Cutoffs {
+    pub slopes: Vec<f64>,
+    /// One more layer takes all the passes that are left.
+    pub keeps_all: bool,
+}
+
+/// The size a codestream may have and the bytes of it that are not packets.
+#[derive(Clone, Copy)]
+pub(super) struct Budget {
+    pub limit: u64,
+    pub overhead: u64,
+}
+
+/// The lowest slope whose passes, as the only layer, fit the budget with their packet headers.
+pub(super) fn cutoff_for_size(precincts: &[Vec<Vec<Vec<BandBlocks>>>], budget: Budget) -> Result<Cutoffs> {
+    let packets = || precincts.iter().flatten().flatten();
+    let at = |slope: f64| Cutoffs {
+        slopes: vec![slope],
+        keeps_all: false,
+    };
+    let bytes_at = |slope: f64| -> u64 {
+        let cutoffs = at(slope);
+        packets()
+            .map(|bands| {
+                let mut states: Vec<BandState> = bands
+                    .iter()
+                    .map(|band| BandState::new(band, 1, 0, 0, Some(&cutoffs)))
+                    .collect();
+                let (header, body) = packet_parts(&mut states, 0, 0);
+                (header.len() + body.iter().map(|piece| piece.len()).sum::<usize>()) as u64
+            })
+            .sum::<u64>()
+            + budget.overhead
+    };
+    let empty = bytes_at(f64::INFINITY);
+    if empty > budget.limit {
+        return Err(Error::InvalidArgument(format!(
+            "even a JPEG 2000 file without any coefficient needs {empty} bytes, above the {} allowed",
+            budget.limit
+        )));
+    }
+    let mut slopes: Vec<f64> = packets()
+        .flatten()
+        .flat_map(|band| &band.blocks)
+        .flat_map(|block| hull(block, 0))
+        .map(|point| point.slope)
+        .collect();
+    slopes.sort_unstable_by(|a, b| b.total_cmp(a));
+    slopes.dedup();
+    let fitting = slopes.partition_point(|&slope| bytes_at(slope) <= budget.limit);
+    Ok(at(if fitting == 0 {
+        f64::INFINITY
+    } else {
+        slopes[fitting - 1]
+    }))
+}
+
 /// Cumulative passes of a block after each layer.
-pub(super) fn cumulative(block: &EncodedBlock, style: u8, thresholds: &[f64]) -> Vec<u32> {
+pub(super) fn cumulative(block: &EncodedBlock, style: u8, cutoffs: &Cutoffs) -> Vec<u32> {
     let points = hull(block, style);
-    let mut out: Vec<u32> = thresholds
+    let mut out: Vec<u32> = cutoffs
+        .slopes
         .iter()
         .map(|&threshold| {
             points
@@ -174,7 +254,9 @@ pub(super) fn cumulative(block: &EncodedBlock, style: u8, thresholds: &[f64]) ->
                 .map_or(0, |point| point.passes)
         })
         .collect();
-    out.push(block.passes);
+    if cutoffs.keeps_all {
+        out.push(block.passes);
+    }
     out
 }
 
@@ -262,30 +344,28 @@ mod tests {
     #[test]
     fn distortion_layers_lie_above_the_bit_plane_rate_distortion_curve() {
         let image = picture();
-        for quality in [None, Some(90)] {
-            let (by_plane, by_slope) = (encode(&image, 10, false, quality), encode(&image, 4, true, quality));
-            assert_eq!(crate::decode(&by_slope).unwrap().width(), image.width());
-            if quality.is_none() {
-                assert_eq!(crate::decode(&by_slope).unwrap(), image);
-            }
-            let plane = curve(&by_plane, &image, 10);
-            let slope = curve(&by_slope, &image, 3);
-            let mut compared = 0;
-            let mut total_gain = 0.0;
-            for &(size, quality_db) in &slope {
-                if let Some(reference) = interpolate(&plane, size) {
-                    compared += 1;
-                    total_gain += quality_db - reference;
-                    assert!(
-                        quality_db >= reference - 0.1,
-                        "{quality:?}: {size} bytes {quality_db} dB vs {reference} dB"
-                    );
-                }
-            }
-            assert!(compared > 0, "{quality:?}: no layer falls inside the bit-plane curve");
+        let (by_plane, by_slope) = (encode(&image, 10, false, None), encode(&image, 4, true, None));
+        assert_eq!(crate::decode(&by_slope).unwrap(), image);
+        let plane = curve(&by_plane, &image, 10);
+        let gains: Vec<f64> = curve(&by_slope, &image, 3)
+            .into_iter()
+            .filter_map(|(size, quality)| Some(quality - interpolate(&plane, size)?))
+            .collect();
+        assert!(!gains.is_empty(), "no layer falls inside the bit-plane curve");
+        assert!(gains.iter().all(|&gain| gain >= -0.1), "{gains:?}");
+        assert!(gains.iter().sum::<f64>() / gains.len() as f64 > 0.5, "{gains:?}");
+    }
+
+    #[test]
+    fn lossy_layers_are_as_good_as_a_file_of_that_size() {
+        let image = picture();
+        let layered = encode(&image, 4, true, Some(90));
+        for (size, quality) in curve(&layered, &image, 3) {
+            let single = crate::codecs::j2k::encode_size(&image, 4, 32, 1, size as u64).unwrap();
+            let reference = psnr(&crate::decode(&single).unwrap(), &image);
             assert!(
-                total_gain / f64::from(compared) > 0.5,
-                "{quality:?}: mean gain {total_gain} dB over {compared}"
+                quality >= reference - 0.3,
+                "{size} bytes: {quality} dB vs {reference} dB"
             );
         }
     }

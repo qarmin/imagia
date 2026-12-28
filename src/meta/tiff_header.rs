@@ -5,7 +5,7 @@ use crate::prelude::*;
 const ORIENTATION: u16 = 0x0112;
 
 fn u16_at(b: &[u8], at: usize, little: bool) -> Option<u16> {
-    let v: [u8; 2] = b.get(at..at + 2)?.try_into().ok()?;
+    let v: [u8; 2] = crate::slices::part(b, at, 2)?.try_into().ok()?;
     Some(if little {
         u16::from_le_bytes(v)
     } else {
@@ -14,7 +14,7 @@ fn u16_at(b: &[u8], at: usize, little: bool) -> Option<u16> {
 }
 
 fn u32_at(b: &[u8], at: usize, little: bool) -> Option<u32> {
-    let v: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
+    let v: [u8; 4] = crate::slices::part(b, at, 4)?.try_into().ok()?;
     Some(if little {
         u32::from_le_bytes(v)
     } else {

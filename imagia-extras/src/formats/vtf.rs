@@ -339,7 +339,8 @@ pub fn decode(bytes: &[u8], options: &Options) -> Result<Image> {
         }
     };
     for level in (1..mips).rev() {
-        let (lw, lh, ld) = ((w >> level).max(1), (h >> level).max(1), (depth >> level).max(1));
+        let side = |full: usize| full.checked_shr(level as u32).unwrap_or(0).max(1);
+        let (lw, lh, ld) = (side(w), side(h), side(depth));
         start = format
             .level_size(lw, lh)
             .and_then(|size| size.checked_mul(frames * faces * ld))

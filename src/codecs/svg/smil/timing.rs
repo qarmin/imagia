@@ -5,6 +5,16 @@ use roxmltree::Node;
 use crate::collections::HashMap;
 
 const INDEFINITE: &str = "indefinite";
+const CYCLE_TOLERANCE: f64 = 1e-9;
+
+/// What a begin time does while the animation already runs, or ran before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum Restart {
+    #[default]
+    Always,
+    WhenNotActive,
+    Never,
+}
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Timing {
@@ -14,6 +24,10 @@ pub(super) struct Timing {
     pub simple_duration: Option<f64>,
     pub repeat_count: Option<f64>,
     pub repeat_duration: Option<f64>,
+    /// The shortest and the longest active duration.
+    pub min: f64,
+    pub max: f64,
+    pub restart: Restart,
     pub freeze: bool,
 }
 
@@ -54,6 +68,16 @@ pub(super) fn clock(text: &str) -> Option<f64> {
         .map(|v| sign * v * scale)
 }
 
+/// A count of repeats without the rounding error of the times it comes from: 0.4 s - 0.3 s is a little more than 0.1 s.
+fn settled(cycles: f64) -> f64 {
+    let whole = cycles.round();
+    if (cycles - whole).abs() <= CYCLE_TOLERANCE * whole.max(1.0) {
+        whole
+    } else {
+        cycles
+    }
+}
+
 fn duration(text: Option<&str>) -> Option<f64> {
     text.filter(|t| t.trim() != INDEFINITE && t.trim() != "media")
         .and_then(clock)
@@ -75,7 +99,17 @@ pub(super) fn parse(node: Node) -> Timing {
             clock(d).filter(|v| *v > 0.0)
         }
     });
+    let max = duration(node.attribute("max")).unwrap_or(f64::INFINITY);
+    let min = duration(node.attribute("min")).unwrap_or(0.0);
+    let (min, max) = if min > max { (0.0, f64::INFINITY) } else { (min, max) };
     Timing {
+        min,
+        max,
+        restart: match node.attribute("restart").map(str::trim) {
+            Some("whenNotActive") => Restart::WhenNotActive,
+            Some("never") => Restart::Never,
+            _ => Restart::Always,
+        },
         begins: Vec::new(),
         ends: Vec::new(),
         simple_duration: duration(node.attribute("dur")),
@@ -128,31 +162,50 @@ pub(super) fn times(list: Option<&str>, default: &[f64], others: &HashMap<String
 }
 
 impl Timing {
-    /// The length of the active interval that starts at a begin, `f64::INFINITY` when it does not end by itself.
-    fn active_duration(&self) -> f64 {
-        match (self.simple_duration, self.repeat_count, self.repeat_duration) {
+    /// How long the animation plays after a begin, `f64::INFINITY` when it does not end by itself.
+    fn played_duration(&self) -> f64 {
+        let whole = match (self.simple_duration, self.repeat_count, self.repeat_duration) {
             (Some(d), Some(n), Some(r)) => (d * n).min(r),
             (Some(d), Some(n), None) => d * n,
             (Some(_), None, Some(r)) | (None, _, Some(r)) => r,
             (Some(d), None, None) => d,
             (None, _, None) => f64::INFINITY,
-        }
+        };
+        whole.min(self.max)
     }
 
     /// The time the interval that starts at `begin` ends.
     pub(super) fn active_end(&self, begin: f64) -> f64 {
-        let natural = begin + self.active_duration();
+        let natural = begin + self.played_duration();
         self.ends
             .iter()
             .copied()
             .find(|e| *e > begin)
             .map_or(natural, |e| e.min(natural))
+            .max(begin + self.min)
+    }
+
+    /// The begin of the last interval that has started at `time`.
+    pub(super) fn last_begin(&self, time: f64) -> Option<f64> {
+        let mut started = self.begins.iter().copied().take_while(|b| *b <= time);
+        match self.restart {
+            Restart::Always => started.last(),
+            Restart::Never => started.next(),
+            Restart::WhenNotActive => started.reduce(|current, begin| {
+                if begin >= self.active_end(current) {
+                    begin
+                } else {
+                    current
+                }
+            }),
+        }
     }
 
     /// The state at `time`, `None` when the animation has no effect then.
     pub(super) fn position(&self, time: f64) -> Option<Position> {
-        let begin = self.begins.iter().copied().rfind(|b| *b <= time)?;
-        let end = self.active_end(begin);
+        let begin = self.last_begin(time)?;
+        // an interval `min` makes longer than the animation plays only holds what `fill` holds
+        let end = self.active_end(begin).min(begin + self.played_duration());
         let (local, frozen) = if time >= end {
             if !self.freeze {
                 return None;
@@ -163,7 +216,7 @@ impl Timing {
         };
         let (fraction, iteration) = match self.simple_duration {
             Some(d) => {
-                let cycles = local / d;
+                let cycles = settled(local / d);
                 let part = cycles.fract();
                 if frozen && part == 0.0 && cycles > 0.0 {
                     (1.0, cycles as u32 - 1)

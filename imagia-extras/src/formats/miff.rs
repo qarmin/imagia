@@ -166,7 +166,8 @@ fn join_pieces(data: &[u8]) -> Result<Vec<u8>> {
             .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
             .ok_or_else(|| corrupt("truncated compressed data"))?;
         let piece = data
-            .get(at + 4..at + 4 + len)
+            .get(at + 4..)
+            .and_then(|rest| rest.get(..len))
             .ok_or_else(|| corrupt("truncated compressed data"))?;
         stream.extend_from_slice(piece);
         at += 4 + len;

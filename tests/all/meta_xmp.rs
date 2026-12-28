@@ -231,3 +231,105 @@ fn damaged_packets_give_errors_not_panics() {
         }
     }
 }
+
+/// Two descriptions with their own namespaces and a structure written with a nested description, as Adobe programs do.
+const SCOPED: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating='4'/>
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/">
+<dc:source rdf:resource="http://example.com/a?b&amp;c"/>
+<exif:Flash><rdf:Description exif:Fired="True" exif:Mode="2"/></exif:Flash>
+</rdf:Description></rdf:RDF></x:xmpmeta>"#;
+
+/// Every prefix used by an element or attribute is declared on it or around it.
+fn prefixes_are_declared(xmp: &Xmp) -> bool {
+    let xml = std::str::from_utf8(xmp.as_bytes()).unwrap();
+    let mut scopes: Vec<Vec<String>> = vec![vec!["xml".into(), "xmlns".into()]];
+    for tag in xml.split('<').skip(1).filter_map(|t| t.split_once('>')).map(|t| t.0) {
+        if tag.starts_with('/') {
+            scopes.pop();
+            continue;
+        }
+        if tag.starts_with(['?', '!']) {
+            continue;
+        }
+        let words = tag.trim_end_matches('/').split_ascii_whitespace();
+        let names: Vec<&str> = words
+            .filter(|w| w.contains(':'))
+            .map(|w| w.split('=').next().unwrap())
+            .collect();
+        let declared = names.iter().filter_map(|n| n.strip_prefix("xmlns:")).map(str::to_owned);
+        scopes.push(declared.collect());
+        let known = |n: &&str| scopes.iter().flatten().any(|s| *s == n.split(':').next().unwrap());
+        if !names.iter().filter(|n| !n.contains('/')).all(known) {
+            return false;
+        }
+        if tag.ends_with('/') {
+            scopes.pop();
+        }
+    }
+    true
+}
+
+#[test]
+fn fields_of_a_structure_are_not_properties_of_the_packet() {
+    let xmp = Xmp::parse(SCOPED.as_bytes()).unwrap();
+    let names: Vec<String> = xmp.properties().into_iter().map(|p| p.0).collect();
+    assert_eq!(names, ["xmp:Rating", "dc:source", "exif:Flash"]);
+    assert_eq!(xmp.get("dc:source"), Some("http://example.com/a?b&c".into()));
+    assert!(matches!(xmp.get("exif:Flash"), Some(XmpValue::Struct(_))));
+}
+
+#[test]
+fn namespaces_are_declared_where_they_are_used() {
+    let mut xmp = Xmp::parse(SCOPED.as_bytes()).unwrap();
+    assert!(prefixes_are_declared(&xmp));
+    xmp.set("dc:title", "new in the first description").unwrap();
+    xmp.set("exif:PixelXDimension", "20").unwrap();
+    xmp.set("dc:source", "elsewhere").unwrap();
+    assert!(
+        prefixes_are_declared(&xmp),
+        "{}",
+        String::from_utf8_lossy(xmp.as_bytes())
+    );
+    assert_eq!(
+        xmp.get("dc:title").unwrap().as_text(),
+        Some("new in the first description")
+    );
+    assert_eq!(xmp.get("dc:source"), Some("elsewhere".into()));
+
+    let own_scope = SCOPED.replace(
+        "<dc:source rdf",
+        "<tiff:Make xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\">x</tiff:Make><dc:source rdf",
+    );
+    let mut xmp = Xmp::parse(own_scope.as_bytes()).unwrap();
+    xmp.set("tiff:Make", "maker").unwrap();
+    assert!(
+        prefixes_are_declared(&xmp),
+        "{}",
+        String::from_utf8_lossy(xmp.as_bytes())
+    );
+}
+
+#[test]
+fn attribute_values_keep_quotes_and_line_breaks() {
+    let mut xmp = Xmp::parse(SCOPED.as_bytes()).unwrap();
+    xmp.set("xmp:Rating", "it's\n\"so\"").unwrap();
+    assert_eq!(xmp.get("xmp:Rating"), Some("it's\n\"so\"".into()));
+    let text = std::str::from_utf8(xmp.as_bytes()).unwrap();
+    assert!(text.contains("xmp:Rating='it&apos;s&#xA;&quot;so&quot;'"), "{text}");
+    assert_eq!(xmp.properties().len(), 3);
+}
+
+#[test]
+fn an_unclosed_packet_is_refused_and_left_as_it_was() {
+    for packet in [
+        "<rdf:RDF><rdf:Description é>",
+        "<rdf:RDF é>",
+        "<x:xmpmeta é>",
+        "<rdf:RDF><rdf:Description xmlns:dc='d'><dc:source>é",
+    ] {
+        let mut xmp = Xmp::parse(packet.as_bytes()).unwrap();
+        xmp.set("dc:source", "x").unwrap_err();
+        assert_eq!(xmp.as_bytes(), packet.as_bytes());
+    }
+}

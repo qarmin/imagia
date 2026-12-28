@@ -16,21 +16,23 @@ impl DistanceMap {
 }
 
 const FAR: f32 = 1e20;
+const BEYOND: f64 = 1e30;
 
-/// Squared distance transform of one line (Felzenszwalb and Huttenlocher), in place.
-fn line(f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f32>, d: &mut Vec<f32>) {
+/// Squared distance transform of one line (Felzenszwalb and Huttenlocher), in place. The envelope is computed in `f64`:
+/// the squares of positions above 4096 are not exact in `f32`.
+fn line(f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f64>, d: &mut Vec<f32>) {
     let n = f.len();
     v.clear();
     v.resize(n, 0);
     z.clear();
     z.resize(n + 1, 0.0);
-    z[0] = -FAR;
-    z[1] = FAR;
+    z[0] = -BEYOND;
+    z[1] = BEYOND;
     let mut k = 0;
     for q in 1..n {
         let s = loop {
             let p = v[k];
-            let s = ((f[q] + (q * q) as f32) - (f[p] + (p * p) as f32)) / (2.0 * q as f32 - 2.0 * p as f32);
+            let s = (f64::from(f[q]) - f64::from(f[p]) + (q * q - p * p) as f64) / (2 * (q - p)) as f64;
             if s <= z[k] && k > 0 {
                 k -= 1;
             } else {
@@ -40,7 +42,7 @@ fn line(f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f32>, d: &mut Vec<f32>) {
         k += 1;
         v[k] = q;
         z[k] = s;
-        z[k + 1] = FAR;
+        z[k + 1] = BEYOND;
     }
     d.clear();
     k = 0;
@@ -49,7 +51,7 @@ fn line(f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f32>, d: &mut Vec<f32>) {
             clippy::while_float,
             reason = "z is a monotonic envelope, the loop ends at the sentinel entry"
         )]
-        while z[k + 1] < q as f32 {
+        while z[k + 1] < q as f64 {
             k += 1;
         }
         let p = v[k];
@@ -146,7 +148,10 @@ impl IntegralImage {
     /// Sum of the `w` x `h` rectangle with its top left corner at (`x`, `y`), cut at the image border.
     pub fn sum(&self, x: usize, y: usize, w: usize, h: usize) -> u64 {
         let (x0, y0) = (x.min(self.width), y.min(self.height));
-        let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
+        let (x1, y1) = (
+            x.saturating_add(w).min(self.width),
+            y.saturating_add(h).min(self.height),
+        );
         let at = |px: usize, py: usize| self.sums[py * (self.width + 1) + px];
         at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1)
     }
@@ -154,21 +159,30 @@ impl IntegralImage {
     /// Sum of the squared samples of the rectangle (see [`Self::sum`]).
     pub fn sum_squares(&self, x: usize, y: usize, w: usize, h: usize) -> u64 {
         let (x0, y0) = (x.min(self.width), y.min(self.height));
-        let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
+        let (x1, y1) = (
+            x.saturating_add(w).min(self.width),
+            y.saturating_add(h).min(self.height),
+        );
         let at = |px: usize, py: usize| self.squares[py * (self.width + 1) + px];
         at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1)
     }
 
     /// Population variance of the samples of the rectangle (see [`Self::sum`]).
     pub fn variance(&self, x: usize, y: usize, w: usize, h: usize) -> f64 {
-        let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
+        let (x1, y1) = (
+            x.saturating_add(w).min(self.width),
+            y.saturating_add(h).min(self.height),
+        );
         let area = (x1.saturating_sub(x) * y1.saturating_sub(y)).max(1) as f64;
         let mean = self.sum(x, y, w, h) as f64 / area;
         (self.sum_squares(x, y, w, h) as f64 / area - mean * mean).max(0.0)
     }
 
     pub fn mean(&self, x: usize, y: usize, w: usize, h: usize) -> f64 {
-        let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
+        let (x1, y1) = (
+            x.saturating_add(w).min(self.width),
+            y.saturating_add(h).min(self.height),
+        );
         let area = (x1.saturating_sub(x) * y1.saturating_sub(y)).max(1);
         self.sum(x, y, w, h) as f64 / area as f64
     }

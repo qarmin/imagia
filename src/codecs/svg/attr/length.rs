@@ -14,9 +14,16 @@ pub(crate) enum LengthUnit {
     Pt,
     Pc,
     Percent,
+    Quarter,
+    Rem,
+    Ch,
+    Vw,
+    Vh,
+    Vmin,
+    Vmax,
 }
 
-const UNITS: [(&str, LengthUnit); 8] = [
+const UNITS: [(&str, LengthUnit); 15] = [
     ("em", LengthUnit::Em),
     ("ex", LengthUnit::Ex),
     ("px", LengthUnit::Px),
@@ -25,6 +32,13 @@ const UNITS: [(&str, LengthUnit); 8] = [
     ("mm", LengthUnit::Mm),
     ("pt", LengthUnit::Pt),
     ("pc", LengthUnit::Pc),
+    ("Q", LengthUnit::Quarter),
+    ("rem", LengthUnit::Rem),
+    ("ch", LengthUnit::Ch),
+    ("vw", LengthUnit::Vw),
+    ("vh", LengthUnit::Vh),
+    ("vmin", LengthUnit::Vmin),
+    ("vmax", LengthUnit::Vmax),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -33,13 +47,64 @@ pub(crate) struct Length {
     pub unit: LengthUnit,
 }
 
+impl LengthUnit {
+    /// The unit a CSS math function writes after a number, in lower case.
+    pub(crate) fn of(suffix: &str) -> Option<Self> {
+        match suffix {
+            "" => Some(Self::None),
+            "%" => Some(Self::Percent),
+            _ => UNITS
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(suffix))
+                .map(|(_, unit)| *unit),
+        }
+    }
+}
+
 impl Length {
     pub(crate) fn new(number: f64, unit: LengthUnit) -> Self {
         Self { number, unit }
     }
 }
 
-impl Scanner<'_> {
+/// A length or a math function that comes to one where it is used.
+#[derive(Clone, Copy)]
+pub(crate) enum Measure<'a> {
+    Length(Length),
+    Math(&'a str),
+}
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn measure(&mut self) -> Option<Measure<'a>> {
+        match self.function_text() {
+            Some(text) => Some(Measure::Math(text)),
+            None => self.length().map(Measure::Length),
+        }
+    }
+
+    /// The text of a CSS function (`calc(...)`) that starts here, with its closing parenthesis.
+    pub(crate) fn function_text(&mut self) -> Option<&'a str> {
+        self.skip_spaces();
+        let rest = self.rest();
+        let name = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        if name == 0 || rest.as_bytes().get(name) != Some(&b'(') {
+            return None;
+        }
+        let mut depth = 0usize;
+        for (at, byte) in rest.bytes().enumerate().skip(name) {
+            match byte {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                self.skip(at + 1);
+                return rest.get(..=at);
+            }
+        }
+        None
+    }
+
     pub(crate) fn length(&mut self) -> Option<Length> {
         self.skip_spaces();
         let number = self.number()?;
@@ -56,16 +121,6 @@ impl Scanner<'_> {
             }
         }
         Some(Length::new(number, LengthUnit::None))
-    }
-
-    pub(crate) fn list_length(&mut self) -> Option<Length> {
-        if self.at_end() {
-            return None;
-        }
-        let length = self.length()?;
-        self.skip_spaces();
-        self.list_separator();
-        Some(length)
     }
 
     pub(crate) fn angle_degrees(&mut self) -> Option<f64> {
@@ -109,19 +164,4 @@ pub(crate) fn parse_angle(text: &str) -> Option<f64> {
     let mut scanner = Scanner::new(text);
     let angle = scanner.angle_degrees()?;
     scanner.at_end().then_some(angle)
-}
-
-/// The items of a length list; the iteration stops at the first invalid item.
-pub(crate) fn length_list(text: &str) -> impl Iterator<Item = Option<Length>> + '_ {
-    let mut scanner = Scanner::new(text);
-    core::iter::from_fn(move || {
-        if scanner.at_end() {
-            return None;
-        }
-        let item = scanner.list_length();
-        if item.is_none() {
-            scanner.jump_to_end();
-        }
-        Some(item)
-    })
 }

@@ -78,7 +78,12 @@ impl Image {
         }
         let (w, h) = (i64::from(self.width()), i64::from(self.height()));
         let (sw, sh) = (i64::from(source.width()), i64::from(source.height()));
-        let (x0, y0, x1, y1) = (x.max(0), y.max(0), (x + sw).min(w), (y + sh).min(h));
+        let (x0, y0, x1, y1) = (
+            x.max(0),
+            y.max(0),
+            x.saturating_add(sw).min(w),
+            y.saturating_add(sh).min(h),
+        );
         if x0 >= x1 || y0 >= y1 {
             return Ok(());
         }

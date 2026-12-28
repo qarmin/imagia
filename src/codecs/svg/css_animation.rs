@@ -5,9 +5,13 @@
 use alloc::borrow::Cow;
 use std::collections::HashMap;
 
+use roxmltree::Node;
+
 use super::{
     css::{Declaration, Keyframes, StyleSheet},
-    smil::value,
+    css_initial,
+    css_words::{split_list, split_words},
+    smil::{transform, value},
 };
 
 const SHORTHAND: &str = "animation";
@@ -15,6 +19,7 @@ const MS_PER_SECOND: f64 = 1000.0;
 const STEP_START: &str = "step-start";
 const STEP_END: &str = "step-end";
 const INFINITE: &str = "infinite";
+const PAUSED: &str = "paused";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Direction {
@@ -132,6 +137,7 @@ struct Spec {
     direction: Direction,
     fill: Fill,
     easing: Easing,
+    paused: bool,
 }
 
 impl Default for Spec {
@@ -144,6 +150,7 @@ impl Default for Spec {
             direction: Direction::Normal,
             fill: Fill::None,
             easing: Easing::Bezier([0.25, 0.1, 0.25, 1.0]),
+            paused: false,
         }
     }
 }
@@ -155,24 +162,6 @@ fn time_value(word: &str) -> Option<f64> {
         return ms.parse::<f64>().ok().map(|v| v / MS_PER_SECOND);
     }
     word.strip_suffix('s')?.parse().ok()
-}
-
-/// A comma list that is not split inside parentheses.
-fn split_list(text: &str) -> Vec<&str> {
-    let (mut depth, mut start, mut out) = (0usize, 0usize, Vec::new());
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
-                out.push(text.get(start..i).unwrap_or_default().trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(text.get(start..).unwrap_or_default().trim());
-    out
 }
 
 fn shorthand(item: &str) -> Spec {
@@ -196,34 +185,13 @@ fn shorthand(item: &str) -> Spec {
             spec.direction = d;
         } else if let Some(f) = Fill::parse(word) {
             spec.fill = f;
-        } else if !matches!(word, "running" | "paused" | "none") {
+        } else if word == PAUSED {
+            spec.paused = true;
+        } else if !matches!(word, "running" | "none") {
             spec.name = word.to_owned();
         }
     }
     spec
-}
-
-/// Words split at spaces outside parentheses.
-fn split_words(text: &str) -> Vec<&str> {
-    let (mut depth, mut start, mut out) = (0usize, None, Vec::new());
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            c if c.is_whitespace() && depth == 0 => {
-                if let Some(s) = start.take() {
-                    out.push(text.get(s..i).unwrap_or_default());
-                }
-                continue;
-            }
-            _ => {}
-        }
-        start.get_or_insert(i);
-    }
-    if let Some(s) = start {
-        out.push(text.get(s..).unwrap_or_default());
-    }
-    out
 }
 
 fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
@@ -266,12 +234,15 @@ fn specs(map: &HashMap<&'static str, Cow<'_, str>>) -> Vec<Spec> {
     each(&mut specs, "animation-timing-function", &|s, v| {
         s.easing = Easing::parse(v).unwrap_or(s.easing);
     });
+    each(&mut specs, "animation-play-state", &|s, v| s.paused = v == PAUSED);
     specs.retain(|s| !s.name.is_empty() && s.name != "none");
     specs
 }
 
 /// The progress (0 to 1) of the keyframe timeline at `time`, `None` when the animation does not apply then.
 fn progress(spec: &Spec, time: f64) -> Option<f64> {
+    // a paused animation stays where it is when the document starts
+    let time = if spec.paused { 0.0 } else { time };
     let local = time - spec.delay;
     let total = spec.duration * spec.iterations;
     if local < 0.0 {
@@ -330,7 +301,7 @@ fn declared(frames: &[(f64, Vec<Declaration<'_>>)], property: &str) -> Vec<Point
     out
 }
 
-fn value_at(points: &[Point], progress: f64, easing: Easing) -> Option<String> {
+fn value_at(property: &str, points: &[Point], progress: f64, easing: Easing) -> Option<String> {
     let first = points.first()?;
     let last = points.last()?;
     if progress <= first.0 {
@@ -343,7 +314,16 @@ fn value_at(points: &[Point], progress: f64, easing: Easing) -> Option<String> {
     let (from, to) = (&points[at], points.get(at + 1)?);
     let span = to.0 - from.0;
     let t = if span > 0.0 { (progress - from.0) / span } else { 1.0 };
-    Some(value::lerp(&from.1, &to.1, from.2.unwrap_or(easing).apply(t), false))
+    Some(lerp(property, &from.1, &to.1, from.2.unwrap_or(easing).apply(t)))
+}
+
+fn lerp(property: &str, from: &str, to: &str, t: f64) -> String {
+    let transformed = match property {
+        "transform" => transform::lerp(from, to, t),
+        "translate" | "rotate" | "scale" => transform::lerp_individual(property, from, to, t),
+        _ => None,
+    };
+    transformed.unwrap_or_else(|| value::lerp(from, to, t, false))
 }
 
 fn keyframes_named<'s, 'a>(sheet: &'s StyleSheet<'a>, name: &str) -> Option<&'s Keyframes<'a>> {
@@ -351,7 +331,12 @@ fn keyframes_named<'s, 'a>(sheet: &'s StyleSheet<'a>, name: &str) -> Option<&'s 
 }
 
 /// Replaces the animated properties in `map` by their values at `time`.
-pub(super) fn apply<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, sheet: &StyleSheet<'a>, time: f64) {
+pub(super) fn apply<'a>(
+    map: &mut HashMap<&'static str, Cow<'a, str>>,
+    node: Node<'a, 'a>,
+    sheet: &StyleSheet<'a>,
+    time: f64,
+) {
     for spec in specs(map) {
         let Some(frames) = keyframes_named(sheet, &spec.name) else {
             continue;
@@ -369,16 +354,21 @@ pub(super) fn apply<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, sheet: &S
         properties.dedup();
         for property in properties {
             let mut points = declared(&frames.frames, property);
-            let base = super::props::current(map, property).map(str::to_owned);
-            if let Some(base) = base {
-                if points.first().is_none_or(|p| p.0 > 0.0) {
+            let no_start = points.first().is_none_or(|p| p.0 > 0.0);
+            let no_end = points.last().is_none_or(|p| p.0 < 1.0);
+            if (no_start || no_end)
+                && let Some(base) = super::props::current(map, property)
+                    .map(str::to_owned)
+                    .or_else(|| css_initial::inherited_or_initial(node, sheet, property))
+            {
+                if no_start {
                     points.insert(0, (0.0, base.clone(), None));
                 }
-                if points.last().is_none_or(|p| p.0 < 1.0) {
+                if no_end {
                     points.push((1.0, base, None));
                 }
             }
-            if let Some(value) = value_at(&points, position, spec.easing) {
+            if let Some(value) = value_at(property, &points, position, spec.easing) {
                 super::props::set(map, property, value);
             }
         }
@@ -391,7 +381,9 @@ pub(super) fn end_time(map: &HashMap<&'static str, Cow<'_, str>>, sheet: &StyleS
         .into_iter()
         .filter(|spec| keyframes_named(sheet, &spec.name).is_some())
         .map(|spec| {
-            if spec.fill.after() || spec.duration > 0.0 {
+            if spec.paused {
+                0.0
+            } else if spec.fill.after() || spec.duration > 0.0 {
                 spec.delay + spec.duration * spec.iterations
             } else {
                 spec.delay

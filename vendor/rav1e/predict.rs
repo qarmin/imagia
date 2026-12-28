@@ -857,6 +857,8 @@ pub(crate) mod rust {
     }
   }
 
+  avx2_dispatch! {
+  CpuFeatureLevel::default();
   pub(crate) fn pred_paeth<T: Pixel>(
     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T],
     above_left: T, width: usize, height: usize,
@@ -885,7 +887,10 @@ pub(crate) mod rust {
       }
     }
   }
+  }
 
+  avx2_dispatch! {
+  CpuFeatureLevel::default();
   pub(crate) fn pred_smooth<T: Pixel>(
     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T], width: usize,
     height: usize,
@@ -938,7 +943,10 @@ pub(crate) mod rust {
       }
     }
   }
+  }
 
+  avx2_dispatch! {
+  CpuFeatureLevel::default();
   pub(crate) fn pred_smooth_h<T: Pixel>(
     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T], width: usize,
     height: usize,
@@ -977,7 +985,10 @@ pub(crate) mod rust {
       }
     }
   }
+  }
 
+  avx2_dispatch! {
+  CpuFeatureLevel::default();
   pub(crate) fn pred_smooth_v<T: Pixel>(
     output: &mut PlaneRegionMut<'_, T>, above: &[T], left: &[T], width: usize,
     height: usize,
@@ -1015,6 +1026,7 @@ pub(crate) mod rust {
         row[c] = T::cast_from(this_pred);
       }
     }
+  }
   }
 
   pub(crate) fn pred_cfl_ac<T: Pixel, const XDEC: usize, const YDEC: usize>(
@@ -1062,6 +1074,8 @@ pub(crate) mod rust {
     }
   }
 
+  avx2_dispatch! {
+  CpuFeatureLevel::default();
   pub(crate) fn pred_cfl_inner<T: Pixel>(
     output: &mut PlaneRegionMut<'_, T>, ac: &[i16], alpha: i16, width: usize,
     height: usize, bit_depth: usize,
@@ -1085,6 +1099,7 @@ pub(crate) mod rust {
         );
       }
     }
+  }
   }
 
   pub(crate) fn pred_cfl<T: Pixel>(

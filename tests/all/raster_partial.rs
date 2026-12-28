@@ -1,20 +1,13 @@
-//! `Decode::partial` of QOI, farbfeld, PNM (ASCII, binary, PFM), TGA, DDS and PSD files cut at three quarters: the picture keeps its size and the part that was read.
-#![cfg(all(
-    feature = "qoi",
-    feature = "pnm",
-    feature = "tga",
-    feature = "dds",
-    feature = "psd"
-))]
+//! `Decode::partial` of QOI, PNM (ASCII, binary, PFM), TGA, DDS and PSD files cut at three quarters: the picture keeps its size and the part that was read.
+#![cfg(all(feature = "qoi", feature = "pnm", feature = "tga", feature = "dds", feature = "psd"))]
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
 
 use imagia::{Decode, Format};
 
-const DIRS: [(&str, &[&str], Format); 6] = [
+const DIRS: [(&str, &[&str], Format); 5] = [
     ("tests/corpus/qoi", &["qoi"], Format::Qoi),
-    ("tests/corpus/farbfeld", &["ff"], Format::Farbfeld),
     ("tests/corpus/pnm", &["ppm", "pgm", "pbm", "pam", "pfm"], Format::Pnm),
     ("tests/corpus/tga", &["tga"], Format::Tga),
     ("tests/corpus/dds", &["dds"], Format::Dds),

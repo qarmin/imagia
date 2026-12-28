@@ -64,7 +64,13 @@ impl Filter {
     }
 }
 
-const FULL_RANGE: u32 = u16::MAX as u32;
+/// Scales every sample from 0..=`from` to 0..=`to`.
+fn rescale<T: Copy + Into<u32> + TryFrom<u32>>(samples: &[T], from: u32, to: u32) -> Vec<T> {
+    samples
+        .iter()
+        .map(|&s| T::try_from((s.into() * to + from / 2) / from).unwrap_or(s))
+        .collect()
+}
 
 fn pixel_type(color: ColorType, wide: bool) -> PixelType {
     match (color, wide) {
@@ -209,17 +215,19 @@ impl Image {
         let wide = matches!(self.pixels(), Pixels::U16(_));
         let pt = pixel_type(self.color(), wide);
         let max = u32::from(self.max_value());
-        // the library premultiplies with 16-bit arithmetic, so alpha of a shallower picture has to span 0..=65535
-        let stretch = wide && mul_div_alpha && max != u32::from(u16::MAX);
-        let stretched;
+        // the library premultiplies with the full range of the sample type, so alpha of a shallower picture has to span it
+        let full = u32::from(if wide { u16::MAX } else { u16::from(u8::MAX) });
+        let stretch = mul_div_alpha && max != full;
+        let (stretched8, stretched16);
         let bytes: &[u8] = match self.pixels() {
+            Pixels::U8(v) if stretch => {
+                stretched8 = rescale(v, max, full);
+                &stretched8
+            }
             Pixels::U8(v) => v,
             Pixels::U16(v) if stretch => {
-                stretched = v
-                    .iter()
-                    .map(|&s| ((u32::from(s) * FULL_RANGE + max / 2) / max) as u16)
-                    .collect::<Vec<u16>>();
-                stretched.as_bytes()
+                stretched16 = rescale(v, max, full);
+                stretched16.as_bytes()
             }
             Pixels::U16(v) => v.as_bytes(),
         };
@@ -234,24 +242,30 @@ impl Image {
             height,
             mul_div_alpha,
         };
-        let row_samples = width as usize * self.color().channels();
+        let samples = super::sample_count(width, height, self.color().channels())?;
+        let row_samples = samples / height as usize;
+        let limit = self.max_value();
         let pixels = if wide {
-            let mut out = vec![0u16; row_samples * height as usize];
+            let mut out = vec![0u16; samples];
             band.fill(&mut out, row_samples, threads)?;
-            let limit = self.max_value();
             if stretch {
-                for s in &mut out {
-                    *s = ((u32::from(*s) * max + FULL_RANGE / 2) / FULL_RANGE) as u16;
-                }
-            } else {
+                out = rescale(&out, full, max);
+            } else if max != full {
                 for s in &mut out {
                     *s = (*s).min(limit);
                 }
             }
             Pixels::U16(out)
         } else {
-            let mut out = vec![0u8; row_samples * height as usize];
+            let mut out = vec![0u8; samples];
             band.fill(&mut out, row_samples, threads)?;
+            if stretch {
+                out = rescale(&out, full, max);
+            } else if max != full {
+                for s in &mut out {
+                    *s = (*s).min(limit as u8);
+                }
+            }
             Pixels::U8(out)
         };
         Self::new(width, height, self.bits(), self.color(), pixels)

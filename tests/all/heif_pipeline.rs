@@ -81,6 +81,78 @@ fn grid_of_two_tiles() {
     assert_eq!(img.data[3 * 4], 255);
 }
 
+/// A codec whose first tile is the last one to finish.
+struct SlowFirstTile;
+
+const SLOW_LUMA: u8 = 10;
+
+impl CodecBackend for SlowFirstTile {
+    fn handles(&self, item_type: FourCc) -> bool {
+        FakeCodec.handles(item_type)
+    }
+
+    fn decode(&self, config: &[u8], payload: &[u8]) -> Result<YuvImage> {
+        if payload[2] == SLOW_LUMA {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        FakeCodec.decode(config, payload)
+    }
+}
+
+/// Luma of the first column of a grid of one column with tiles of width 2 and the given heights and luma values.
+fn column_of_tiles(tiles: &[(u8, u8)], height: u16, limits: Limits) -> Result<Vec<u8>> {
+    let mut items = vec![ItemSpec {
+        id: 1,
+        kind: b"grid",
+        payload: common::grid_payload(tiles.len() as u8, 1, 2, height),
+        props: vec![],
+    }];
+    items.extend(tiles.iter().zip(2..).map(|(&(rows, luma), id)| ItemSpec {
+        id,
+        kind: b"fake",
+        payload: vec![2, rows, luma],
+        props: vec![1],
+    }));
+    let targets = items[1..].iter().map(|i| i.id).collect();
+    let file = build(&items, &[hvcc_prop()], &[(b"dimg", 1, targets)], 1);
+    let image = Decoder::new(&file, SlowFirstTile, limits)?.decode_primary()?;
+    Ok(image.data.chunks(8).map(|row| row[0]).collect())
+}
+
+#[test]
+fn grid_tiles_of_other_sizes_do_not_depend_on_the_order_of_the_threads() {
+    for max_threads in [1, 4] {
+        let strict = Limits {
+            max_threads,
+            ..Limits::default()
+        };
+        let partial = Limits {
+            partial: true,
+            ..strict
+        };
+        let column = |tiles: &[(u8, u8)], height, limits| column_of_tiles(tiles, height, limits);
+
+        assert_eq!(
+            column(&[(2, 10), (3, 90)], 4, strict).unwrap(),
+            [10, 10, 90, 90],
+            "larger tile"
+        );
+        assert_eq!(
+            column(&[(2, 10), (1, 90)], 3, strict).unwrap(),
+            [10, 10, 90],
+            "smaller tile at the edge"
+        );
+
+        let hole = [(2, 10), (1, 90), (2, 200)];
+        column(&hole, 6, strict).expect_err("a tile that leaves a hole");
+        assert_eq!(column(&hole, 6, partial).unwrap(), [10, 10, 128, 128, 200, 200]);
+
+        let short = [(1, 10), (2, 90)];
+        column(&short, 4, strict).expect_err("cells of the size of the first tile do not cover the picture");
+        assert_eq!(column(&short, 4, partial).unwrap(), [10, 90, 128, 128]);
+    }
+}
+
 #[test]
 fn alpha_auxiliary_item() {
     let auxc = full(*b"auxC", 0, b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0");
@@ -373,4 +445,73 @@ fn trailing_junk_after_a_complete_file_is_ignored() {
     let mut file = flat_file();
     file.extend_from_slice(&[0xAB; 5]);
     assert_eq!(decode(&file).unwrap().data[0], 90);
+}
+
+#[test]
+fn thumbnails_and_auxiliary_images_share_the_pixel_limit() {
+    const COUNT: u16 = 5;
+    let depth = full(*b"auxC", 0, b"urn:mpeg:hevc:2015:auxid:2\0");
+    let items: Vec<ItemSpec> = (1..=1 + 2 * COUNT)
+        .map(|id| ItemSpec {
+            id,
+            kind: b"fake",
+            payload: vec![4, 4, id as u8],
+            props: if id > 1 + COUNT { vec![1, 2] } else { vec![1] },
+        })
+        .collect();
+    let refs: Vec<(&[u8; 4], u16, Vec<u16>)> = (2..=1 + 2 * COUNT)
+        .map(|id| (if id > 1 + COUNT { b"auxl" } else { b"thmb" }, id, vec![1]))
+        .collect();
+    let file = build(&items, &[hvcc_prop(), depth], &refs, 1);
+    let count = |max_pixels: u64| {
+        let limits = Limits {
+            max_pixels,
+            ..Limits::default()
+        };
+        let decoder = Decoder::new(&file, FakeCodec, limits).unwrap();
+        (
+            decoder.decode_thumbnails().map(|t| t.len()),
+            decoder.decode_auxiliary_images().map(|t| t.len()),
+        )
+    };
+    assert!(matches!(count(5 * 16), (Ok(5), Ok(5))));
+    assert!(matches!(
+        count(5 * 16 - 1),
+        (Err(Error::LimitExceeded(_)), Err(Error::LimitExceeded(_)))
+    ));
+}
+
+#[test]
+fn overlay_layers_are_painted_in_order_at_their_offsets() {
+    let layer = |id, luma| ItemSpec {
+        id,
+        kind: b"fake",
+        payload: vec![2, 2, luma],
+        props: vec![1],
+    };
+    // version, flags, an opaque canvas of colour 16, 4x2 pixels, then the offsets (-1, 0), (0, 1) and (3, -1)
+    let mut overlay = vec![0, 0, 16, 16, 16, 16, 16, 16, 255, 255, 0, 4, 0, 2];
+    overlay.extend([-1i16, 0, 0, 1, 3, -1].iter().flat_map(|v| v.to_be_bytes()));
+    let items = [
+        ItemSpec {
+            id: 1,
+            kind: b"iovl",
+            payload: overlay,
+            props: vec![],
+        },
+        layer(2, 200),
+        layer(3, 100),
+        layer(4, 50),
+    ];
+    let file = build(&items, &[hvcc_prop()], &[(b"dimg", 1, vec![2, 3, 4])], 1);
+    let decoder = Decoder::new(&file, FakeCodec, Limits::default()).unwrap();
+    let expected = [200, 16, 16, 50, 100, 100, 16, 16];
+    let narrow = decoder.decode_primary().unwrap();
+    assert_eq!((narrow.width, narrow.height), (4, 2));
+    assert_eq!(narrow.data, expected.map(|v: u8| [v, v, v, 255]).concat());
+    let wide = decoder.decode_primary_16().unwrap();
+    assert_eq!(
+        wide.data,
+        expected.map(|v| [v, v, v, 255].map(|s| u16::from(s) * 257)).concat()
+    );
 }

@@ -131,6 +131,19 @@ fn for_uid_covers_every_encapsulated_syntax() {
     }
 }
 
+/// Photometric Interpretation of the object once the changes an encoder asks for are made.
+fn photometric_after(before: &str, ops: Vec<dicom_core::ops::AttributeOp>) -> String {
+    let mut photometric = before.to_owned();
+    for op in ops {
+        if op.selector == dicom_core::Tag(0x0028, 0x0004).into()
+            && let dicom_core::ops::AttributeAction::SetStr(s) = op.action
+        {
+            photometric = s.into_owned();
+        }
+    }
+    photometric
+}
+
 /// Encodes through `PixelDataWriter`, applies the returned attribute changes the way dicom-rs would (only
 /// Photometric Interpretation matters here) and decodes through `PixelDataReader`.
 fn round_trip(ts: TransferSyntax, image: &Image) -> Vec<u8> {
@@ -140,14 +153,7 @@ fn round_trip(ts: TransferSyntax, image: &Image) -> Vec<u8> {
     let ops = adapter
         .encode_frame(&source, 0, EncodeOptions::default(), &mut encoded)
         .unwrap_or_else(|e| panic!("{ts:?} {:?}: {e}", image.color()));
-    let mut photometric = source.photometric.clone();
-    for op in ops {
-        if op.selector == dicom_core::Tag(0x0028, 0x0004).into()
-            && let dicom_core::ops::AttributeAction::SetStr(s) = op.action
-        {
-            photometric = s.into_owned();
-        }
-    }
+    let photometric = photometric_after(&source.photometric, ops);
     let object = Object {
         ts,
         frame: encoded,
@@ -208,6 +214,40 @@ fn every_encodable_syntax_round_trips() {
         }
     }
     assert!(checked >= 30, "{checked}");
+}
+
+#[test]
+fn ybr_frames_keep_their_colours_in_lossy_syntaxes() {
+    // pure red in YBR_FULL
+    let red = [76u8, 85, 255];
+    let source = Object {
+        photometric: "YBR_FULL".into(),
+        frame: red.repeat(16 * 16),
+        ..Object::native(&Image::from_u8(16, 16, ColorType::Rgb, red.repeat(16 * 16)).unwrap())
+    };
+    for ts in every_syntax().into_iter().filter(|ts| ts.encoding().is_some()) {
+        let adapter = Adapter::for_uid(ts.uid()).unwrap();
+        let mut encoded = Vec::new();
+        let ops = adapter.encode_frame(&source, 0, EncodeOptions::default(), &mut encoded);
+        let Ok(ops) = ops else {
+            assert!(ts.is_lossless(), "{ts:?}");
+            continue;
+        };
+        let object = Object {
+            ts,
+            photometric: photometric_after(&source.photometric, ops),
+            frame: encoded,
+            ..Object::native(&source.image)
+        };
+        let mut native = Vec::new();
+        adapter.decode_frame(&object, 0, &mut native).unwrap();
+        let worst = native
+            .iter()
+            .zip([255u8, 0, 0].iter().cycle())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert!(worst.unwrap() < 12, "{ts:?} {:?}", &native[..3]);
+    }
 }
 
 #[test]

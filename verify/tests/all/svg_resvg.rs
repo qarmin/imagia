@@ -50,6 +50,12 @@ const RESVG_CRATE_BUGS: &[&str] = &[
     "painting/marker/recursive-reference-via-display-none-element.svg",
     // resvg puts marker-mid at the joints of the curves an arc is split into, we only at path vertices
     "painting/marker/on-ArcTo.svg",
+    // resvg does not know these units of SVG 2 and leaves the rectangle out, also in the reference images
+    "shapes/rect/ch-values.svg",
+    "shapes/rect/q-values.svg",
+    "shapes/rect/rem-values.svg",
+    "shapes/rect/vmin-and-vmax-values.svg",
+    "shapes/rect/vw-and-vh-values.svg",
 ];
 /// Marked undefined behaviour by the suite itself.
 const UNDEFINED: &[&str] = &["paint-servers/radialGradient/fr=0.5.svg"];

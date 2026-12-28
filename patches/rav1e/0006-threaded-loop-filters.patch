@@ -1,0 +1,281 @@
+diff -ruN A/cdef.rs B/cdef.rs
+--- A/cdef.rs
++++ B/cdef.rs
+@@ -341,14 +341,17 @@
+   for sby in 0..sb_h {
+     for sbx in 0..sb_w {
+       let sbo = TileSuperBlockOffset(SuperBlockOffset { x: sbx, y: sby });
+-      ret.push(cdef_analyze_superblock(fi, in_frame, blocks, sbo));
++      ret.push(cdef_analyze_superblock(
++        fi, in_frame, blocks, sbo, (0, 0),
++      ));
+     }
+   }
+   ret
+ }
++/// `origin` is where the blocks start in the luma of `in_frame`.
+ pub fn cdef_analyze_superblock<T: Pixel>(
+   fi: &FrameInvariants<T>, in_frame: &Frame<T>, blocks: &TileBlocks<'_>,
+-  sbo: TileSuperBlockOffset,
++  sbo: TileSuperBlockOffset, origin: (isize, isize),
+ ) -> CdefDirections {
+   let coeff_shift = fi.sequence.bit_depth - 8;
+   let mut dir: CdefDirections =
+@@ -366,7 +369,9 @@
+         if !skip {
+           let mut var: u32 = 0;
+           let in_plane = &in_frame.planes[0];
+-          let in_po = sbo.plane_offset(&in_plane.cfg);
++          let mut in_po = sbo.plane_offset(&in_plane.cfg);
++          in_po.x += origin.0;
++          in_po.y += origin.1;
+           let in_slice = in_plane.slice(in_po);
+           dir.dir[bx][by] = cdef_find_dir::<T>(
+             &in_slice.reslice(8 * bx as isize, 8 * by as isize),
+@@ -612,7 +617,6 @@
+   let fb_width = output.planes[0].rect().width.div_ceil(64);
+   let fb_height = output.planes[0].rect().height.div_ceil(64);
+ 
+-  // should parallelize this
+   for fby in 0..fb_height {
+     for fbx in 0..fb_width {
+       // tile_sbo is treated as an offset into the Tiles' plane
+@@ -621,7 +625,9 @@
+       // the input Frame.
+       let tile_sbo = TileSuperBlockOffset(SuperBlockOffset { x: fbx, y: fby });
+       let cdef_index = tb.get_cdef(tile_sbo);
+-      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo);
++      let rect = output.planes[0].rect();
++      let origin = (rect.x, rect.y);
++      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo, origin);
+ 
+       cdef_filter_superblock(
+         fi, input, output, tb, tile_sbo, cdef_index, &cdef_dirs,
+diff -ruN A/deblock.rs B/deblock.rs
+--- A/deblock.rs
++++ B/deblock.rs
+@@ -1540,16 +1540,17 @@
+ // Deblocks all edges in all planes of a frame
+ pub fn deblock_filter_frame<T: Pixel>(
+   deblock: &DeblockState, tile: &mut TileMut<T>, blocks: &TileBlocks,
+-  crop_w: usize, crop_h: usize, bd: usize, planes: usize,
++  crop_w: usize, crop_h: usize, bd: usize, planes: usize, threads: usize,
+ ) {
+-  tile.planes[..planes].iter_mut().enumerate().for_each(|(pli, plane)| {
++  let jobs = tile.planes[..planes].iter_mut().enumerate().collect::<Vec<_>>();
++  crate::rav1e::par::map_jobs(jobs, threads, |(pli, plane)| {
+     deblock_plane(deblock, plane, pli, blocks, crop_w, crop_h, bd);
+   });
+ }
+ 
+ fn sse_optimize<T: Pixel>(
+   rec: &Tile<T>, input: &Tile<T>, blocks: &TileBlocks, crop_w: usize,
+-  crop_h: usize, bd: usize, monochrome: bool,
++  crop_h: usize, bd: usize, monochrome: bool, threads: usize,
+ ) -> [u8; 4] {
+   // i64 allows us to accumulate a total of ~ 35 bits worth of pixels
+   assert!(
+@@ -1560,7 +1561,8 @@
+   let mut level = [0; 4];
+   let planes = if monochrome { 1 } else { MAX_PLANES };
+ 
+-  for pli in 0..planes {
++  let jobs = (0..planes).collect::<Vec<_>>();
++  let tallies = crate::rav1e::par::map_jobs(jobs, threads, |pli| {
+     let mut v_tally: [i64; MAX_LOOP_FILTER + 2] = [0; MAX_LOOP_FILTER + 2];
+     let mut h_tally: [i64; MAX_LOOP_FILTER + 2] = [0; MAX_LOOP_FILTER + 2];
+ 
+@@ -1580,7 +1582,10 @@
+       v_tally[i] += v_tally[i - 1];
+       h_tally[i] += h_tally[i - 1];
+     }
++    (v_tally, h_tally)
++  });
+ 
++  for (pli, (v_tally, h_tally)) in tallies.into_iter().enumerate() {
+     match pli {
+       0 => {
+         let mut best_v = 999;
+@@ -1614,7 +1619,7 @@
+ }
+ pub fn deblock_filter_optimize<T: Pixel, U: Pixel>(
+   fi: &FrameInvariants<T>, rec: &Tile<U>, input: &Tile<U>,
+-  blocks: &TileBlocks, crop_w: usize, crop_h: usize,
++  blocks: &TileBlocks, crop_w: usize, crop_h: usize, threads: usize,
+ ) -> [u8; 4] {
+   if fi.config.speed_settings.fast_deblock {
+     let q = ac_q(fi.base_q_idx, 0, fi.sequence.bit_depth).get() as i32;
+@@ -1658,6 +1663,7 @@
+       crop_h,
+       fi.sequence.bit_depth,
+       fi.sequence.chroma_sampling == Cs400,
++      threads,
+     )
+   }
+ }
+diff -ruN A/encoder.rs B/encoder.rs
+--- A/encoder.rs
++++ B/encoder.rs
+@@ -3246,6 +3246,14 @@
+     fs.enc_stats += &tile_stats;
+   }
+ 
++  // threads cost more than they save on small pictures
++  const MIN_THREADED_AREA: usize = 1 << 16;
++  let filter_threads = if fi.width * fi.height < MIN_THREADED_AREA {
++    1
++  } else {
++    fi.config.threads
++  };
++
+   /* Frame deblocking operates over a single large tile wrapping the
+    * frame rather than the frame itself so that deblocking is
+    * available inside RDO when needed */
+@@ -3259,6 +3267,7 @@
+       &blocks.as_tile_blocks(),
+       fi.width,
+       fi.height,
++      filter_threads,
+     )
+   });
+   fs.deblock.levels = levels;
+@@ -3274,6 +3283,7 @@
+         fi.height,
+         fi.sequence.bit_depth,
+         planes,
++        filter_threads,
+       );
+     });
+   }
+@@ -3285,9 +3295,11 @@
+ 
+     /* TODO: Don't apply if lossless */
+     if fi.sequence.enable_cdef {
+-      fs.apply_tile_state_mut(|ts| {
+-        let rec = &mut ts.rec;
+-        cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
++      let tiles = ti.tile_iter_mut(fs, &mut blocks).collect::<Vec<_>>();
++      crate::rav1e::par::map_jobs(tiles, filter_threads, |mut ctx| {
++        cdef_filter_tile(
++          fi, &deblocked_frame, &ctx.tb.as_const(), &mut ctx.ts.rec,
++        );
+       });
+     }
+     /* TODO: Don't apply if lossless */
+@@ -3295,14 +3307,17 @@
+       Arc::get_mut(&mut fs.rec).unwrap(),
+       &deblocked_frame,
+       fi,
++      filter_threads,
+     );
+   } else {
+     /* TODO: Don't apply if lossless */
+     if fi.sequence.enable_cdef {
+       let deblocked_frame = (*fs.rec).clone();
+-      fs.apply_tile_state_mut(|ts| {
+-        let rec = &mut ts.rec;
+-        cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
++      let tiles = ti.tile_iter_mut(fs, &mut blocks).collect::<Vec<_>>();
++      crate::rav1e::par::map_jobs(tiles, filter_threads, |mut ctx| {
++        cdef_filter_tile(
++          fi, &deblocked_frame, &ctx.tb.as_const(), &mut ctx.ts.rec,
++        );
+       });
+     }
+   }
+@@ -3575,6 +3590,7 @@
+       &cw.bc.blocks.as_const(),
+       fi.width,
+       fi.height,
++      1,
+     );
+ 
+     if deblock_levels[0] != 0 || deblock_levels[1] != 0 {
+@@ -3602,6 +3618,7 @@
+         fi.height,
+         fi.sequence.bit_depth,
+         planes,
++        1,
+       );
+ 
+       // rdo lf and write
+diff -ruN A/lrf.rs B/lrf.rs
+--- A/lrf.rs
++++ B/lrf.rs
+@@ -1487,7 +1487,7 @@
+   }
+   pub fn lrf_filter_frame<T: Pixel>(
+     &mut self, out: &mut Frame<T>, pre_cdef: &Frame<T>,
+-    fi: &FrameInvariants<T>,
++    fi: &FrameInvariants<T>, threads: usize,
+   ) {
+     let cdeffed = out.clone();
+     let planes =
+@@ -1501,14 +1501,16 @@
+     // number of stripes (counted according to colocated Y luma position)
+     let stripe_n = (fi.height + 7) / 64 + 1;
+ 
+-    // Buffers for the stripe filter.
+-    let mut stripe_filter_buffer =
+-      IntegralImageBuffer::zeroed(STRIPE_IMAGE_SIZE);
++    let jobs =
++      out.planes[..planes].iter_mut().enumerate().collect::<Vec<_>>();
++    crate::rav1e::par::map_jobs(jobs, threads, |(pli, out)| {
++      // Buffers for the stripe filter.
++      let mut stripe_filter_buffer =
++        IntegralImageBuffer::zeroed(STRIPE_IMAGE_SIZE);
+ 
+-    for pli in 0..planes {
+       let rp = &self.planes[pli];
+-      let xdec = out.planes[pli].cfg.xdec;
+-      let ydec = out.planes[pli].cfg.ydec;
++      let xdec = out.cfg.xdec;
++      let ydec = out.cfg.ydec;
+       let crop_w = (fi.width + (1 << xdec >> 1)) >> xdec;
+       let crop_h = (fi.height + (1 << ydec >> 1)) >> ydec;
+ 
+@@ -1544,7 +1546,7 @@
+                 stripe_start_y,
+                 &cdeffed.planes[pli],
+                 &pre_cdef.planes[pli],
+-                &mut out.planes[pli],
++                out,
+               );
+             }
+             RestorationFilter::Sgrproj { set, xqd } => {
+@@ -1573,7 +1575,7 @@
+                 STRIPE_IMAGE_STRIDE,
+                 &cdeffed.planes[pli]
+                   .slice(PlaneOffset { x: x as isize, y: stripe_start_y }),
+-                &mut out.planes[pli].region_mut(Area::Rect {
++                &mut out.region_mut(Area::Rect {
+                   x: x as isize,
+                   y: stripe_start_y,
+                   width: size,
+@@ -1587,6 +1589,6 @@
+           }
+         }
+       }
+-    }
++    });
+   }
+ }
+diff -ruN A/rdo.rs B/rdo.rs
+--- A/rdo.rs
++++ B/rdo.rs
+@@ -2294,6 +2294,7 @@
+       &tileblocks_subset.as_const(),
+       crop_w,
+       crop_h,
++      1,
+     );
+ 
+     // Deblock the contents of our reconstruction copy.
+@@ -2311,6 +2312,7 @@
+         crop_h,
+         fi.sequence.bit_depth,
+         planes,
++        1,
+       );
+     }
+   }

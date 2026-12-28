@@ -249,6 +249,11 @@ impl<'a> ArithmeticDecoder<'a> {
         self.bit_position().div_ceil(8)
     }
 
+    /// Whether bits after the end of the data were used, which read as zeros.
+    pub fn is_past_end(&self) -> bool {
+        self.bit_position() > self.data.len() * 8
+    }
+
     /// Returns an error if the engine read clearly beyond the end of the data.
     pub fn check_overrun(&self) -> Result<(), Error> {
         if self.bit_position() > self.data.len() * 8 + 16 {

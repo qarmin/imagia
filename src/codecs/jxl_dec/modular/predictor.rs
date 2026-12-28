@@ -7,6 +7,7 @@ use crate::{
         bitreader::{BitReader, unpack_signed},
         entropy::Decoder,
     },
+    prelude::*,
 };
 
 const CODEC: &str = "jxl";
@@ -268,6 +269,32 @@ pub(crate) struct Neighbours {
     nn: i32,
 }
 
+impl Neighbours {
+    #[inline(always)]
+    pub(crate) fn unclamped_gradient(&self) -> i32 {
+        self.w.wrapping_sub(self.nw).wrapping_add(self.n)
+    }
+
+    /// Properties 4 to 14 of the specification; `prev_grad` is the gradient at the sample to the left (0 in the first column).
+    #[inline(always)]
+    pub(crate) fn property(&self, number: u32, prev_grad: i32) -> i32 {
+        match number {
+            4 => self.n.unsigned_abs() as i32,
+            5 => self.w.unsigned_abs() as i32,
+            6 => self.n,
+            7 => self.w,
+            8 => self.w.wrapping_sub(prev_grad),
+            9 => self.unclamped_gradient(),
+            10 => self.w.wrapping_sub(self.nw),
+            11 => self.nw.wrapping_sub(self.n),
+            12 => self.n.wrapping_sub(self.ne),
+            13 => self.n.wrapping_sub(self.nn),
+            14 => self.w.wrapping_sub(self.ww),
+            _ => unreachable!("not a property of the neighbours"),
+        }
+    }
+}
+
 #[inline(always)]
 pub(crate) fn neighbours(data: &[i32], width: usize, x: usize, y: usize) -> Neighbours {
     let at = y * width + x;
@@ -360,7 +387,7 @@ pub(crate) fn predict_pixel(
 }
 
 /// Property of a previous channel at the same position: `kind` 0 absolute value, 1 value, 2 absolute difference to the gradient, 3 difference.
-fn previous_channel_property(prev: &[i32], width: usize, x: usize, y: usize, kind: u32) -> i32 {
+pub(crate) fn previous_channel_property(prev: &[i32], width: usize, x: usize, y: usize, kind: u32) -> i32 {
     let c = prev[y * width + x];
     match kind {
         0 => c.unsigned_abs() as i32,
@@ -407,25 +434,13 @@ pub(crate) fn decode_channel(
         for x in 0..width {
             let nb = neighbours(data, width, x, y);
             let wp = weighted.as_ref().map(|wp| wp.predict(nb.n, nb.nw, nb.ne, nb.w, nb.nn));
-            let w_nw = nb.w.wrapping_sub(nb.nw);
-            let gradient_property = w_nw.wrapping_add(nb.n);
             let max_error = wp.as_ref().map_or(0, |p| p.max_error);
             let leaf = tree.leaf(|p| match p {
                 0 => channel_index as i32,
                 1 => stream_index as i32,
                 2 => y as i32,
                 3 => x as i32,
-                4 => nb.n.unsigned_abs() as i32,
-                5 => nb.w.unsigned_abs() as i32,
-                6 => nb.n,
-                7 => nb.w,
-                8 => nb.w.wrapping_sub(prev_grad),
-                9 => gradient_property,
-                10 => w_nw,
-                11 => nb.nw.wrapping_sub(nb.n),
-                12 => nb.n.wrapping_sub(nb.ne),
-                13 => nb.n.wrapping_sub(nb.nn),
-                14 => nb.w.wrapping_sub(nb.ww),
+                4..=14 => nb.property(p, prev_grad),
                 15 => max_error,
                 _ => match prev.get((p as usize - 16) / 4) {
                     Some(channel) => previous_channel_property(channel, width, x, y, (p - 16) % 4),
@@ -441,7 +456,7 @@ pub(crate) fn decode_channel(
             if let (Some(state), Some(p)) = (weighted.as_mut(), wp.as_ref()) {
                 state.record(p, sample);
             }
-            prev_grad = gradient_property;
+            prev_grad = nb.unclamped_gradient();
         }
         if r.overrun() {
             return Err(Error::corrupt(CODEC, "truncated modular stream").with_kind(crate::ErrorKind::Truncated));

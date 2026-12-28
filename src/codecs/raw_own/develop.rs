@@ -85,9 +85,22 @@ pub(super) fn output_table(tone: Tone) -> Vec<u16> {
 
 fn plane_scale(mosaic: &RawMosaic, plane: usize) -> f64 {
     let [rows, cols] = mosaic.black_repeat;
+    // The largest delta of the rows (columns) that share a row (column) of the black pattern.
+    let highest = |deltas: &[f64], at: usize, period: usize| {
+        deltas
+            .iter()
+            .skip(at)
+            .step_by(period)
+            .copied()
+            .reduce(f64::max)
+            .unwrap_or(0.0)
+    };
     let black_max = (0..rows * cols)
-        .filter_map(|i| mosaic.black.get(i * mosaic.planes + plane))
-        .fold(0.0_f64, |a, &b| a.max(b));
+        .filter_map(|i| {
+            let base = mosaic.black.get(i * mosaic.planes + plane)?;
+            Some(base + highest(&mosaic.black_delta_h, i % cols, cols) + highest(&mosaic.black_delta_v, i / cols, rows))
+        })
+        .fold(0.0_f64, f64::max);
     let span = mosaic.white.get(plane).copied().unwrap_or(65535.0) - black_max;
     if span > 0.0 { 1.0 / span } else { 1.0 }
 }
@@ -256,15 +269,13 @@ pub(super) fn develop_square(mosaic: &RawMosaic, tone: Tone, threads: usize) -> 
             });
         }
         (1, None) => {
-            let scale = plane_scale(mosaic, 0);
+            let (plane, aw, ah) = normalise_mosaic(mosaic, threads);
             for (r, row) in out.chunks_exact_mut(cw * 3).enumerate() {
-                let y = top + cy + r;
+                let y = cy + r;
                 for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                    let x = left + cx + x;
-                    let v =
-                        (f64::from(mosaic.samples[y * mosaic.width as usize + x]) - mosaic.black_at(x, y, 0)) * scale;
-                    let q = table[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize];
-                    px.fill(q);
+                    let x = cx + x;
+                    let v = opcodes::apply(&mosaic.opcode_list3, x, y, aw, ah, 0, f64::from(plane[y * aw + x]));
+                    px.fill(table[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]);
                 }
             }
         }
@@ -397,10 +408,7 @@ struct Colour {
 impl Colour {
     fn new(mosaic: &RawMosaic) -> Result<Self> {
         let full = color::camera_to_srgb(mosaic)?;
-        let neutral = match mosaic.as_shot_neutral.as_slice() {
-            [r, g, b] if *r > 0.0 && *g > 0.0 && *b > 0.0 => [*r, *g, *b],
-            _ => [1.0; 3],
-        };
+        let neutral = color::camera_neutral(mosaic).unwrap_or([1.0; 3]);
         let highest = neutral.iter().copied().fold(0.0, f64::max);
         let neutral = neutral.map(|n| n / highest);
         Ok(Self {

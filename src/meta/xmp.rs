@@ -8,9 +8,15 @@
 #![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
 use core::ops::Range;
 
+#[cfg(feature = "metadata")]
+mod edit;
+
 use crate::{Error, Result, prelude::*};
 
 const CODEC: &str = "xmp";
+const RDF: &str = "rdf:RDF";
+const DESCRIPTION: &str = "rdf:Description";
+const RESOURCE: &str = "rdf:resource";
 
 /// The value of an XMP property.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +82,10 @@ struct Element {
 }
 
 impl Element {
+    fn attr(&self, name: &str) -> Option<&Attr> {
+        self.attrs.iter().find(|a| a.name == name)
+    }
+
     /// From the start of the opening tag to the end of the closing one.
     fn whole(&self) -> Range<usize> {
         self.open.start..self.close.as_ref().map_or(self.open.end, |c| c.end)
@@ -205,6 +215,15 @@ fn parse(text: &str) -> Vec<Element> {
     elements
 }
 
+/// The `rdf:Description` elements of the packet itself; one inside a property is the value of a structure.
+fn descriptions(elements: &[Element]) -> impl Iterator<Item = (usize, &Element)> {
+    elements.iter().enumerate().filter(|(_, e)| {
+        e.name == DESCRIPTION
+            && e.parent
+                .is_none_or(|p| elements[p].name == RDF || elements[p].name.ends_with("xmpmeta"))
+    })
+}
+
 fn unescape(text: &str) -> String {
     if !text.contains('&') {
         return text.to_owned();
@@ -304,7 +323,7 @@ impl Xmp {
     fn places(&self) -> Vec<(String, Place)> {
         let elements = parse(&self.text);
         let mut out = Vec::new();
-        for (d, description) in elements.iter().enumerate().filter(|(_, e)| e.name == "rdf:Description") {
+        for (d, description) in descriptions(&elements) {
             for (a, attr) in description.attrs.iter().enumerate() {
                 if !is_structural_attr(&attr.name) {
                     out.push((attr.name.clone(), Place::Attr(d, a)));
@@ -327,6 +346,9 @@ impl Xmp {
                 let inner = &self.text[element.inner()];
                 let children: Vec<&Element> = elements.iter().filter(|e| e.parent == Some(i)).collect();
                 match children.first() {
+                    None if let Some(uri) = element.attr(RESOURCE).filter(|_| inner.trim().is_empty()) => {
+                        XmpValue::Simple(unescape(&self.text[uri.value.clone()]))
+                    }
                     None => XmpValue::Simple(unescape(inner.trim())),
                     Some(array) if matches!(array.name.as_str(), "rdf:Bag" | "rdf:Seq" | "rdf:Alt") => {
                         let index = elements.iter().position(|e| e.open == array.open).unwrap_or(0);
@@ -360,199 +382,5 @@ impl Xmp {
         let elements = parse(&self.text);
         let (_, place) = self.places().into_iter().find(|(n, _)| n == name)?;
         Some(self.value_of(&elements, &place))
-    }
-}
-
-#[cfg(feature = "metadata")]
-mod edit {
-    use core::ops::Range;
-
-    use super::{Attr, CODEC, Element, Error, Place, Result, Xmp, XmpValue, escape, parse};
-    use crate::prelude::*;
-
-    const NAMESPACES: &[(&str, &str)] = &[
-        ("dc", "http://purl.org/dc/elements/1.1/"),
-        ("xmp", "http://ns.adobe.com/xap/1.0/"),
-        ("xmpRights", "http://ns.adobe.com/xap/1.0/rights/"),
-        ("xmpMM", "http://ns.adobe.com/xap/1.0/mm/"),
-        ("photoshop", "http://ns.adobe.com/photoshop/1.0/"),
-        ("exif", "http://ns.adobe.com/exif/1.0/"),
-        ("aux", "http://ns.adobe.com/exif/1.0/aux/"),
-        ("tiff", "http://ns.adobe.com/tiff/1.0/"),
-        ("pdf", "http://ns.adobe.com/pdf/1.3/"),
-        ("lr", "http://ns.adobe.com/lightroom/1.0/"),
-        ("crs", "http://ns.adobe.com/camera-raw-settings/1.0/"),
-        ("Iptc4xmpCore", "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"),
-        ("Iptc4xmpExt", "http://iptc.org/std/Iptc4xmpExt/2008-02-29/"),
-        ("plus", "http://ns.useplus.org/ldf/xmp/1.0/"),
-    ];
-
-    const LANG_ALT: &[&str] = &[
-        "dc:title",
-        "dc:description",
-        "dc:rights",
-        "xmpRights:UsageTerms",
-        "exif:UserComment",
-    ];
-    const SEQ: &[&str] = &["dc:creator", "dc:date", "exif:ISOSpeedRatings"];
-
-    impl Xmp {
-        fn element_xml(name: &str, value: &XmpValue) -> Result<String> {
-            Ok(match value {
-                XmpValue::Simple(s) if LANG_ALT.contains(&name) => {
-                    format!(
-                        "<{name}><rdf:Alt><rdf:li xml:lang=\"x-default\">{}</rdf:li></rdf:Alt></{name}>",
-                        escape(s)
-                    )
-                }
-                XmpValue::Simple(s) => format!("<{name}>{}</{name}>", escape(s)),
-                XmpValue::List(items) => {
-                    let kind = if LANG_ALT.contains(&name) {
-                        "Alt"
-                    } else if SEQ.contains(&name) {
-                        "Seq"
-                    } else {
-                        "Bag"
-                    };
-                    let lang = if kind == "Alt" { " xml:lang=\"x-default\"" } else { "" };
-                    let li = items
-                        .iter()
-                        .map(|i| format!("<rdf:li{lang}>{}</rdf:li>", escape(i)))
-                        .collect::<Vec<_>>()
-                        .concat();
-                    format!("<{name}><rdf:{kind}>{li}</rdf:{kind}></{name}>")
-                }
-                XmpValue::Struct(_) => return Err(Error::InvalidArgument("structure values cannot be written".into())),
-            })
-        }
-
-        fn splice(&mut self, range: Range<usize>, with: &str) {
-            self.text.replace_range(range, with);
-        }
-
-        fn first_description(&self) -> Option<(usize, Vec<Element>)> {
-            let elements = parse(&self.text);
-            let index = elements.iter().position(|e| e.name == "rdf:Description")?;
-            Some((index, elements))
-        }
-
-        /// Packets that were written without any `rdf:Description` get one.
-        fn ensure_description(&mut self) -> Result<()> {
-            let elements = parse(&self.text);
-            if elements.iter().any(|e| e.name == "rdf:Description") {
-                return Ok(());
-            }
-            const DESCRIPTION: &str = "<rdf:Description rdf:about=\"\"></rdf:Description>";
-            const RDF: &str = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"></rdf:Description></rdf:RDF>";
-            if let Some(rdf) = elements.iter().find(|e| e.name == "rdf:RDF") {
-                if let Some(close) = &rdf.close {
-                    self.text.insert_str(close.start, DESCRIPTION);
-                } else {
-                    let end = rdf.open.end;
-                    self.text
-                        .replace_range(end - 2..end, &format!(">{DESCRIPTION}</rdf:RDF>"));
-                }
-            } else if let Some(meta) = elements
-                .iter()
-                .find(|e| e.name.ends_with(":xmpmeta") || e.name == "xmpmeta")
-            {
-                if let Some(close) = &meta.close {
-                    self.text.insert_str(close.start, RDF);
-                } else {
-                    let end = meta.open.end;
-                    let name = meta.name.clone();
-                    self.text.replace_range(end - 2..end, &format!(">{RDF}</{name}>"));
-                }
-            } else {
-                return Err(Error::corrupt(CODEC, "no rdf:RDF element"));
-            }
-            Ok(())
-        }
-
-        fn declare_namespace(&mut self, prefix: &str) -> Result<()> {
-            if self.text.contains(&format!("xmlns:{prefix}=")) {
-                return Ok(());
-            }
-            let uri = NAMESPACES
-                .iter()
-                .find(|(p, _)| *p == prefix)
-                .map(|(_, u)| *u)
-                .ok_or_else(|| Error::InvalidArgument(format!("XMP namespace prefix `{prefix}` is not declared")))?;
-            let (index, elements) = self
-                .first_description()
-                .ok_or_else(|| Error::corrupt(CODEC, "no rdf:Description"))?;
-            let open = &elements[index].open;
-            let at = open.end - 1 - usize::from(elements[index].self_closing);
-            self.text.insert_str(at, &format!(" xmlns:{prefix}=\"{uri}\""));
-            Ok(())
-        }
-
-        fn insert(&mut self, xml: &str) -> Result<()> {
-            let (index, elements) = self
-                .first_description()
-                .ok_or_else(|| Error::corrupt(CODEC, "no rdf:Description"))?;
-            let description = &elements[index];
-            if let Some(close) = &description.close {
-                self.text.insert_str(close.start, xml);
-            } else {
-                let end = description.open.end;
-                self.text.replace_range(end - 2..end, "></rdf:Description>");
-                self.text.insert_str(end - 1, xml);
-            }
-            Ok(())
-        }
-
-        /// Sets a property; the namespace prefix must be declared in the packet or be a common one (`dc`, `xmp`,
-        /// `photoshop`, `exif`, `tiff`, `Iptc4xmpCore`, ...). Titles, descriptions and rights are written as language
-        /// alternatives, other lists as `rdf:Bag` (`dc:creator` as `rdf:Seq`).
-        pub fn set(&mut self, name: &str, value: impl Into<XmpValue>) -> Result<()> {
-            let value = value.into();
-            let (prefix, local) = name
-                .split_once(':')
-                .filter(|(p, l)| !p.is_empty() && !l.is_empty())
-                .ok_or_else(|| Error::InvalidArgument(format!("`{name}` is not a prefix:name property")))?;
-            if super::is_structural_attr(name) || local.contains(char::is_whitespace) {
-                return Err(Error::InvalidArgument(format!("`{name}` cannot be set")));
-            }
-            let xml = Self::element_xml(name, &value)?;
-            self.ensure_description()?;
-            self.declare_namespace(prefix)?;
-            let elements = parse(&self.text);
-            let existing = self.places().into_iter().find(|(n, _)| n == name).map(|(_, p)| p);
-            match (existing, &value) {
-                (Some(Place::Attr(d, a)), XmpValue::Simple(s)) if !LANG_ALT.contains(&name) => {
-                    let range = elements[d].attrs[a].value.clone();
-                    self.splice(range, &escape(s));
-                }
-                (Some(Place::Attr(d, a)), _) => {
-                    let range = elements[d].attrs[a].range.clone();
-                    self.splice(range, "");
-                    self.insert(&xml)?;
-                }
-                (Some(Place::Element(i)), _) => {
-                    let range = elements[i].whole();
-                    self.splice(range, &xml);
-                }
-                (None, _) => self.insert(&xml)?,
-            }
-            Ok(())
-        }
-
-        /// Removes a property; `false` when it was not there.
-        pub fn remove(&mut self, name: &str) -> bool {
-            let elements = parse(&self.text);
-            let Some((_, place)) = self.places().into_iter().find(|(n, _)| n == name) else {
-                return false;
-            };
-            let range = match place {
-                Place::Attr(d, a) => {
-                    let attr: &Attr = &elements[d].attrs[a];
-                    attr.range.clone()
-                }
-                Place::Element(i) => elements[i].whole(),
-            };
-            self.splice(range, "");
-            true
-        }
     }
 }

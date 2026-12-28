@@ -19,6 +19,8 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
             },
         );
     }
+    let _ = imagia::strip_metadata(data, imagia::MetadataKinds::all());
+    let _ = imagia::edit_exif(data, |e| e.set("Artist", "Somebody"));
     let image = Image::from_u8(2, 2, ColorType::Rgb, vec![90; 12]);
     if let Ok(image) = image {
         let _ = imagia::to_srgb(&image, data);

@@ -11,6 +11,8 @@ use crate::{
 
 const CODEC: &str = "pcx";
 const HEADER: usize = 128;
+/// Decoded bytes per byte of run-length data, rounded up.
+const MAX_EXPANSION: usize = 32;
 
 fn u16_at(b: &[u8], at: usize) -> usize {
     usize::from(u16::from_le_bytes([b[at], b[at + 1]]))
@@ -18,6 +20,10 @@ fn u16_at(b: &[u8], at: usize) -> usize {
 
 fn rle_decode(bytes: &[u8], wanted: usize) -> Result<Vec<u8>> {
     let truncated = || corrupt(CODEC, "truncated data");
+    // the line length of the header is not covered by the limits, but two bytes give at most 63
+    if wanted / MAX_EXPANSION > bytes.len() {
+        return Err(truncated());
+    }
     let mut scan = Vec::with_capacity(wanted);
     let mut at = HEADER;
     while scan.len() < wanted {

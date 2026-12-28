@@ -182,7 +182,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, ifd: &Ifd, width: usize, height: usize, pa
     let table = lookup(tiff, ifd)?;
     let mut samples = vec![0_u16; width * height];
     let stripes = stripes(tiff, ifd)?;
-    if stripes.iter().map(|s| s.width * s.height).sum::<usize>() > width * height {
+    if stripes.iter().map(|s| (s.width * s.height) as u64).sum::<u64>() > (width * height) as u64 {
         return Err(corrupt("RW2 stripes overlap"));
     }
     for stripe in stripes {
@@ -193,7 +193,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, ifd: &Ifd, width: usize, height: usize, pa
             height: rows,
             bits,
         } = stripe;
-        if columns < 2 || rows < 2 || rows % 2 != 0 || left + columns > width || rows > height {
+        if columns < 2 || rows < 2 || rows % 2 != 0 || left.saturating_add(columns) > width || rows > height {
             return Err(corrupt("RW2 stripe geometry"));
         }
         let end = offset.saturating_add(bits.div_ceil(8)).min(tiff.data.len());

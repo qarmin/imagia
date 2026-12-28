@@ -70,6 +70,30 @@ fn batch_matches_single_decodes() {
 }
 
 #[test]
+fn batch_hands_over_each_picture_with_its_index() {
+    let images: Vec<Image> = (0..7).map(|n| picture(60 + n * 9, 40, n)).collect();
+    let mut files: Vec<Vec<u8>> = images.iter().map(|i| i.encode(Encode::Png).unwrap()).collect();
+    files.push(b"not an image".to_vec());
+    let inputs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    let limits = imagia::Limits {
+        max_pixels: 100 * 40,
+        ..Default::default()
+    };
+    for threads in [1, 4] {
+        let mut got: Vec<Option<Option<Image>>> = vec![None; inputs.len()];
+        Batch::new().threads(threads).decode_each(
+            &inputs,
+            |d| d.limits(limits),
+            |index, result| assert!(got[index].replace(result.ok()).is_none(), "{index} twice"),
+        );
+        for (index, result) in got.into_iter().enumerate() {
+            let want = images.get(index).filter(|image| image.width() <= 100);
+            assert_eq!(result.expect("handed over").as_ref(), want, "{index}");
+        }
+    }
+}
+
+#[test]
 fn batch_reports_errors_per_input() {
     let good = picture(10, 10, 9).encode(Encode::Png).unwrap();
     let bad = b"not an image".to_vec();

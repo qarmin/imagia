@@ -6,6 +6,8 @@ use crate::prelude::*;
 
 mod edit;
 mod exif;
+#[cfg(feature = "exr")]
+mod exr;
 #[cfg(feature = "gif")]
 mod gif;
 mod iptc;
@@ -14,12 +16,13 @@ pub(crate) use jp2::{set_icc as set_jp2_icc, uuids as jp2_uuids};
 #[cfg(any(feature = "heif", feature = "avif"))]
 mod isobmff;
 #[cfg(any(feature = "heif", feature = "avif"))]
-pub(crate) use isobmff::shifted_moov;
+pub(crate) use isobmff::{shifted_moov, strip_before_replacing as strip_isobmff_before_replacing};
 #[cfg(feature = "jpeg")]
 mod jpeg;
 #[cfg(feature = "jxl")]
 mod jxl;
 mod kinds;
+pub(crate) mod mpf;
 #[cfg(feature = "png")]
 mod png;
 mod psd;
@@ -28,7 +31,7 @@ mod tiff;
 mod tiff_header;
 mod util;
 #[cfg(feature = "webp")]
-mod webp;
+pub(crate) mod webp;
 mod xmp;
 
 use alloc::borrow::Cow;
@@ -45,7 +48,9 @@ pub use edit::{edit_exif_file, edit_iptc_file, edit_xmp_file};
 use edit::{finish, frame_exif};
 #[cfg(feature = "metadata")]
 pub use exif::TagInfo;
+pub(crate) use exif::describes_image;
 pub use exif::{Entry, Exif, Ifd, IntoTag, Tag, Value};
+pub(crate) use iptc::RESOURCE_SIGNATURES;
 pub use iptc::{Dataset, Iptc};
 pub use kinds::{Kind, MetadataKinds};
 pub use xmp::{Xmp, XmpValue};
@@ -154,6 +159,12 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             #[cfg(not(any(feature = "heif", feature = "avif")))]
             return Err(disabled("heif"));
         }
+        Format::Exr => {
+            #[cfg(feature = "exr")]
+            exr::scan(bytes, &mut segments)?;
+            #[cfg(not(feature = "exr"))]
+            return Err(disabled("exr"));
+        }
         Format::Psd => psd::scan(bytes, &mut segments)?,
         Format::Jpeg2000 | Format::Htj2k => jp2::scan(bytes, &mut segments)?,
         f if has_no_metadata(f) => {}
@@ -169,6 +180,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
     feature = "gif",
     feature = "jxl",
     feature = "tiff",
+    feature = "exr",
     any(feature = "heif", feature = "avif")
 )))]
 fn disabled(feature: &'static str) -> Error {
@@ -222,6 +234,7 @@ pub fn strip_metadata_file(path: impl AsRef<Path>, kinds: MetadataKinds) -> Resu
     }
 }
 
+/// Replaces the file, or the target of a symbolic link, by renaming a finished copy over it.
 #[cfg(feature = "std")]
 pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let file_error = |e: std::io::Error| Error::File {
@@ -229,6 +242,7 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
         message: e.to_string(),
         kind: crate::ErrorKind::Io,
     };
+    let path = &std::fs::canonicalize(path).map_err(file_error)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -265,7 +279,10 @@ fn apply_edits(bytes: &[u8], format: Format, mut edits: Vec<Edit>) -> Result<Opt
         at = edit.range.end;
     }
     out.extend_from_slice(&bytes[at..]);
-    finish(format, &mut out)?;
+    if format == Format::Jpeg {
+        mpf::follow_moved_pictures(bytes, &mut out);
+    }
+    finish(format, &mut out, bytes.len())?;
     Ok(Some(out))
 }
 
@@ -357,55 +374,79 @@ pub(crate) fn png_raw_profile_exif(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>>
     }
 }
 
-pub(crate) fn jxl_brob_exif_body(body: &[u8]) -> Option<Vec<u8>> {
-    #[cfg(feature = "jxl")]
+pub(crate) fn png_xmp_packet(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
+    #[cfg(feature = "png")]
+    return png::xmp_packet(kind, chunk);
+    #[cfg(not(feature = "png"))]
     {
-        jxl::brob_exif(body)
-    }
-    #[cfg(not(feature = "jxl"))]
-    {
-        let _ = body;
+        let _ = (kind, chunk);
         None
     }
 }
 
-/// The TIFF data of a Brotli-compressed JPEG XL `Exif` box.
-fn jxl_brob_exif(bytes: &[u8], segment: &Segment) -> Option<Vec<u8>> {
+/// The TIFF data or the XMP packet inside a `brob` box (`body` is the box without its header).
+pub(crate) fn jxl_unpacked(body: &[u8], kind: Kind) -> Option<Vec<u8>> {
+    #[cfg(feature = "jxl")]
+    return match kind {
+        Kind::Exif => jxl::brob_exif(body),
+        Kind::Xmp => jxl::brob_xmp(body),
+        _ => None,
+    };
     #[cfg(not(feature = "jxl"))]
     {
-        let _ = (bytes, segment);
+        let _ = (body, kind);
         None
     }
-    #[cfg(feature = "jxl")]
-    {
-        let header = if util::be32(bytes, segment.range.start) == Some(1) {
-            16
-        } else {
-            8
-        };
-        jxl::brob_exif(bytes.get(segment.range.start + header..segment.range.end)?)
+}
+
+/// The content of a block, unpacked when the container stores it compressed or as text (JPEG XL `brob` boxes, PNG text
+/// chunks); empty when it cannot be read.
+fn segment_content<'a>(bytes: &'a [u8], format: Format, segment: &Segment) -> Cow<'a, [u8]> {
+    #[cfg(feature = "exr")]
+    if format == Format::Exr && !exr::is_block(segment) {
+        return Cow::Borrowed(&[]);
+    }
+    if !segment.payload.is_empty() {
+        return Cow::Borrowed(bytes.get(segment.payload.clone()).unwrap_or_default());
+    }
+    let unpacked = match format {
+        Format::Png => packed_text(bytes, segment),
+        Format::Jxl if segment.label == "brob" => {
+            let header = if util::be32(bytes, segment.range.start) == Some(1) {
+                16
+            } else {
+                8
+            };
+            bytes
+                .get(segment.range.start + header..segment.range.end)
+                .and_then(|body| jxl_unpacked(body, segment.kind))
+        }
+        _ => None,
+    };
+    Cow::Owned(unpacked.unwrap_or_default())
+}
+
+fn packed_text(bytes: &[u8], segment: &Segment) -> Option<Vec<u8>> {
+    const CHUNK_HEAD: usize = 8;
+    const CRC: usize = 4;
+    let (head, chunk) = bytes
+        .get(segment.range.start..segment.range.end.checked_sub(CRC)?)?
+        .split_at_checked(CHUNK_HEAD)?;
+    let kind = &head[4..];
+    match segment.kind {
+        Kind::Exif => png_raw_profile_exif(kind, chunk),
+        Kind::Xmp => png_xmp_packet(kind, chunk),
+        _ => None,
     }
 }
 
 fn segment_orientation(bytes: &[u8], format: Format, segment: &Segment) -> Option<u16> {
-    #[cfg(feature = "png")]
-    if format == Format::Png && segment.payload.is_empty() {
-        let chunk = bytes.get(segment.range.start + 8..segment.range.end.checked_sub(4)?)?;
-        let kind = bytes.get(segment.range.start + 4..segment.range.start + 8)?;
-        return tiff_header::orientation(&png_raw_profile_exif(kind, chunk)?);
-    }
-    if format == Format::Jxl && segment.label == "brob" && segment.payload.is_empty() {
-        return tiff_header::orientation(&jxl_brob_exif(bytes, segment)?);
-    }
-    tiff_header::orientation(bytes.get(segment.payload.clone())?)
+    tiff_header::orientation(&segment_content(bytes, format, segment))
 }
 
 #[cfg(feature = "metadata")]
 fn remove_thumbnail(bytes: &[u8], format: Format, segment: &Segment) -> Result<Option<Edit>> {
-    let Some(tiff) = bytes.get(segment.payload.clone()) else {
-        return Ok(None);
-    };
-    let Ok(mut exif) = Exif::parse(tiff) else {
+    let Ok(mut exif) = Exif::parse(&segment_content(bytes, format, segment)) else {
         return Ok(None);
     };
     if !exif.remove_thumbnail() {

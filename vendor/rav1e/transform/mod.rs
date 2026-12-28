@@ -12,6 +12,10 @@
 
 #[macro_use]
 pub mod forward_shared;
+#[macro_use]
+mod inverse_1d;
+#[cfg(target_arch = "x86_64")]
+pub(crate) mod avx2;
 
 pub use self::forward::forward_transform;
 pub use self::inverse::inverse_transform_add;

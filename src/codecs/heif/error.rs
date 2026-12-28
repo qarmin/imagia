@@ -51,3 +51,18 @@ impl Default for Limits {
         }
     }
 }
+
+/// Runs decoder code so that a panic in it (a bug triggered by hostile input) becomes an error; without `std` nothing can catch one.
+pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    #[cfg(feature = "std")]
+    {
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(f)).unwrap_or(Err(Error::Invalid(PANICKED)))
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        f()
+    }
+}
+
+#[cfg(feature = "std")]
+pub(crate) const PANICKED: &str = "decoder panicked on this input";

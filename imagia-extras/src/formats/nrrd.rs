@@ -307,13 +307,26 @@ fn parse_hex(body: &[u8], expected: usize) -> Result<Vec<u8>> {
 }
 
 /// Native-endian bytes of the samples in file order, `count` samples, or an error.
-fn read_samples(bytes: &[u8], header: &Header, total: usize, count: usize) -> Result<(Vec<u8>, bool)> {
+fn read_samples(
+    bytes: &[u8],
+    header: &Header,
+    total: usize,
+    count: usize,
+    options: &Options,
+) -> Result<(Vec<u8>, bool)> {
     let size = header.sample.size();
     let truncated = || corrupt(CODEC, "truncated pixel data");
     let total_bytes = total.checked_mul(size).ok_or_else(|| corrupt(CODEC, "size overflow"))?;
     let wanted = count * size;
     let body = skip_lines(bytes.get(header.data_at..).unwrap_or_default(), header.line_skip)?;
     let skip = usize::try_from(header.byte_skip).unwrap_or(0);
+    if matches!(header.encoding, Encoding::Gzip | Encoding::Bzip2) && skip as u64 > options.limits.max_bytes {
+        return Err(imagia::Error::LimitExceeded {
+            what: "skipped bytes",
+            value: skip as u64,
+            limit: options.limits.max_bytes,
+        });
+    }
     let take = |data: &[u8]| -> Result<Vec<u8>> { Ok(data.get(skip..skip + wanted).ok_or_else(truncated)?.to_vec()) };
     Ok(match header.encoding {
         Encoding::Raw if header.byte_skip == -1 => {
@@ -359,7 +372,7 @@ fn read(bytes: &[u8], options: &Options) -> Result<Samples> {
     let rows = u32::try_from(layout.total / (layout.width * layout.channels)).map_err(|_| too_big("volume"))?;
     options.limits.check(w, rows, layout.channels, size)?;
     let count = layout.channels * layout.width * layout.height;
-    let (data, little) = read_samples(bytes, &header, layout.total, count)?;
+    let (data, little) = read_samples(bytes, &header, layout.total, count, options)?;
     Ok(Samples {
         header,
         layout,

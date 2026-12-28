@@ -7,6 +7,12 @@ use super::{
 };
 use crate::{ColorType, Image, Result, codecs::DecodeOptions, prelude::*};
 
+/// Channels of the pictures [`decode`] gives: colour and alpha.
+const MAX_CHANNELS: usize = 4;
+
+/// Fewer samples are decoded faster than a thread starts.
+const MIN_WORKER_SAMPLES: usize = 1 << 14;
+
 /// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
 fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
     if bytes.starts_with(&[0xFF, 0x4F]) {
@@ -56,22 +62,46 @@ struct Channel {
     depth: u32,
 }
 
-/// Origin and size of component `c` without its `reduce` finest resolution levels.
-fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, usize) {
-    let (dx, dy) = (siz.comps[c].dx << reduce, siz.comps[c].dy << reduce);
+/// The subsampling every component shares (`OpenJPEG` and Kakadu then write the components at their own size), else 1x1.
+fn common_subsampling(siz: &Siz) -> (usize, usize) {
+    let first = &siz.comps[0];
+    if siz.comps.iter().all(|c| (c.dx, c.dy) == (first.dx, first.dy)) {
+        (first.dx, first.dy)
+    } else {
+        (1, 1)
+    }
+}
+
+/// Origin and size of the picture without its `reduce` finest resolution levels.
+fn picture_rect(siz: &Siz, reduce: usize) -> (usize, usize, usize, usize) {
+    let (dx, dy) = common_subsampling(siz);
+    grid_rect(siz, dx << reduce, dy << reduce)
+}
+
+fn grid_rect(siz: &Siz, dx: usize, dy: usize) -> (usize, usize, usize, usize) {
     let (x0, y0) = (siz.x0.div_ceil(dx), siz.y0.div_ceil(dy));
     (x0, y0, siz.x1.div_ceil(dx) - x0, siz.y1.div_ceil(dy) - y0)
 }
 
-/// `round_ties_even` without the `rintf` call it compiles to on baseline x86-64: adding 1.5 * 2^23 leaves no fraction
-/// bits, so the FPU's round-to-nearest-even does the rounding (exact for magnitudes below 2^22).
-fn round_to_i32(v: f32) -> i32 {
+/// Origin and size of component `c` without its `reduce` finest resolution levels.
+fn component_size(siz: &Siz, c: usize, reduce: usize) -> (usize, usize, usize, usize) {
+    grid_rect(siz, siz.comps[c].dx << reduce, siz.comps[c].dy << reduce)
+}
+
+/// Every value of `row` rounded to the nearest integer (ties to even) plus `shift`. Adding 1.5 * 2^23 leaves no
+/// fraction bits, so the FPU does the rounding (exact for magnitudes below 2^22); `round_ties_even` would be a call of
+/// `rintf` on baseline x86-64. The check for the whole row keeps the loop free of branches, so it vectorises.
+fn round_row(row: &[f32], shift: i32, out: &mut [i32]) {
     const SHIFT: f32 = 12_582_912.0;
     const EXACT_BELOW: f32 = 4_194_304.0;
-    if v.abs() < EXACT_BELOW {
-        ((v + SHIFT) - SHIFT) as i32
+    if row.iter().fold(true, |exact, v| exact & (v.abs() < EXACT_BELOW)) {
+        for (o, &v) in out.iter_mut().zip(row) {
+            *o = ((v + SHIFT) - SHIFT) as i32 + shift;
+        }
     } else {
-        v.round_ties_even() as i32
+        for (o, &v) in out.iter_mut().zip(row) {
+            *o = (v.round_ties_even() as i32).saturating_add(shift);
+        }
     }
 }
 
@@ -86,10 +116,11 @@ fn inverse_mct(planes: &mut Planes) -> Result<()> {
             }
             for i in 0..p[0].len() {
                 let (y, u, v) = (p[0][i], p[1][i], p[2][i]);
-                let g = y - ((u + v) >> 2);
-                p[0][i] = v + g;
+                // damaged coefficients may leave the range of i32
+                let g = y.wrapping_sub(u.wrapping_add(v) >> 2);
+                p[0][i] = v.wrapping_add(g);
                 p[1][i] = g;
-                p[2][i] = u + g;
+                p[2][i] = u.wrapping_add(g);
             }
         }
         Planes::Float(p) => {
@@ -142,7 +173,8 @@ fn levels_to_skip(stream: &codestream::Codestream, fit: Option<(u32, u32)>) -> u
             .and_then(usize::checked_ilog2)
             .unwrap_or(0)
     };
-    let wanted = skip(siz.x1 - siz.x0, fit_w).min(skip(siz.y1 - siz.y0, fit_h)) as usize;
+    let (_, _, width, height) = picture_rect(siz, 0);
+    let wanted = skip(width, fit_w).min(skip(height, fit_h)) as usize;
     let available = stream
         .tiles
         .iter()
@@ -157,7 +189,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let request = Request {
         fit: None,
         resolve_palette: true,
-        max_channels: Some(4),
+        max_channels: Some(MAX_CHANNELS),
     };
     let Decoded {
         width,
@@ -175,14 +207,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         _ => ColorType::Rgba,
     };
     let max = (1i32 << precision) - 1;
-    let has_alpha_definition = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
-    if jp2.enumerated_colourspace == Some(ENUMCS_CMYK) && planes.len() == 4 && !has_alpha_definition {
-        let rgb = cmyk_to_rgb_planes(&planes, max);
-        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
-    }
-    if jp2.enumerated_colourspace == Some(ENUMCS_YCCK) && planes.len() == 4 && !has_alpha_definition {
-        let cmyk = ycck_to_cmyk_planes(&planes, precision, max);
-        let rgb = cmyk_to_rgb_planes(&cmyk, max);
+    if let Some(inks) = ink_colourspace(&jp2, planes.len()) {
+        let rgb = if inks == ENUMCS_YCCK {
+            cmyk_to_rgb_planes(&ycck_to_cmyk_planes(&planes, precision, max), max)
+        } else {
+            cmyk_to_rgb_planes(&planes, max)
+        };
         return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
     }
     if planes.len() == 3 && (jp2.enumerated_colourspace == Some(ENUMCS_SYCC) || subsampled_chroma) {
@@ -190,6 +220,53 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
     }
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}
+
+/// How many channels come out and how deep they are, after the palette.
+fn channels_and_precision(siz: &Siz, jp2: &jp2::Jp2, max_channels: Option<usize>) -> Result<(usize, u32)> {
+    let count = if jp2.palette.is_some() {
+        jp2.map.len()
+    } else {
+        siz.comps.len()
+    };
+    if count == 0 || max_channels.is_some_and(|max| count > max) {
+        return Err(unsupported(format!("{count} components")));
+    }
+    let palette_precision = jp2
+        .palette
+        .as_ref()
+        .map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
+    let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
+    if !(1..=16).contains(&precision) {
+        return Err(unsupported(format!("{precision}-bit samples")));
+    }
+    Ok((count, precision))
+}
+
+/// Size and layout from the headers alone, the same as [`decode`] gives.
+pub(crate) fn info(format: crate::Format, bytes: &[u8]) -> Option<crate::Info> {
+    let siz = codestream::leading_siz(codestream_bytes(bytes).ok()?)?;
+    let jp2 = jp2::parse(bytes).ok()?;
+    let (channels, precision) = channels_and_precision(&siz, &jp2, Some(MAX_CHANNELS)).ok()?;
+    let (_, _, width, height) = picture_rect(&siz, 0);
+    Some(crate::Info {
+        format,
+        width: u32::try_from(width).ok()?,
+        height: u32::try_from(height).ok()?,
+        bits: precision as u8,
+        channels: if ink_colourspace(&jp2, channels).is_some() {
+            ColorType::Rgb.channels()
+        } else {
+            channels
+        },
+    })
+}
+
+/// `ENUMCS_CMYK` or `ENUMCS_YCCK` when the four channels are inks and not RGB with alpha.
+fn ink_colourspace(jp2: &jp2::Jp2, channels: usize) -> Option<u32> {
+    let has_alpha = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
+    jp2.enumerated_colourspace
+        .filter(|cs| matches!(*cs, ENUMCS_CMYK | ENUMCS_YCCK) && channels == 4 && !has_alpha)
 }
 
 pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Request) -> Result<Decoded> {
@@ -202,25 +279,13 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         jp2.map.clear();
         jp2.definitions.clear();
     }
-    let channel_count = if jp2.palette.is_some() {
-        jp2.map.len()
-    } else {
-        siz.comps.len()
-    };
-    if channel_count == 0 || request.max_channels.is_some_and(|max| channel_count > max) {
-        return Err(unsupported(format!("{channel_count} components")));
-    }
-    let palette_precision = jp2
-        .palette
-        .as_ref()
-        .map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
-    let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
-    if !(1..=16).contains(&precision) {
-        return Err(unsupported(format!("{precision}-bit samples")));
-    }
+    let (channel_count, precision) = channels_and_precision(siz, &jp2, request.max_channels)?;
     let reduce = levels_to_skip(&stream, request.fit);
-    let reduced = |v: usize| v.div_ceil(1 << reduce);
-    let (width, height) = (reduced(siz.x1) - reduced(siz.x0), reduced(siz.y1) - reduced(siz.y0));
+    let (common_dx, common_dy) = common_subsampling(siz);
+    let (_, top, width, height) = picture_rect(siz, reduce);
+    if width == 0 || height == 0 {
+        return Err(corrupt("empty component"));
+    }
     options.limits.check(
         width as u32,
         height as u32,
@@ -255,9 +320,16 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         .iter()
         .map(|tile| tile.as_ref().is_none_or(|t| t.truncated))
         .collect();
-    // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
-    for batch in work.chunks(workers.max(1)) {
-        let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
+    let tile_samples = siz
+        .tile_w
+        .min(siz.x1 - siz.x0)
+        .saturating_mul(siz.tile_h.min(siz.y1 - siz.y0))
+        .saturating_mul(siz.comps.len());
+    let tiles_per_worker = MIN_WORKER_SAMPLES.div_ceil(tile_samples.max(1));
+    // Batches of a few tiles per worker bound the memory of decoded tiles that wait to be placed.
+    for batch in work.chunks(workers.max(1) * tiles_per_worker) {
+        let batch_workers = workers.min(batch.len().div_ceil(tiles_per_worker));
+        let decoded_tiles = crate::threading::map_parallel(batch, batch_workers, |&(index, tile)| {
             let mut decoded = tile::decode_tile(
                 siz,
                 index,
@@ -307,13 +379,11 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
                     match &decoded.planes {
                         Planes::Int(p) => {
                             for (t, &v) in target.iter_mut().zip(&p[c][y * tw..(y + 1) * tw]) {
-                                *t = v + shift;
+                                *t = v.saturating_add(shift);
                             }
                         }
                         Planes::Float(p) => {
-                            for (t, &v) in target.iter_mut().zip(&p[c][y * tw..(y + 1) * tw]) {
-                                *t = round_to_i32(v) + shift;
-                            }
+                            round_row(&p[c][y * tw..(y + 1) * tw], shift, target);
                         }
                     }
                 }
@@ -324,7 +394,7 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         && let Some(first) = bad_tiles.iter().position(|&bad| bad)
     {
         let tile_top = siz.tile_y0 + first / siz.tiles_across() * siz.tile_h;
-        crate::report::record_rows(reduced(tile_top.max(siz.y0)) - reduced(siz.y0), height);
+        crate::report::record_rows(tile_top.max(siz.y0).div_ceil(common_dy << reduce) - top, height);
     }
     let max = (1i32 << precision) - 1;
     let mut channels: Vec<Channel> = comps
@@ -332,8 +402,8 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
         .zip(&siz.comps)
         .map(|(component, info)| Channel {
             component,
-            dx: info.dx,
-            dy: info.dy,
+            dx: info.dx / common_dx,
+            dy: info.dy / common_dy,
             shift: if info.signed { 1i32 << (info.precision - 1) } else { 0 },
             depth: info.precision,
         })
@@ -358,7 +428,7 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
                     .samples
                     .iter()
                     .map(|&v| {
-                        palette.values[(v + source.shift).clamp(0, palette.entries as i32 - 1) as usize
+                        palette.values[v.saturating_add(source.shift).clamp(0, palette.entries as i32 - 1) as usize
                             * palette.columns.len()
                             + column]
                     })
@@ -397,14 +467,14 @@ pub(super) fn decode_planes(bytes: &[u8], options: &DecodeOptions, request: Requ
             return Ok(component
                 .samples
                 .iter()
-                .map(|&v| (v + shift).clamp(0, max) as u16)
+                .map(|&v| v.saturating_add(shift).clamp(0, max) as u16)
                 .collect());
         }
         let mut plane = Vec::with_capacity(width * height);
         for y in 0..height {
             let row = (y / channel.dy).min(component.h - 1) * component.w;
             for x in 0..width {
-                let v = component.samples[row + (x / channel.dx).min(component.w - 1)] + channel.shift;
+                let v = component.samples[row + (x / channel.dx).min(component.w - 1)].saturating_add(channel.shift);
                 plane.push(if channel.depth < precision {
                     let own_max = (1i64 << channel.depth) - 1;
                     ((i64::from(v).clamp(0, own_max) * i64::from(max) + own_max / 2) / own_max) as u16
@@ -475,4 +545,28 @@ pub(super) fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_rounded_to_even_and_huge_values_stay_huge() {
+        let small = [-2.5, -1.5, -0.5, 0.49, 0.5, 1.5, 2.5, 4_194_303.5, 127.501];
+        let mut out = [0; 9];
+        round_row(&small, 128, &mut out);
+        assert_eq!(out, [126, 126, 128, 128, 128, 130, 130, 4_194_432, 256]);
+        // one large value sends the whole row down the other path, with the same results
+        let mut out = [0; 10];
+        round_row(
+            &[-2.5, -1.5, -0.5, 0.49, 0.5, 1.5, 2.5, 4_194_303.5, 127.501, 5e6],
+            128,
+            &mut out,
+        );
+        assert_eq!(out, [126, 126, 128, 128, 128, 130, 130, 4_194_432, 256, 5_000_128]);
+        let mut out = [0; 3];
+        round_row(&[1e30, -1e30, 0.0], 128, &mut out);
+        assert_eq!(out, [i32::MAX, i32::MIN + 128, 128]);
+    }
 }

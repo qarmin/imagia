@@ -55,8 +55,12 @@ fn exif_changes(_: &[u8], meta: &Metadata) -> Result<Vec<(Ifd, Change)>> {
 }
 
 pub(super) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    let mut tree = exif_changes(bytes, meta)?;
     let blocks = [(TAG_ICC, TYPE_UNDEFINED, &meta.icc), (TAG_XMP, TYPE_BYTE, &meta.xmp)];
+    let mut tree = exif_changes(bytes, meta)?;
+    tree.retain(|(ifd, change)| {
+        let given_apart = blocks.iter().any(|(tag, _, data)| *tag == change.tag && data.is_some());
+        *ifd != Ifd::Primary || !given_apart && !crate::meta::describes_image(change.tag)
+    });
     tree.extend(blocks.into_iter().filter_map(|(tag, kind, data)| {
         let change = Change::bytes(tag, kind, Some(data.clone()?));
         Some((Ifd::Primary, change))

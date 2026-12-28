@@ -8,7 +8,7 @@ use super::{
     convolve, lighting, morphology, noise,
     run::Pool,
     scratch::Scratch,
-    simple,
+    simple, to_pixel,
 };
 use crate::{Result, codecs::svg::raster::Transform};
 
@@ -44,7 +44,7 @@ pub(super) fn primitive(
         cell,
         first_cell,
     } = *ctx;
-    let pixels = |v: f32, scale: f32| (v * scale).round() as i64;
+    let pixels = |v: f32, scale: f32| to_pixel((v * scale).round());
     let sigma = |std_dev: [f32; 2]| [std_dev[0].max(0.0) * ts.sx.abs(), std_dev[1].max(0.0) * ts.sy.abs()];
     match (&node.primitive, inputs) {
         (Primitive::Flood { color }, _) => {
@@ -72,7 +72,10 @@ pub(super) fn primitive(
             noise::turbulence(dst, width, area, t, [ts.sx, ts.sy], [ts.tx, ts.ty], Some(cell));
         }
         (Primitive::ConvolveMatrix(c), [src]) => match convolve::Kernel::new(c) {
-            Some(kernel) => convolve::convolve(src, dst, width, area, &kernel),
+            Some(kernel) => {
+                pool.check(kernel.padded_bytes(area))?;
+                convolve::convolve(src, dst, width, area, &kernel);
+            }
             None => simple::offset(src, dst, width, height, area, 0, 0),
         },
         (Primitive::DisplacementMap { scale, channels }, [src, map]) => {

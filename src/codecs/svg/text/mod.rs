@@ -15,6 +15,7 @@ mod shape;
 mod source;
 mod spec;
 mod transform;
+mod woff;
 
 use alloc::sync::Arc;
 
@@ -90,9 +91,11 @@ impl<'a> Builder<'a> {
             )?;
         }
         self.font_cache = Some(cache);
-        if !inner.children.is_empty() {
-            group.children.push(tree::Node::Group(inner));
-        }
+        group.children.push(if inner.children.is_empty() {
+            tree::Node::Unpainted(bbox)
+        } else {
+            tree::Node::Group(inner)
+        });
         Ok(())
     }
 }
@@ -208,7 +211,7 @@ fn svg_glyph_group(
     variations: &[spec::VariationSetting],
 ) -> Option<Group> {
     let document = fonts.svg_document(glyph.font.id, variations, glyph.id)?;
-    let mut group = super::glyph_group(&document, glyph.id)?;
+    let mut group = super::glyph_group(&document, glyph.id, &mut fonts.pictures)?;
     group.transform = glyph.transform.pre_concat(Transform::from_scale(1.0, -1.0));
     Some(group)
 }

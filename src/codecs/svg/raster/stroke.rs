@@ -7,8 +7,6 @@ use super::{
 };
 
 const MAX_ARC_STEPS: usize = 128;
-/// A curve vertex that turns sharper than this miter ratio is rounded.
-const SMOOTH_MITER_LIMIT: f32 = 2.0;
 const DUPLICATE_DISTANCE: f32 = 1.0e-6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,26 +68,39 @@ struct Vertex {
     pivot: Point,
     prev: Point,
     next: Point,
-    prev_length: f32,
-    next_length: f32,
+    /// The offsets of both segments still run forwards when they are cut where they meet on the inner side of the turn.
+    fits: bool,
     corner: bool,
+}
+
+fn cross_and_dot(a: Point, b: Point) -> (f32, f32) {
+    (a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+}
+
+/// By how much the inner offsets of the segments `prev` and `next` are cut at the vertex between them, 0 on the outer
+/// side.
+fn inner_cut(prev: Point, next: Point, half_width: f32) -> f32 {
+    let (cross, dot) = cross_and_dot(prev, next);
+    if cross <= 0.0 {
+        0.0
+    } else {
+        half_width * cross / (1.0 + dot).max(f32::MIN_POSITIVE)
+    }
 }
 
 /// One vertex of the left offset of the travel direction (unit vectors `prev` and `next`).
 fn join(out: &mut Vec<Point>, v: &Vertex, style: &Style) {
     let hw = style.half_width;
     let (n_prev, n_next) = (perp(v.prev, hw), perp(v.next, hw));
-    let cross = v.prev.x * v.next.y - v.prev.y * v.next.x;
-    let dot = v.prev.x * v.next.x + v.prev.y * v.next.y;
+    let (cross, dot) = cross_and_dot(v.prev, v.next);
     if cross.abs() < 1.0e-6 && dot > 0.0 {
         out.push(v.pivot + n_next);
         return;
     }
     if cross > 0.0 {
-        // turning towards this side: where both segments are longer than the overlap the offsets meet in one point,
-        // otherwise the join goes through the pivot so that no loop winds backwards
-        let reach = hw * cross.abs() / (1.0 + dot);
-        if dot > -0.99 && v.prev_length >= reach && v.next_length >= reach {
+        // turning towards this side: the offsets meet in one point, unless that turns a segment around, which would wind
+        // backwards and leave a hole; the join then goes through the pivot
+        if dot > -0.99 && v.fits {
             out.push(v.pivot + (n_prev + n_next) * (1.0 / (1.0 + dot)));
             return;
         }
@@ -102,7 +113,8 @@ fn join(out: &mut Vec<Point>, v: &Vertex, style: &Style) {
     let limit = if v.corner {
         style.miter_limit
     } else {
-        SMOOTH_MITER_LIMIT
+        // the point may stick out of the round shape of the curve by the tolerance
+        1.0 + style.tolerance / hw
     };
     match join {
         LineJoin::Miter | LineJoin::MiterClip => {
@@ -126,7 +138,8 @@ fn join(out: &mut Vec<Point>, v: &Vertex, style: &Style) {
 
 fn round(out: &mut Vec<Point>, v: &Vertex, n_prev: Point, cross: f32, dot: f32, style: &Style) {
     out.push(v.pivot + n_prev);
-    arc(out, v.pivot, n_prev, cross.atan2(dot), style);
+    // the outer side turns away from the offset; a turn straight back has a cross product of either zero
+    arc(out, v.pivot, n_prev, -cross.abs().atan2(dot), style);
     out.push(v.pivot + perp(v.next, style.half_width));
 }
 
@@ -156,34 +169,41 @@ fn offset_side(points: &[Point], corner: &[bool], closed: bool, style: &Style, o
         d * (1.0 / d.length())
     };
     let dirs: Vec<Point> = (0..segments).map(dir).collect();
-    let lengths: Vec<f32> = (0..segments)
-        .map(|i| (points[(i + 1) % n] - points[i]).length())
+    // the vertex between the segments `i - 1` and `i`
+    let cuts: Vec<f32> = (0..=segments)
+        .map(|i| {
+            if closed || (1..segments).contains(&i) {
+                inner_cut(
+                    dirs[(i + segments - 1) % segments],
+                    dirs[i % segments],
+                    style.half_width,
+                )
+            } else {
+                0.0
+            }
+        })
         .collect();
+    let fits: Vec<bool> = (0..segments)
+        .map(|i| (points[(i + 1) % n] - points[i]).length() >= cuts[i] + cuts[i + 1])
+        .collect();
+    let vertex = |i: usize| {
+        let before = (i + segments - 1) % segments;
+        Vertex {
+            pivot: points[i],
+            prev: dirs[before],
+            next: dirs[i],
+            fits: fits[before] && fits[i],
+            corner: corner[i],
+        }
+    };
     if closed {
         for i in 0..n {
-            let prev = dirs[(i + n - 1) % n];
-            let vertex = Vertex {
-                pivot: points[i],
-                prev,
-                next: dirs[i],
-                prev_length: lengths[(i + n - 1) % n],
-                next_length: lengths[i],
-                corner: corner[i],
-            };
-            join(out, &vertex, style);
+            join(out, &vertex(i), style);
         }
     } else {
         out.push(points[0] + perp(dirs[0], style.half_width));
         for i in 1..n - 1 {
-            let vertex = Vertex {
-                pivot: points[i],
-                prev: dirs[i - 1],
-                next: dirs[i],
-                prev_length: lengths[i - 1],
-                next_length: lengths[i],
-                corner: corner[i],
-            };
-            join(out, &vertex, style);
+            join(out, &vertex(i), style);
         }
         out.push(points[n - 1] + perp(dirs[n - 2], style.half_width));
     }
@@ -212,20 +232,21 @@ fn dedupe(c: &Contour) -> (Vec<Point>, Vec<bool>) {
     (points, corner)
 }
 
-/// A dot for a subpath without length: a disc for round caps, a square for square caps.
+/// A dot for a subpath without length: a disc for round caps, a square for square caps. It winds like the outlines of
+/// the other subpaths, which it may overlap.
 fn dot(at: Point, style: &Style) -> Vec<Point> {
     let hw = style.half_width;
     match style.cap {
         LineCap::Butt => Vec::new(),
         LineCap::Square => vec![
             at + Point::new(-hw, -hw),
-            at + Point::new(hw, -hw),
-            at + Point::new(hw, hw),
             at + Point::new(-hw, hw),
+            at + Point::new(hw, hw),
+            at + Point::new(hw, -hw),
         ],
         LineCap::Round => {
             let mut out = vec![at + Point::new(hw, 0.0)];
-            arc(&mut out, at, Point::new(hw, 0.0), core::f32::consts::TAU, style);
+            arc(&mut out, at, Point::new(hw, 0.0), -core::f32::consts::TAU, style);
             out
         }
     }
@@ -238,6 +259,10 @@ pub fn stroke_contours(
 ) -> Result<Vec<Vec<Point>>, LimitError> {
     let mut polygons = Vec::new();
     for c in contours {
+        // a move without a line, or a dash that would start where the line ends
+        if c.points.len() == 1 && !c.closed {
+            continue;
+        }
         let (points, corner) = dedupe(c);
         if points.is_empty() {
             continue;

@@ -78,3 +78,22 @@ fn a_shrunk_lossy_webp_stays_close_to_the_full_decode_shrunk() {
         );
     }
 }
+
+#[test]
+fn info_of_an_animation_needs_only_its_header() {
+    for (color, channels) in [(imagia::ColorType::Rgb, 3), (imagia::ColorType::Rgba, 4)] {
+        let frames: Vec<_> = (0..3u8)
+            .map(|n| imagia::Frame {
+                image: imagia::Image::from_u8(9, 7, color, vec![n * 60; 9 * 7 * channels]).unwrap(),
+                delay_ms: 10,
+            })
+            .collect();
+        let bytes = imagia::encode_frames(&frames, imagia::Encode::Webp, 0).unwrap();
+        let first_frame = bytes.windows(4).position(|kind| kind == b"ANMF").unwrap();
+        let info = imagia::info(&bytes[..first_frame + 12]).unwrap();
+        assert_eq!((info.width, info.height, info.bits), (9, 7, 8), "{color:?}");
+        assert_eq!(info.channels, channels, "{color:?}");
+        assert_eq!(info, imagia::info(&bytes).unwrap(), "{color:?}");
+        assert_eq!(imagia::decode(&bytes).unwrap().channels(), channels, "{color:?}");
+    }
+}

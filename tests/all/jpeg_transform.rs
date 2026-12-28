@@ -353,3 +353,20 @@ fn exif_thumbnail_is_turned_with_the_picture() {
         );
     }
 }
+
+#[test]
+fn a_picture_below_one_block_says_that_nothing_can_be_mirrored() {
+    let jpeg = picture(7, 20, ColorType::Rgb)
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let error = imagia::transform_jpeg_trimmed(&jpeg, Orientation::FlipHorizontal)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("7x20 JPEG has no whole 8x8 block"), "{error}");
+    let flipped = imagia::transform_jpeg_trimmed(&jpeg, Orientation::FlipVertical).unwrap();
+    let flipped = Decode::new(&flipped).run().unwrap();
+    assert_eq!((flipped.width(), flipped.height()), (7, 16));
+}

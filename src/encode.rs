@@ -20,6 +20,20 @@ pub enum Subsampling {
     S420,
 }
 
+/// What `Encode::AvifWith` does with the colour of transparent pixels. Opaque pictures are coded the same way in all modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AvifAlpha {
+    /// Colours are coded as they are, also where the picture is fully transparent.
+    #[default]
+    Straight,
+    /// The colour of fully transparent pixels is replaced by a smooth continuation of the visible ones: smaller files,
+    /// the same visible picture.
+    Cleaned,
+    /// Colours are multiplied by alpha and the file says so (`prem` item reference); readers divide them again, which
+    /// loses precision where alpha is low.
+    Premultiplied,
+}
+
 /// Strip compression of the TIFF encoder; LZW, Deflate and Zstd use the horizontal predictor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TiffCompression {
@@ -286,7 +300,7 @@ pub enum Encode {
         order: u8,
         split: TilePartSplit,
     },
-    /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
+    /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100 and sets the error in the picture, the same for every wavelet band (a mean squared error of about 1/3 of a squared 8-bit level at 100, up to four times as much for every 15 less).
     Jpeg2000Lossy {
         quality: u8,
         resolutions: u8,
@@ -310,13 +324,13 @@ pub enum Encode {
         order: u8,
         quality: Option<u8>,
     },
-    /// [`Self::Jpeg2000Lossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
+    /// [`Self::Jpeg2000Lossy`] with the smallest squared error a file of at most `max_bytes` can have: quantised finely and coded once, then every code block keeps only the coding passes that lower the error most per byte. `InvalidArgument` when `max_bytes` does not even hold the headers.
     Jpeg2000Size {
         max_bytes: u64,
         resolutions: u8,
         codeblock: u8,
     },
-    /// [`Self::Htj2kLossy`] at the highest quality whose file is at most `max_bytes`, as [`Self::Jpeg2000Size`].
+    /// [`Self::Htj2kLossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
     Htj2kSize {
         max_bytes: u64,
         decompositions: u8,
@@ -358,9 +372,9 @@ pub enum Encode {
         decompositions: u8,
     },
     Jxl,
-    /// Lossless JPEG XL with a `YCoCg` transform, the weighted predictor and rANS: smaller files than `Jxl`, slower.
+    /// Lossless JPEG XL with a `YCoCg` transform or a palette, predictors chosen by a context tree learned from the picture, repeated letters stored once, and rANS: smaller files than `Jxl`, slower.
     JxlLosslessWp,
-    /// JPEG XL `VarDCT` (XYB colour, 8x8 to 32x32 transforms, adaptive quantiser, Gaborish and EPF); alpha is stored exactly; `quality` is 0 to 100 as in cjxl.
+    /// JPEG XL `VarDCT` (XYB colour, 8x8 to 32x32 transforms, adaptive quantiser, Gaborish and EPF, repeated letters stored once); alpha is stored exactly; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
         quality: u8,
     },
@@ -422,12 +436,21 @@ pub enum Encode {
     },
     /// HEIF with the raw samples as an uncompressed `unci` item (lossless, 8 or 16 bits, no HEVC encoder needed).
     HeifUncompressed,
-    /// AVIF: AV1 (vendored rav1e) in 4:4:4 or monochrome at full range, an alpha channel as a second monochrome AV1 item. `quality` and `alpha_quality` are 1 to 100, `speed` 1 (slowest, smallest) to 10, `bits` 8 or 10 (the coded depth; 16-bit sources are scaled); needs the `avif-encode` feature.
+    /// AVIF: AV1 (vendored rav1e) in 4:4:4 or monochrome at full range, an alpha channel as a second monochrome AV1 item. `quality` and `alpha_quality` are 1 to 100, `speed` 1 (slowest, smallest) to 10, `bits` 8, 10 or 12 (the coded depth; 16-bit sources are scaled); needs the `avif-encode` feature.
     Avif {
         quality: u8,
         speed: u8,
         alpha_quality: u8,
         bits: u8,
+    },
+    /// AVIF like `Avif` with the chroma sampling and the treatment of transparent pixels; 4:2:0 at 8 or 10 bits is the Main profile, which hardware decoders read, 4:2:2 and 12 bits need the Professional one.
+    AvifWith {
+        quality: u8,
+        speed: u8,
+        alpha_quality: u8,
+        bits: u8,
+        subsampling: Subsampling,
+        alpha: AvifAlpha,
     },
     /// DNG with the picture as a 16-bit RGGB mosaic (loses half of the colour samples); needs the `raw` feature.
     Dng,
@@ -513,7 +536,7 @@ impl Encode {
             Self::Exr => Format::Exr,
             Self::Dpx => Format::Dpx,
             Self::Dds | Self::DdsMips | Self::DdsBlock { .. } => Format::Dds,
-            Self::Avif { .. } => Format::Avif,
+            Self::Avif { .. } | Self::AvifWith { .. } => Format::Avif,
             Self::Dng => Format::Raw,
             Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
         }
@@ -531,7 +554,7 @@ impl Image {
     }
 
     /// `encode` followed by `embed_metadata` for the metadata of `options`: the formats that carry EXIF, ICC and XMP
-    /// (JPEG, PNG, WebP, TIFF, JPEG XL, HEIF and AVIF) get them written into the output.
+    /// (JPEG, PNG, WebP, TIFF, JPEG XL, JPEG 2000, HEIF and AVIF; `OpenEXR` without ICC) get them written into the output.
     pub fn encode_with(&self, how: Encode, options: &EncodeOptions) -> Result<Vec<u8>> {
         let bytes = self.encode(how)?;
         match &options.metadata {

@@ -12,6 +12,7 @@
 #[expect(dead_code, unused_imports, unused_macros, reason = "shared with the other binaries")]
 mod error;
 #[path = "../ref_decoders.rs"]
+#[expect(dead_code, reason = "`folders` is only read by the matrix")]
 mod ref_decoders;
 
 use std::{
@@ -102,7 +103,7 @@ fn measure(o: &Opts, mut f: impl FnMut() -> Result<()>) -> Result<Timing> {
     })
 }
 
-fn timing_json(t: &mut Timing, extra: Value) -> Value {
+fn timing_json(t: &mut Timing, extra: &Value) -> Value {
     t.times_ms.sort_by(f64::total_cmp);
     let mut v = json!({
         "status": if t.limit_hit { "limit_hit" } else { "ok" },
@@ -277,7 +278,7 @@ fn run_decode(id: &str, file: &str, o: &Opts) -> Result<Value> {
     };
     let mut v = timing_json(
         &mut t,
-        json!({ "width": normalized.width, "height": normalized.height, "check": check }),
+        &json!({ "width": normalized.width, "height": normalized.height, "check": check }),
     );
     if !fine {
         v["status"] = "mismatch".into();
@@ -438,7 +439,7 @@ fn run_encode(id: &str, file: &str, o: &Opts) -> Result<Value> {
     })?;
     let encoded = encode_once(id, &o.fmt, &source, o.threads)?;
     let (check, fine) = check_encoded(&source, &encoded);
-    let mut v = timing_json(&mut t, json!({ "output_bytes": size, "check": check }));
+    let mut v = timing_json(&mut t, &json!({ "output_bytes": size, "check": check }));
     if !fine {
         v["status"] = "mismatch".into();
     }

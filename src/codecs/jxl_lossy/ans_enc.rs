@@ -1,7 +1,7 @@
 //! rANS coding of JPEG XL (12 bit distributions, alias tables, 16 bit renormalisation): distribution headers, and token streams written in reverse as rANS needs.
 
 use super::bits::BitSink;
-use crate::codecs::jxl_dec::ans::AnsHistogram;
+use crate::{codecs::jxl_dec::ans::AnsHistogram, prelude::*};
 
 pub(super) const LOG_ALPHABET_SIZE: u32 = 8;
 pub(super) const ALPHABET_SIZE: usize = 1 << LOG_ALPHABET_SIZE;

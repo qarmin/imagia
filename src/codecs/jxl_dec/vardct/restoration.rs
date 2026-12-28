@@ -4,6 +4,7 @@ use super::hf_dequant::SamplePlane;
 use crate::{
     Error, Result,
     codecs::jxl_dec::{frame::EpfParams, headers::CustomTransformData},
+    prelude::*,
     threading::{for_each_chunk_mut, resolve},
 };
 
@@ -31,19 +32,24 @@ pub(crate) fn xyb_to_linear_rgb(
         .zip(pb.data.chunks_mut(chunk))
         .collect();
     for_each_chunk_mut(&mut bands, 1, threads, |_, band| {
-        for ((xs, ys), bs) in band {
-            for ((x, y), b) in xs.iter_mut().zip(ys.iter_mut()).zip(bs.iter_mut()) {
-                let gl = *y + *x - cbrt_bias[0];
-                let gm = *y - *x - cbrt_bias[1];
-                let gs = *b - cbrt_bias[2];
-                let l = gl * gl * gl + bias[0];
-                let mm = gm * gm * gm + bias[1];
-                let s = gs * gs * gs + bias[2];
-                *x = m[0] * l + m[1] * mm + m[2] * s;
-                *y = m[3] * l + m[4] * mm + m[5] * s;
-                *b = m[6] * l + m[7] * mm + m[8] * s;
-            }
-        }
+        crate::avx2::with_avx2(
+            #[inline(always)]
+            || {
+                for ((xs, ys), bs) in band {
+                    for ((x, y), b) in xs.iter_mut().zip(ys.iter_mut()).zip(bs.iter_mut()) {
+                        let gl = *y + *x - cbrt_bias[0];
+                        let gm = *y - *x - cbrt_bias[1];
+                        let gs = *b - cbrt_bias[2];
+                        let l = gl * gl * gl + bias[0];
+                        let mm = gm * gm * gm + bias[1];
+                        let s = gs * gs * gs + bias[2];
+                        *x = m[0] * l + m[1] * mm + m[2] * s;
+                        *y = m[3] * l + m[4] * mm + m[5] * s;
+                        *b = m[6] * l + m[7] * mm + m[8] * s;
+                    }
+                }
+            },
+        );
     });
     Ok(())
 }
@@ -151,7 +157,6 @@ const EPF_KERNEL_DIAMOND: [(isize, isize); 12] = [
 ];
 const EPF_DIST_STEP0: [(isize, isize); 5] = [(0, -1), (1, 0), (0, 0), (-1, 0), (0, 1)];
 const EPF_DIST_STEP1: [(isize, isize); 5] = [(0, -1), (0, 0), (0, 1), (-1, 0), (1, 0)];
-const EPF_DIST_STEP2: [(isize, isize); 1] = [(0, 0)];
 
 fn mirror(mut offset: isize, len: usize) -> usize {
     loop {
@@ -165,22 +170,36 @@ fn mirror(mut offset: isize, len: usize) -> usize {
     }
 }
 
+/// The sums of absolute differences of each sample of the `N` rows, first row first.
+#[inline(always)]
+fn sum_of_differences<const N: usize>(out: &mut [f32], shifted: [&[f32]; N], base: [&[f32]; N]) {
+    let width = out.len();
+    let (shifted, base) = (shifted.map(|row| &row[..width]), base.map(|row| &row[..width]));
+    for (x, out) in out.iter_mut().enumerate() {
+        let mut sum = 0.0;
+        for (p, q) in shifted.iter().zip(&base) {
+            sum += (p[x] - q[x]).abs();
+        }
+        *out = sum;
+    }
+}
+
 /// One EPF pass over the top left `width` by `height` samples; `sigma` holds one value per 8x8 block, rows of `sigma_stride`.
 #[allow(clippy::too_many_arguments)]
 fn epf_step(
     step: usize,
-    src: &[SamplePlane; 3],
+    planes: &mut [SamplePlane; 3],
     params: &EpfParams,
     sigma: &[f32],
     sigma_stride: usize,
     width: usize,
     height: usize,
     threads: usize,
-) -> [SamplePlane; 3] {
-    let (kernel, dist_offsets): (&[(isize, isize)], &[(isize, isize)]) = match step {
-        0 => (&EPF_KERNEL_DIAMOND, &EPF_DIST_STEP0),
-        1 => (&EPF_KERNEL_PLUS, &EPF_DIST_STEP1),
-        _ => (&EPF_KERNEL_PLUS, &EPF_DIST_STEP2),
+) {
+    let (kernel, dist_offsets): (&[(isize, isize)], Option<&[(isize, isize); 5]>) = match step {
+        0 => (&EPF_KERNEL_DIAMOND, Some(&EPF_DIST_STEP0)),
+        1 => (&EPF_KERNEL_PLUS, Some(&EPF_DIST_STEP1)),
+        _ => (&EPF_KERNEL_PLUS, None),
     };
     let step_multiplier = match step {
         0 => params.pass0_sigma_scale,
@@ -193,27 +212,23 @@ fn epf_step(
     let padded: [Vec<f32>; 3] = core::array::from_fn(|c| {
         let mut data = Vec::with_capacity(pw * ph);
         for py in 0..ph {
-            let row = mirror(py as isize - PAD as isize, height) * src[c].width;
-            data.extend((0..PAD).map(|px| src[c].data[row + mirror(px as isize - PAD as isize, width)]));
-            data.extend_from_slice(&src[c].data[row..row + width]);
-            data.extend((width + PAD..pw).map(|px| src[c].data[row + mirror(px as isize - PAD as isize, width)]));
+            let row = mirror(py as isize - PAD as isize, height) * planes[c].width;
+            data.extend((0..PAD).map(|px| planes[c].data[row + mirror(px as isize - PAD as isize, width)]));
+            data.extend_from_slice(&planes[c].data[row..row + width]);
+            data.extend((width + PAD..pw).map(|px| planes[c].data[row + mirror(px as isize - PAD as isize, width)]));
         }
         data
     });
     let stride = pw as isize;
     let kernel_offsets: Vec<isize> = kernel.iter().map(|&(kx, ky)| ky * stride + kx).collect();
-    let dist_deltas: Vec<isize> = dist_offsets.iter().map(|&(ix, iy)| iy * stride + ix).collect();
-    let mut dst: [SamplePlane; 3] = core::array::from_fn(|c| SamplePlane {
-        width: src[c].width,
-        height: src[c].height,
-        data: src[c].data.clone(),
-    });
-    let [d0, d1, d2] = &mut dst;
+    let dist_deltas = dist_offsets.map(|offsets| offsets.map(|(ix, iy)| iy * stride + ix));
+    let strides = [0, 1, 2].map(|c| planes[c].width);
+    let [d0, d1, d2] = planes;
     let mut rows: Vec<(usize, [&mut [f32]; 3])> = d0
         .data
-        .chunks_mut(src[0].width)
-        .zip(d1.data.chunks_mut(src[1].width))
-        .zip(d2.data.chunks_mut(src[2].width))
+        .chunks_mut(strides[0])
+        .zip(d1.data.chunks_mut(strides[1]))
+        .zip(d2.data.chunks_mut(strides[2]))
         .take(height)
         .enumerate()
         .map(|(y, ((a, b), c))| (y, [a, b, c]))
@@ -230,22 +245,27 @@ fn epf_step(
                 for (y, out) in band {
                     let y = *y;
                     let is_y_border = (y + 1) & 0b110 == 0;
-                    for (x, n) in neg_inv_sigma.iter_mut().enumerate() {
+                    let inner = if is_y_border {
+                        step_multiplier * border_sad_mul
+                    } else {
+                        step_multiplier
+                    };
+                    let edge = step_multiplier * border_sad_mul;
+                    for (bx, block) in neg_inv_sigma.chunks_mut(8).enumerate() {
                         let sigma_val = sigma
-                            .get((y / 8) * sigma_stride + x / 8)
+                            .get((y / 8) * sigma_stride + bx)
                             .copied()
                             .unwrap_or(params.sigma_for_modular);
-                        *n = if sigma_val < 0.3 {
-                            0.0
-                        } else {
-                            let x_border = x.trailing_zeros() >= 3 || x & 7 == 7;
-                            let sm = if is_y_border || x_border {
-                                step_multiplier * border_sad_mul
-                            } else {
-                                step_multiplier
-                            };
-                            6.6 * (core::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
-                        };
+                        if sigma_val < 0.3 {
+                            block.fill(0.0);
+                            continue;
+                        }
+                        let scale = 6.6 * (core::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val;
+                        block.fill(scale * inner);
+                        block[0] = scale * edge;
+                        if let Some(last) = block.get_mut(7) {
+                            *last = scale * edge;
+                        }
                     }
                     if neg_inv_sigma.iter().all(|&v| v == 0.0) {
                         continue;
@@ -260,12 +280,13 @@ fn epf_step(
                     for &koff in &kernel_offsets {
                         dist.fill(0.0);
                         for c in 0..3 {
-                            acc.fill(0.0);
-                            for &d in &dist_deltas {
-                                let (shifted, base) = (window(c, koff + d), window(c, d));
-                                for ((a, &p), &q) in acc.iter_mut().zip(shifted).zip(base) {
-                                    *a += (p - q).abs();
-                                }
+                            match dist_deltas {
+                                Some(deltas) => sum_of_differences(
+                                    &mut acc,
+                                    deltas.map(|d| window(c, koff + d)),
+                                    deltas.map(|d| window(c, d)),
+                                ),
+                                None => sum_of_differences(&mut acc, [window(c, koff)], [window(c, 0)]),
                             }
                             let scale = params.channel_scale[c];
                             for (d, &a) in dist.iter_mut().zip(&acc) {
@@ -295,7 +316,6 @@ fn epf_step(
             },
         );
     });
-    dst
 }
 
 /// Runs the EPF passes selected by `params.iterations` on the top left `width` by `height` samples.
@@ -319,7 +339,7 @@ pub(crate) fn epf(
         _ => &[],
     };
     for &step in steps {
-        *planes = epf_step(step, planes, params, sigma, sigma_stride, width, height, threads);
+        epf_step(step, planes, params, sigma, sigma_stride, width, height, threads);
     }
 }
 

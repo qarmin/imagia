@@ -1,7 +1,7 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
 //! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation and the pixel density.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
-//! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
+//! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP), `OpenEXR` attributes (EXIF and XMP as darktable stores them); `comments` come from GIF, JPEG, PNG, TGA and `OpenEXR`. Other formats give an empty result.
 
 use crate::prelude::*;
 
@@ -10,7 +10,7 @@ mod resolution;
 
 pub use resolution::{Resolution, ResolutionUnit};
 
-use crate::{Error, Format, Result, ops::Orientation};
+use crate::{Error, Format, Result, meta::Kind, ops::Orientation};
 
 /// Coding-independent code points of ISO 23091-2 (PNG `cICP`, the `nclx` colour information of HEIF and AVIF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,11 +29,11 @@ pub struct Metadata {
     /// IPTC-IIM datasets as [`crate::meta::Iptc::to_bytes`] writes them (JPEG, TIFF, PSD resource 0x0404, WebP `IPTC` chunk and PNG `Raw profile type iptc`; the Photoshop wrapper is removed).
     pub iptc: Option<Vec<u8>>,
     pub orientation: Option<Orientation>,
-    /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area.
+    /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area, the `OpenEXR` `comments` attribute.
     pub comments: Vec<String>,
-    /// Name of the program that wrote the file when the container says so outside EXIF (the TGA extension area).
+    /// Name of the program that wrote the file when the container says so outside EXIF (the TGA extension area, `OpenEXR` attributes).
     pub software: Option<String>,
-    /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area; no time zone, as stored.
+    /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area or the `capDate` attribute of `OpenEXR`; no time zone, as stored.
     pub created: Option<String>,
     /// Colour code points when the file states them (PNG `cICP`, HEIF and AVIF `nclx`, the JXL enum colour encoding).
     pub cicp: Option<Cicp>,
@@ -96,6 +96,7 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Bmp => bmp(bytes),
         Format::Tga => tga(bytes),
         Format::Pnm => pnm(bytes),
+        Format::Exr => exr(bytes),
         _ => Metadata::default(),
     };
     if matches!(format, Format::Jpeg | Format::Tiff | Format::Webp) {
@@ -360,7 +361,7 @@ fn png(bytes: &[u8]) -> Metadata {
     let mut at = 8;
     while let Some(head) = bytes.get(at..at + 8) {
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
-        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+        let Some(body) = crate::slices::part(bytes, at + 8, len) else {
             break;
         };
         match &head[4..8] {
@@ -379,15 +380,15 @@ fn png(bytes: &[u8]) -> Metadata {
                     meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
                 } else if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"tEXt", body) {
                     meta.iptc = Some(iptc);
-                } else if meta.exif.is_none() {
-                    meta.exif = crate::meta::png_raw_profile_exif(b"tEXt", body);
+                } else {
+                    raw_png_profile(&mut meta, b"tEXt", body);
                 }
             }
             b"zTXt" => {
                 if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"zTXt", body) {
                     meta.iptc = Some(iptc);
-                } else if meta.exif.is_none() {
-                    meta.exif = crate::meta::png_raw_profile_exif(b"zTXt", body);
+                } else {
+                    raw_png_profile(&mut meta, b"zTXt", body);
                 }
             }
             b"iTXt" => {
@@ -395,8 +396,8 @@ fn png(bytes: &[u8]) -> Metadata {
                     meta.xmp = png_itxt_text(rest);
                 } else if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"iTXt", body) {
                     meta.iptc = Some(iptc);
-                } else if meta.exif.is_none() {
-                    meta.exif = crate::meta::png_raw_profile_exif(b"iTXt", body);
+                } else {
+                    raw_png_profile(&mut meta, b"iTXt", body);
                 }
             }
             #[cfg(feature = "png")]
@@ -406,12 +407,22 @@ fn png(bytes: &[u8]) -> Metadata {
                     meta.icc = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 1 << 26).ok();
                 }
             }
-            b"IDAT" | b"IEND" => break,
+            b"IEND" => break,
             _ => {}
         }
         at += 12 + len;
     }
     meta
+}
+
+/// EXIF and XMP that `ImageMagick` writes as text chunks, when the file has no chunk of its own for them.
+fn raw_png_profile(meta: &mut Metadata, kind: &[u8], body: &[u8]) {
+    if meta.exif.is_none() {
+        meta.exif = crate::meta::png_raw_profile_exif(kind, body);
+    }
+    if meta.xmp.is_none() {
+        meta.xmp = crate::meta::png_xmp_packet(kind, body);
+    }
 }
 
 /// The text of an iTXt chunk after the keyword: compression flag and method, language tag, translated keyword.
@@ -435,7 +446,7 @@ fn webp(bytes: &[u8]) -> Metadata {
     let mut at = 12;
     while let Some(head) = bytes.get(at..at + 8) {
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+        let Some(body) = crate::slices::part(bytes, at + 8, len) else {
             break;
         };
         match &head[..4] {
@@ -449,14 +460,40 @@ fn webp(bytes: &[u8]) -> Metadata {
     meta
 }
 
+/// The EXIF and XMP attributes of an `OpenEXR` file, and the standard ones with a comment, the program and the time.
+fn exr(bytes: &[u8]) -> Metadata {
+    const COMMENTS: &str = "comments";
+    const CAPTURE_DATE: &str = "capDate";
+    const PROGRAMS: [&str; 3] = ["Software", "software", "writer"];
+    let mut meta = Metadata::default();
+    let segments = crate::meta::inspect(bytes).map(|r| r.segments).unwrap_or_default();
+    for segment in segments {
+        let value = bytes.get(segment.payload).unwrap_or_default();
+        match (segment.kind, segment.label) {
+            (Kind::Exif, "exif") => meta.exif = meta.exif.or_else(|| Some(value.to_vec())),
+            (Kind::Xmp, "xmp") => meta.xmp = meta.xmp.or_else(|| Some(value.to_vec())),
+            (Kind::Comment, COMMENTS) => meta.comments.push(text_of(value)),
+            (Kind::Exif, CAPTURE_DATE) => meta.created = meta.created.or_else(|| exif_date(&text_of(value))),
+            (Kind::Exif, label) if PROGRAMS.contains(&label) => {
+                meta.software = meta.software.or_else(|| Some(text_of(value)));
+            }
+            _ => {}
+        }
+    }
+    meta
+}
+
+/// `YYYY:MM:DD hh:mm:ss` as `YYYY-MM-DD hh:mm:ss`.
+fn exif_date(text: &str) -> Option<String> {
+    let (date, time) = text.split_once(' ')?;
+    (date.len() == 10 && time.len() == 8).then(|| format!("{} {time}", date.replace(':', "-")))
+}
+
 /// Image resources of a PSD file: 0x040F ICC profile, 0x0422 EXIF, 0x0424 XMP.
 fn psd(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
-    let be32 = |at: usize| {
-        bytes
-            .get(at..at + 4)
-            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
-    };
+    let be32 =
+        |at: usize| crate::slices::part(bytes, at, 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
     let Some(mode_len) = be32(26) else { return meta };
     let resources_at = 30usize.saturating_add(mode_len);
     let Some(resources_len) = be32(resources_at) else {
@@ -467,7 +504,10 @@ fn psd(bytes: &[u8]) -> Metadata {
         return meta;
     };
     let mut at = 0;
-    while resources.get(at..at + 4) == Some(b"8BIM") {
+    while resources
+        .get(at..)
+        .is_some_and(|rest| crate::meta::RESOURCE_SIGNATURES.iter().any(|s| rest.starts_with(*s)))
+    {
         let Some(id) = resources.get(at + 4..at + 6).map(|b| u16::from_be_bytes([b[0], b[1]])) else {
             break;
         };
@@ -534,6 +574,8 @@ fn jp2(bytes: &[u8]) -> Metadata {
     meta
 }
 
+const GIF_XMP_TRAILER_LEN: usize = 258;
+
 fn gif(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let Some(&flags) = bytes.get(10) else { return meta };
@@ -545,15 +587,21 @@ fn gif(bytes: &[u8]) -> Metadata {
                 if label == Some(0xFF) && bytes.get(at + 3..at + 14) == Some(&b"XMP DataXMP"[..]) {
                     let start = at + 14;
                     let rest = bytes.get(start..).unwrap_or_default();
-                    if let Some(end) = rest.windows(3).position(|w| w == [0x01, 0xFF, 0xFE]) {
-                        meta.xmp = Some(rest[..end].to_vec());
-                    }
-                    return meta;
+                    let Some(end) = rest.windows(3).position(|w| w == [0x01, 0xFF, 0xFE]) else {
+                        return meta;
+                    };
+                    meta.xmp = Some(rest[..end].to_vec());
+                    at = start + end + GIF_XMP_TRAILER_LEN;
+                    continue;
                 }
-                at += 2;
+                let is_icc = label == Some(0xFF) && bytes.get(at + 2..at + 14) == Some(&b"\x0bICCRGBG1012"[..]);
+                at += if is_icc { 14 } else { 2 };
+                let mut profile = Vec::new();
                 let mut comment = Vec::new();
                 while let Some(&len) = bytes.get(at) {
-                    if label == Some(0xFE) {
+                    if is_icc {
+                        profile.extend_from_slice(bytes.get(at + 1..at + 1 + usize::from(len)).unwrap_or_default());
+                    } else if label == Some(0xFE) {
                         comment.extend_from_slice(bytes.get(at + 1..at + 1 + usize::from(len)).unwrap_or_default());
                     }
                     at += 1 + usize::from(len);
@@ -563,6 +611,9 @@ fn gif(bytes: &[u8]) -> Metadata {
                 }
                 if label == Some(0xFE) {
                     meta.comments.push(text_of(&comment));
+                }
+                if !profile.is_empty() {
+                    meta.icc = Some(profile);
                 }
             }
             0x2C => {
@@ -737,7 +788,12 @@ fn jxl(bytes: &[u8]) -> Metadata {
                 let offset = u32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
                 meta.exif = body.get(4usize.saturating_add(offset)..).map(<[u8]>::to_vec);
             }
-            b"brob" if meta.exif.is_none() => meta.exif = crate::meta::jxl_brob_exif_body(body),
+            b"brob" if body.starts_with(b"Exif") && meta.exif.is_none() => {
+                meta.exif = crate::meta::jxl_unpacked(body, Kind::Exif);
+            }
+            b"brob" if body.starts_with(b"xml ") && meta.xmp.is_none() => {
+                meta.xmp = crate::meta::jxl_unpacked(body, Kind::Xmp);
+            }
             b"xml " => meta.xmp = Some(body.to_vec()),
             _ => {}
         }
@@ -757,6 +813,16 @@ fn jxl(bytes: &[u8]) -> Metadata {
 #[cfg(any(feature = "heif", feature = "avif"))]
 fn heif_family(bytes: &[u8]) -> Metadata {
     let (exif, icc, xmp) = crate::codecs::heif::raw_metadata(bytes).unwrap_or_default();
+    // the items of a track, when the file has none of its own
+    let segments = crate::meta::inspect(bytes).map(|r| r.segments).unwrap_or_default();
+    let of_track = |kind: Kind| {
+        let segment = segments.iter().find(|s| s.kind == kind && !s.payload.is_empty())?;
+        bytes.get(segment.payload.clone()).map(<[u8]>::to_vec)
+    };
+    let (exif, xmp) = (
+        exif.or_else(|| of_track(Kind::Exif)),
+        xmp.or_else(|| of_track(Kind::Xmp)),
+    );
     Metadata {
         exif,
         icc,

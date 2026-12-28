@@ -13,7 +13,6 @@ pub struct Out {
 
 type DecodeFn = fn(&[u8]) -> Result<Out>;
 
-#[allow(dead_code)]
 pub struct Decoder {
     pub name: &'static str,
     /// Corpus folders the decoder is run on (empty: decided by `applies` alone).
@@ -124,9 +123,9 @@ fn png_crate(b: &[u8]) -> Result<Out> {
     })
 }
 
-fn tiff_crate(b: &[u8]) -> Result<Out> {
-    let mut d = tiff::decoder::Decoder::new(Cursor::new(b))?;
-    let (w, h) = d.dimensions()?;
+fn tiff_crate(bytes: &[u8]) -> Result<Out> {
+    let mut d = tiff::decoder::Decoder::new(Cursor::new(bytes))?;
+    let (width, height) = d.dimensions()?;
     // the crate returns these as packed bits, separate planes or raw CMYK/YCbCr, which are not comparable with 8-bit RGB
     use tiff::ColorType as C;
     let color = d.colortype()?;
@@ -147,7 +146,7 @@ fn tiff_crate(b: &[u8]) -> Result<Out> {
             )));
         }
     };
-    let (width, height) = (w as usize, h as usize);
+    let (width, height) = (width as usize, height as usize);
     Ok(Out {
         width,
         height,

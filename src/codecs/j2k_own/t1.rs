@@ -859,6 +859,49 @@ mod tests {
     }
 
     #[test]
+    fn a_block_cut_after_any_pass_decodes_to_the_measured_error() {
+        for (w, h, scale) in [
+            (1usize, 1usize, 7u32),
+            (5, 7, 1),
+            (16, 16, 255),
+            (64, 64, 4000),
+            (33, 6, 1 << 16),
+        ] {
+            let coefficients = block(w, h, u64::from(scale) + 5, scale);
+            let measured = super::super::t1_fast::encode_block_measured(&coefficients, w, h, Orientation::Hl, false);
+            assert_eq!(measured.remaining.len(), measured.passes as usize + 1);
+            let distance = |passes: u32, segment: &[u8]| -> i64 {
+                let decoded = decode_block_half(&[segment], w, h, Orientation::Hl, 0, measured.numbps, passes);
+                let quarters: i64 = coefficients
+                    .iter()
+                    .zip(decoded)
+                    .filter(|&(&c, _)| c != 0)
+                    .map(|(&c, d)| i64::from(2 * c + c.signum() - d).pow(2))
+                    .sum();
+                quarters
+            };
+            for passes in 1..=measured.passes {
+                let index = passes as usize - 1;
+                let cut = measured.cuts[index].pieces(&measured.data).concat();
+                assert_eq!(cut.len(), measured.cuts[index].len() as usize);
+                assert_ne!(cut.last(), Some(&0xFF), "{w}x{h} pass {passes}");
+                let expected = distance(passes, &measured.data);
+                assert_eq!(distance(passes, &cut), expected, "{w}x{h} cut after pass {passes}");
+                assert_eq!(
+                    distance(passes, &measured.data[..measured.pass_ends[index] as usize]),
+                    expected,
+                    "{w}x{h} prefix of pass {passes}"
+                );
+                assert_eq!(
+                    measured.remaining[passes as usize] * 4.0,
+                    expected as f64,
+                    "{w}x{h} pass {passes}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn zero_block_has_no_passes() {
         let (data, numbps, passes) = encode_block(&[0; 16], 4, 4, Orientation::Ll, 0);
         assert!(data.is_empty() && numbps == 0 && passes == 0);

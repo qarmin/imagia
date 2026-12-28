@@ -14,12 +14,16 @@ Everything here is run from the repository root. Python scripts run with `python
 
 - `make_animation_fixtures.py` - `tests/animation/{keep,clear}.{gif,png,webp}`.
 - `make_webp_anim_fixtures.sh` - animated WebP with every dispose/blend combination (cwebp, webpmux).
+- `make_colr_fixtures.py` - fonts with colour glyphs (`COLR` versions 0 and 1) and their drawing by Skia (`tests/data/svg_colr`), needs `uv`.
+- `make_jxl_libjxl_fixtures.sh` - JPEG XL files with rarely used cjxl options and their decoding by djxl (`tests/data/jxl_libjxl`).
 - `make_bc_fixtures.py` - BC6H and BC7 blocks with Pillow's decoding (`tests/data/bc*.dds`).
 - `make_exr_fixtures.sh`, `make_float_fixtures.sh` - EXR per compression and the same half-float picture as PFM, FITS and TIFF (oiiotool).
 - `make_tiff_variants.sh` - corpus TIFFs re-encoded by tiffcp.
+- `make_icc_lut_fixtures.py` - ICC profiles with every kind of lookup table and the colours lcms2 gives for them (`tests/data/icc_lut`).
 - `make_psd_zip_fixtures.py` - PSD files with raw, ZIP and ZIP-with-prediction image data.
 - `make_metadata_fixtures.py` - tiny images with EXIF, ICC and XMP in `tests/metadata`.
 - `charls_jlsenc.cpp`, `charls_jlsdec.cpp` - CharLS encoder (near, interleave, HP transform, mapping table) and decoder on its C++ API, for `tests/data/jpegls/charls_*` and checking our JPEG-LS writer: build CharLS (github team-charls/charls, `cmake -DBUILD_SHARED_LIBS=OFF`) in `tmp/tools/src/charls`, then `g++ -O2 -std=c++17 -DCHARLS_STATIC -I tmp/tools/src/charls/include scripts/charls_jlsenc.cpp tmp/tools/src/charls/build/libcharls.a -o tmp/tools/bin/charls_jlsenc`. The `thorfdbg_*` JPEG-LS, `tests/data/jpeg_lossless/` and `tests/data/jpeg_hierarchical/` files come from Thomas Richter's libjpeg (github thorfdbg/libjpeg, `make final`; `-p` needs `Tables::QuantizationTableIndexOf` to return 0 or 1 instead of throwing when there is no DQT), commands in the test files.
+- `make_test_sequences.py` (ffmpeg with libx265, avifenc) - the HEIF and AVIF sequences of `tests/all/image_sequences.rs`.
 - `make_test_hevc.py` (ffmpeg with libx265), `make_test_avifs.py` (ffmpeg with libaom), `make_test_jpegs.py` - the HEIF/AVIF fixtures of `tests/all/heif_encoded_hevc.rs`, `tests/all/avif_encoded.rs` and `tests/all/heif_jpeg_items.rs`; synthetic content, rerun only to change them. They stay separate from `make_corpus.py` because their output is a few hand-picked items, not a per-format corpus with a manifest.
 
 ## Comparison and reports

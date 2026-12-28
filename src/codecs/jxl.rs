@@ -8,18 +8,17 @@ use super::{
     },
     jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder},
 };
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, prelude::*};
 
 const CODEC: &str = "jxl";
 
-fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
+pub(super) fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     let space = match image.color() {
         ColorType::Gray => ColorSpace::Luma,
         ColorType::GrayAlpha => ColorSpace::LumaA,
         ColorType::Rgb => ColorSpace::RGB,
         ColorType::Rgba | ColorType::Cmyk => ColorSpace::RGBA,
     };
-    // 9-16 bit images go in as 16-bit: the stream keeps the values, a reader gets them back unscaled.
     let (depth, data) = match image.pixels() {
         crate::Pixels::U8(v) => (BitDepth::Eight, v.clone()),
         crate::Pixels::U16(v) => (BitDepth::Sixteen, v.iter().flat_map(|s| s.to_ne_bytes()).collect()),
@@ -27,12 +26,18 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     (space, depth, data)
 }
 
+/// The colour planes and the alpha plane.
+pub(super) fn image_planes(image: &Image) -> (Vec<Vec<u16>>, Option<Vec<u16>>) {
+    let mut planes = image.planes();
+    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    (planes, alpha)
+}
+
 pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result<Vec<u8>> {
     if image.color() == ColorType::Cmyk {
         return Err(Error::unsupported(CODEC, "lossy encoding of CMYK images"));
     }
-    let mut planes = image.planes();
-    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    let (planes, alpha) = image_planes(image);
     super::jxl_lossy::encode(
         &planes,
         alpha.as_deref(),
@@ -49,8 +54,7 @@ pub(crate) fn encode_lossless_wp(image: &Image, threads: usize) -> Result<Vec<u8
     if image.color() == ColorType::Cmyk {
         return Err(Error::unsupported(CODEC, "CMYK images"));
     }
-    let mut planes = image.planes();
-    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    let (planes, alpha) = image_planes(image);
     super::jxl_lossy::lossless::encode(
         &planes,
         alpha.as_deref(),
@@ -62,6 +66,10 @@ pub(crate) fn encode_lossless_wp(image: &Image, threads: usize) -> Result<Vec<u8
 }
 
 pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
+    // the fast encoder needs two columns and two rows
+    if image.width().min(image.height()) == 1 && image.color() != ColorType::Cmyk {
+        return encode_lossless_wp(image, threads);
+    }
     encode_with_cicp(image, None, threads)
 }
 
@@ -71,12 +79,9 @@ pub(crate) fn encode_cicp(image: &Image, primaries: u8, transfer: u8, threads: u
 }
 
 fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>, threads: usize) -> Result<Vec<u8>> {
-    // 16-bit gray-alpha went through RGBA with the previous encoder, which dropped that alpha; kept so streams stay the same
-    if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
-        return encode_with_cicp(&image.to_color(ColorType::Rgba), cicp, threads);
-    }
     let (space, depth, data) = raw_samples(image);
-    let mut options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth);
+    let mut options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth)
+        .with_bits(image.bits().max(8));
     if let Some((primaries, transfer)) = cicp {
         options = options.with_cicp(primaries, transfer);
     }
@@ -84,33 +89,6 @@ fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>, threads: usize) -> Re
     JxlSimpleEncoder::new(&data, options)
         .threads(threads)
         .encode(&mut out)
-        .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
-    Ok(out)
-}
-
-/// Lossless animation; every frame is converted to the colour type of the first and must share its size and depth.
-pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let color = match first.image.color() {
-        ColorType::GrayAlpha if first.image.bits() > 8 => ColorType::Rgba,
-        c => c,
-    };
-    let (w, h, bits) = (first.image.width(), first.image.height(), first.image.bits());
-    let mut raw = Vec::with_capacity(frames.len());
-    let mut shape = None;
-    for f in frames {
-        if (f.image.width(), f.image.height(), f.image.bits()) != (w, h, bits) {
-            return Err(Error::unsupported(CODEC, "all frames need the same size and bit depth"));
-        }
-        let (space, depth, data) = raw_samples(&f.image.to_color(color));
-        shape = Some((space, depth));
-        raw.push((data, f.delay_ms));
-    }
-    let (space, depth) = shape.ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
-    let options = EncoderOptions::new(w as usize, h as usize, space, depth);
-    let refs: Vec<(&[u8], u32)> = raw.iter().map(|(d, ms)| (d.as_slice(), *ms)).collect();
-    let mut out = Vec::new();
-    JxlSimpleEncoder::encode_animation(options, &refs, u32::from(loops), &mut out)
         .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
     Ok(out)
 }
@@ -209,7 +187,6 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
 /// Keyframes rendered one at a time, so a long animation never holds more than the frame in flight.
 pub(crate) struct Frames {
     stream: FrameStream,
-    options: DecodeOptions,
     index: usize,
     count: usize,
 }
@@ -220,7 +197,6 @@ impl Frames {
         let count = stream.visible_frames().max(1);
         Ok(Self {
             stream,
-            options: *options,
             index: 0,
             count,
         })
@@ -234,16 +210,12 @@ impl Iterator for Frames {
         if self.index >= self.count {
             return None;
         }
-        let index = self.index;
         self.index += 1;
         let result = crate::error::guard(CODEC, || {
             let (image, ticks) = self
                 .stream
                 .next_image()?
                 .ok_or_else(|| Error::corrupt(CODEC, "missing frame"))?;
-            if index == 0 {
-                crate::animation::check_total(self.count, image.native_len() as u64, &self.options)?;
-            }
             Ok(crate::Frame {
                 image,
                 delay_ms: delay_ms(self.stream.header(), ticks),

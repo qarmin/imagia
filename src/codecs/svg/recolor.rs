@@ -55,6 +55,7 @@ fn walk(group: &Group, out: &mut Vec<[u8; 4]>, patterns: &mut Vec<*const super::
                     paint_colors(paint, out, patterns);
                 }
             }
+            Node::Unpainted(_) => {}
         }
     }
 }

@@ -13,6 +13,11 @@ const INVERSE_STEPS: usize = 1 << 14;
 const RGB_OUTPUTS: usize = 3;
 const GRAY_OUTPUTS: usize = 1;
 const D50: [f64; 3] = [0.9642, 1.0, 0.8249];
+/// Offset of the major version in the profile header.
+const MAJOR_VERSION: usize = 8;
+const VERSION_4: u8 = 4;
+/// Black of the reference medium that the perceptual tables of version 4 profiles render to.
+const PERCEPTUAL_BLACK: [f64; 3] = [0.003_36, 0.003_473_1, 0.002_87];
 
 struct InverseCurve(Vec<f64>);
 
@@ -131,7 +136,15 @@ impl Target {
     }
 }
 
+fn is_version_4(icc: &[u8]) -> bool {
+    icc.get(MAJOR_VERSION).is_some_and(|&v| v >= VERSION_4)
+}
+
 fn media_white(icc: &[u8]) -> Result<[f64; 3]> {
+    // version 2 display profiles store the white of the monitor although their colorants are relative to D50
+    if !is_version_4(icc) && icc.get(12..16) == Some(b"mntr") {
+        return Ok(D50);
+    }
     let Some(d) = tag(icc, *b"wtpt")? else {
         return Ok(D50);
     };
@@ -143,16 +156,37 @@ fn media_white(icc: &[u8]) -> Result<[f64; 3]> {
 }
 
 impl Profile {
-    /// The XYZ of the darkest device colour (K only for CMYK); matrix and curve profiles have none.
-    fn black_xyz(&self) -> [f64; 3] {
+    /// The black of the colorimetric tables: for CMYK the ink mix the perceptual output table prints black with (all inks at
+    /// full without that table), zero for matrix and curve profiles.
+    fn colorimetric_black(&self, icc: &[u8]) -> [f64; 3] {
+        let printed = || {
+            B2a::parse(icc, RenderingIntent::Perceptual)
+                .ok()
+                .filter(|table| table.outputs() == CMYK_CHANNELS)
+                .map(|table| table.device_of_xyz([0.0; 3]))
+        };
+        self.darkest(self.cmyk.then(printed).flatten())
+    }
+
+    fn has_reference_black(&self, icc: &[u8]) -> bool {
+        self.lut.is_some() && is_version_4(icc)
+    }
+
+    /// The black of the perceptual and saturation tables.
+    fn perceptual_black(&self, icc: &[u8]) -> [f64; 3] {
+        if self.has_reference_black(icc) {
+            PERCEPTUAL_BLACK
+        } else {
+            self.darkest(None)
+        }
+    }
+
+    fn darkest(&self, inks: Option<[f64; CMYK_CHANNELS]>) -> [f64; 3] {
         let Some(lut) = &self.lut else {
             return [0.0; 3];
         };
-        let mut input = [0.0; CMYK_CHANNELS];
-        if self.cmyk {
-            input[CMYK_CHANNELS - 1] = 1.0;
-        }
-        lut.to_xyz(&input[..lut.inputs()])
+        let full = if self.cmyk { 1.0 } else { 0.0 };
+        lut.to_xyz(&inks.unwrap_or([full; CMYK_CHANNELS])[..lut.inputs()])
     }
 }
 
@@ -190,7 +224,12 @@ impl Adjust {
                     offset: [0.0; 3],
                 }
             }
-            RenderingIntent::RelativeColorimetricBlackPoint => Self::black_point(profile.black_xyz(), [0.0; 3]),
+            RenderingIntent::RelativeColorimetricBlackPoint => {
+                Self::black_point(profile.colorimetric_black(icc), [0.0; 3])
+            }
+            RenderingIntent::Perceptual | RenderingIntent::Saturation if profile.has_reference_black(icc) => {
+                Self::black_point(profile.perceptual_black(icc), [0.0; 3])
+            }
             _ => Self::NONE,
         })
     }
@@ -268,10 +307,22 @@ pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], inten
             }
         }
         RenderingIntent::RelativeColorimetricBlackPoint => Adjust::black_point(
-            profile.black_xyz(),
-            parse_with(to_icc, intent).map_or([0.0; 3], |target| target.black_xyz()),
+            profile.colorimetric_black(from_icc),
+            parse_with(to_icc, intent).map_or([0.0; 3], |target| target.colorimetric_black(to_icc)),
         ),
-        _ => Adjust::NONE,
+        RenderingIntent::Perceptual | RenderingIntent::Saturation => {
+            let target = parse_with(to_icc, intent).ok();
+            let target_has_black = target.as_ref().is_some_and(|t| t.has_reference_black(to_icc));
+            if profile.has_reference_black(from_icc) || target_has_black {
+                Adjust::black_point(
+                    profile.perceptual_black(from_icc),
+                    target.map_or([0.0; 3], |t| t.perceptual_black(to_icc)),
+                )
+            } else {
+                Adjust::NONE
+            }
+        }
+        RenderingIntent::RelativeColorimetric => Adjust::NONE,
     };
     let source = Source {
         profile: &profile,

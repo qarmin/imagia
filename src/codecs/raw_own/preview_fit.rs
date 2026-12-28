@@ -7,7 +7,7 @@
 //! matrix get no estimate.
 
 use super::{RawMosaic, color::Matrix, corrupt};
-use crate::{Result, Scale, codecs::DecodeOptions};
+use crate::{Limits, Result, Scale, codecs::DecodeOptions};
 
 const GRID: usize = 48;
 const MIN_CELLS: usize = 200;
@@ -163,7 +163,7 @@ fn plane_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, aspe
         .collect()
 }
 
-fn preview_cells(jpeg: &[u8], grid_w: usize, grid_h: usize) -> Result<(Cells, f64)> {
+fn preview_cells(jpeg: &[u8], grid_w: usize, grid_h: usize, limits: Limits) -> Result<(Cells, f64)> {
     let (full_w, full_h) = jpeg_size(jpeg).ok_or_else(|| corrupt("preview size"))?;
     let scale = [(Scale::Eighth, 8), (Scale::Quarter, 4), (Scale::Half, 2)]
         .into_iter()
@@ -171,6 +171,7 @@ fn preview_cells(jpeg: &[u8], grid_w: usize, grid_h: usize) -> Result<(Cells, f6
         .map_or(Scale::Full, |(s, _)| s);
     let options = DecodeOptions {
         scale,
+        limits,
         ..DecodeOptions::default()
     };
     let (image, _) = crate::codecs::jpeg::decode(jpeg, &options)?;
@@ -272,6 +273,7 @@ fn paired_cells(
     jpeg: &[u8],
     grid_w: usize,
     min_correlation: f64,
+    limits: Limits,
 ) -> Option<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
     let (w, h) = jpeg_size(jpeg)?;
     let preview_aspect = w as f64 / h as f64;
@@ -283,7 +285,7 @@ fn paired_cells(
         .into_iter()
         .find(|&r| preview_aspect >= aspect(r) * 0.97)?;
     let grid_h = ((grid_w as f64 / preview_aspect).round() as usize).clamp(4, 4 * grid_w);
-    let (preview, _) = preview_cells(jpeg, grid_w, grid_h).ok()?;
+    let (preview, _) = preview_cells(jpeg, grid_w, grid_h, limits).ok()?;
     let camera = mosaic_cells(mosaic, rect, grid_w, grid_h, preview_aspect)?;
     let (c, t): (Vec<[f64; 3]>, Vec<[f64; 3]>) = camera
         .iter()
@@ -295,8 +297,8 @@ fn paired_cells(
 
 /// White balanced camera RGB to linear sRGB, estimated from the embedded JPEG; `None` when the estimate is not
 /// trustworthy.
-pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
-    let (c, t) = paired_cells(mosaic, jpeg, GRID, 0.9)?;
+pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8], limits: Limits) -> Option<Matrix> {
+    let (c, t) = paired_cells(mosaic, jpeg, GRID, 0.9, limits)?;
     if c.len() < MIN_CELLS {
         return None;
     }
@@ -308,9 +310,9 @@ pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
 
 /// Median angle (degrees) between the colours of the sensor data through `matrix` and of the embedded JPEG on a coarse
 /// grid that tolerates a preview with lens corrections; for telling apart Bayer phases the file does not store.
-pub(super) fn colour_error(mosaic: &RawMosaic, jpeg: &[u8], matrix: &Matrix) -> Option<f64> {
+pub(super) fn colour_error(mosaic: &RawMosaic, jpeg: &[u8], matrix: &Matrix, limits: Limits) -> Option<f64> {
     // Only compares two candidates, so a loosely matching thumbnail still helps.
-    let (c, t) = paired_cells(mosaic, jpeg, 12, 0.5)?;
+    let (c, t) = paired_cells(mosaic, jpeg, 12, 0.5, limits)?;
     let mut angles: Vec<f64> = c
         .iter()
         .zip(&t)
@@ -366,6 +368,26 @@ fn brightness_correlation(camera: &[[f64; 3]], target: &[[f64; 3]]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_preview_is_decoded_within_the_limits_of_the_caller() {
+        let picture = crate::Image::from_u8(192, 128, crate::ColorType::Rgb, vec![90; 192 * 128 * 3]).unwrap();
+        let jpeg = picture
+            .encode(crate::Encode::Jpeg {
+                quality: 90,
+                subsampling: crate::Subsampling::S444,
+            })
+            .unwrap();
+        let limits = |max_side| Limits {
+            max_side,
+            ..Limits::default()
+        };
+        preview_cells(&jpeg, GRID, 32, limits(192)).unwrap();
+        assert!(matches!(
+            preview_cells(&jpeg, GRID, 32, limits(191)),
+            Err(crate::Error::LimitExceeded { .. })
+        ));
+    }
 
     #[test]
     fn a_known_matrix_is_recovered_from_chromaticities() {

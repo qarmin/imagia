@@ -96,9 +96,22 @@ jobs:
         run: bash scripts/check_extras_features.sh
       - uses: taiki-e/install-action@nextest
       - name: Run the no_std round trips (libm, hashbrown, spin and cpuid detection instead of std)
-        run: cargo nextest run --cargo-profile release-checked --no-default-features --features jpeg,png,gif,webp,tiff,bmp,qoi --test no_std --no-fail-fast
+        run: cargo nextest run --cargo-profile release-checked --no-default-features --features jpeg,png,gif,webp,tiff,bmp,qoi,jxl,heif --test no_std --no-fail-fast
       - name: Test the libm maths against std
         run: cargo test --no-default-features --features png --lib fmath
+
+  wasm:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Setup rust
+        run: rustup default stable
+      - name: Build every format for WebAssembly and compare its results with the native build
+        run: bash scripts/check_wasm.sh
 
   no-c-dependencies:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

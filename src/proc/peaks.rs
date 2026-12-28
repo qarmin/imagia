@@ -13,8 +13,8 @@ pub struct Peak {
 /// in scan order counts, so every plateau yields one peak.
 fn is_peak(gray: &Gray, x: usize, y: usize, radius: usize) -> bool {
     let v = gray.at(x, y);
-    let (x0, x1) = (x.saturating_sub(radius), (x + radius).min(gray.w - 1));
-    let (y0, y1) = (y.saturating_sub(radius), (y + radius).min(gray.h - 1));
+    let (x0, x1) = (x.saturating_sub(radius), x.saturating_add(radius).min(gray.w - 1));
+    let (y0, y1) = (y.saturating_sub(radius), y.saturating_add(radius).min(gray.h - 1));
     (y0..=y1).all(|ny| {
         (x0..=x1).all(|nx| {
             let n = gray.at(nx, ny);

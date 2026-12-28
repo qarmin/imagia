@@ -54,9 +54,19 @@ pub(crate) fn encode_with_options(
     )
 }
 
-/// Quantisation step in 8-bit sample units for `quality` 0 to 100: 0.5 at 100, doubling every 15 points.
+/// Error a coefficient may bring into the picture at quality 100, in 8-bit sample units: about that of rounding to whole samples.
+const FINEST_STEP: f32 = 1.0;
+/// The start of the search for a size: finer, so that a large size is not left unused.
+const STEP_FOR_SIZE: f32 = 0.5;
+
+/// `step` in 8-bit sample units for samples of `bits`.
+fn scale_step(step: f32, bits: u8) -> f32 {
+    step * 2f32.powi(i32::from(bits) - 8)
+}
+
+/// Quantisation step for `quality` 0 to 100: [`FINEST_STEP`] at 100, doubling every 15 points.
 fn step_for_quality(quality: u8, bits: u8) -> f32 {
-    0.5 * 2f32.powf(f32::from(100 - quality.min(100)) / 15.0) * 2f32.powi(i32::from(bits) - 8)
+    scale_step(FINEST_STEP * 2f32.powf(f32::from(100 - quality.min(100)) / 15.0), bits)
 }
 
 /// Lossless when `quality` is `None`, otherwise the irreversible 9/7 codestream.
@@ -70,6 +80,27 @@ pub(crate) fn encode_quality(
     encode_profile(image, resolutions, codeblock, threads, quality, Profile::default())
 }
 
+/// The irreversible codestream of at most `max_bytes` with the smallest squared error: a fine quantisation, and of every block the coding passes that pay off most.
+pub(crate) fn encode_size(
+    image: &Image,
+    resolutions: u8,
+    codeblock: u8,
+    threads: usize,
+    max_bytes: u64,
+) -> Result<Vec<u8>> {
+    encode_step(
+        image,
+        resolutions,
+        codeblock,
+        threads,
+        Some(scale_step(STEP_FOR_SIZE, image.bits())),
+        Profile {
+            max_bytes: Some(max_bytes),
+            ..Profile::default()
+        },
+    )
+}
+
 /// [`encode_quality`] with the codestream variant (high-throughput block coding, RPCL order) chosen.
 pub(crate) fn encode_profile(
     image: &Image,
@@ -77,6 +108,18 @@ pub(crate) fn encode_profile(
     codeblock: u8,
     threads: usize,
     quality: Option<u8>,
+    profile: Profile,
+) -> Result<Vec<u8>> {
+    let step = quality.map(|q| step_for_quality(q, image.bits()));
+    encode_step(image, resolutions, codeblock, threads, step, profile)
+}
+
+fn encode_step(
+    image: &Image,
+    resolutions: u8,
+    codeblock: u8,
+    threads: usize,
+    step: Option<f32>,
     profile: Profile,
 ) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
@@ -87,7 +130,6 @@ pub(crate) fn encode_profile(
     }
     let cb_exp = codeblock.trailing_zeros() as usize;
     let levels = (u32::from(resolutions.max(1)).min(w.min(h).ilog2() + 1) - 1) as usize;
-    let step = quality.map(|q| step_for_quality(q, image.bits()));
     super::j2k_own::encoder::encode_with(
         &image.planes(),
         w,

@@ -8,10 +8,11 @@ use roxmltree::{Document, Node, NodeId};
 use super::{
     CODEC,
     attr::{
-        AspectRatio, Color as CssColor, LengthUnit, PaintFallback, ViewBox, parse_aspect_ratio, parse_color,
-        parse_transform, parse_transform_origin, parse_view_box as parse_view_box_text,
+        AspectRatio, Color as CssColor, PaintFallback, ViewBox, parse_aspect_ratio, parse_color, parse_transform,
+        parse_transform_origin, parse_view_box as parse_view_box_text,
     },
     css::StyleSheet,
+    pictures::Pictures,
     props::{self, Props},
     raster::{BlendMode, Color, MaskType, Path, Transform},
     refs::Slot,
@@ -22,7 +23,7 @@ use super::{
     units::{Axis, Metrics, Units, Viewport},
     viewbox,
 };
-use crate::{Error, Result};
+use crate::{Error, Limits, Result};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 /// usvg also accepts elements without any namespace.
@@ -101,7 +102,7 @@ impl Scope {
         Units {
             viewport: self.viewport,
             font_size: self.style.font_size,
-            dpi: self.style.dpi,
+            document: self.style.document,
         }
     }
 }
@@ -138,13 +139,14 @@ pub(super) struct Builder<'a> {
     pub fe_images: Vec<NodeId>,
     pub font_set: Option<super::text::SvgFonts>,
     pub font_cache: Option<super::text::FontCache>,
+    pub pictures: Pictures,
 }
 
 /// The size of a document with neither a size nor content, as in resvg.
 const EMPTY_SIZE: f64 = 100.0;
 
-pub(super) fn transform(text: &str) -> Option<Transform> {
-    let t = parse_transform(text)?;
+pub(super) fn transform(text: &str, units: Units) -> Option<Transform> {
+    let t = parse_transform(text, units)?;
     Some(Transform::from_row(
         t.a as f32, t.b as f32, t.c as f32, t.d as f32, t.e as f32, t.f as f32,
     ))
@@ -152,12 +154,11 @@ pub(super) fn transform(text: &str) -> Option<Transform> {
 
 /// `transform` moved to the `transform-origin` (a length, percentage or keyword pair; the z offset is ignored).
 pub(super) fn transform_at_origin(text: Option<&str>, origin: Option<&str>, units: Units) -> Transform {
-    let ts = text.and_then(transform).unwrap_or_default();
-    let Some((x_offset, y_offset)) = origin.and_then(parse_transform_origin) else {
+    let ts = text.and_then(|t| transform(t, units)).unwrap_or_default();
+    let Some((dx, dy)) = origin.and_then(|o| parse_transform_origin(o, units)) else {
         return ts;
     };
-    let dx = units.resolve(x_offset, Axis::X) as f32;
-    let dy = units.resolve(y_offset, Axis::Y) as f32;
+    let (dx, dy) = (dx as f32, dy as f32);
     Transform::from_translate(dx, dy).pre_concat(ts).pre_translate(-dx, -dy)
 }
 
@@ -222,6 +223,7 @@ impl<'a> Builder<'a> {
             fe_images: Vec::new(),
             font_set: None,
             font_cache: None,
+            pictures: Pictures::new(Limits::default().max_bytes),
         }
     }
 
@@ -251,26 +253,23 @@ impl<'a> Builder<'a> {
         props: &Props<'a>,
         metrics: Metrics,
     ) -> (Scope, Option<ViewBox>, Option<f64>, Option<f64>) {
+        let view_box = parse_view_box(root);
         let mut scope = Scope {
             style: Style::new(metrics),
-            viewport: Viewport {
-                width: 100.0,
-                height: 100.0,
-            },
+            viewport: style::UNKNOWN_SIZE,
         };
-        scope.style.apply(props, scope.viewport);
-        let view_box = parse_view_box(root);
-        let intrinsic = |name, axis, boxed: Option<f64>| {
-            let units = Units {
-                viewport: scope.viewport,
-                font_size: scope.style.font_size,
-                dpi: scope.style.dpi,
+        if let Some(v) = view_box {
+            scope.style.document.size = Viewport {
+                width: v.w,
+                height: v.h,
             };
-            match (root.attribute(name).and_then(super::units::parse), boxed) {
-                (Some(l), Some(b)) if l.unit == LengthUnit::Percent => Some(b * l.number / 100.0),
-                (Some(l), _) => Some(units.resolve(l, axis)),
-                (None, b) => b,
-            }
+        }
+        scope.style.apply(props, scope.viewport);
+        let intrinsic = |name, axis, boxed: Option<f64>| {
+            let whole = boxed.unwrap_or(scope.viewport.extent(axis));
+            root.attribute(name)
+                .and_then(|v| scope.units().text_against(v, whole))
+                .or(boxed)
         };
         let width = intrinsic("width", Axis::X, view_box.map(|v| v.w));
         let height = intrinsic("height", Axis::Y, view_box.map(|v| v.h));
@@ -307,6 +306,10 @@ impl<'a> Builder<'a> {
         if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
             return Err(Error::corrupt(CODEC, "no usable size"));
         }
+        let mut style = Style::new(self.metrics);
+        style.document.size = Viewport { width, height };
+        style.apply(&props, style::UNKNOWN_SIZE);
+        scope.style = style;
         scope.viewport = view_box.map_or(Viewport { width, height }, |v| Viewport {
             width: v.w,
             height: v.h,
@@ -318,9 +321,13 @@ impl<'a> Builder<'a> {
         let units = Units {
             viewport: Viewport { width, height },
             font_size: scope.style.font_size,
-            dpi: scope.style.dpi,
+            document: scope.style.document,
         };
-        if props.get("transform").and_then(transform).is_some_and(is_drawable) {
+        if props
+            .get("transform")
+            .and_then(|t| transform(t, units))
+            .is_some_and(is_drawable)
+        {
             let origin = props.get("transform-origin").unwrap_or(ROOT_TRANSFORM_ORIGIN);
             group.transform = transform_at_origin(props.get("transform"), Some(origin), units);
         }
@@ -349,7 +356,7 @@ impl<'a> Builder<'a> {
                 &group,
                 TransformBox::parse(props.get("transform-box")),
                 props.get("transform"),
-                props.get("transform-origin"),
+                Some(props.get("transform-origin").unwrap_or(ROOT_TRANSFORM_ORIGIN)),
                 units,
             )
             .filter(|ts| is_drawable(*ts))
@@ -364,6 +371,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        self.pictures.budget.check()?;
         Ok(tree::Tree {
             width,
             height,
@@ -435,8 +443,17 @@ impl<'a> Builder<'a> {
         result
     }
 
-    /// Applies the per-call limits of the options, which may only lower the built-in ones.
-    pub(super) fn apply_limits(&mut self, options: &super::options::SvgOptions) {
+    /// Lets an embedded document use up the limits of this one: it starts with what is left here.
+    pub(super) fn share_limits(&mut self, inner: &mut Builder<'_>) {
+        core::mem::swap(&mut self.pictures.budget, &mut inner.pictures.budget);
+        core::mem::swap(&mut self.elements_left, &mut inner.elements_left);
+        core::mem::swap(&mut self.segments_left, &mut inner.segments_left);
+        core::mem::swap(&mut self.text_chars_left, &mut inner.text_chars_left);
+    }
+
+    /// Applies the per-call limits of the options; those of [`super::options::SvgOptions`] may only lower the built-in ones.
+    pub(super) fn apply_limits(&mut self, options: &super::options::SvgOptions, limits: Limits) {
+        self.pictures = Pictures::new(limits.max_bytes);
         if let Some(max) = options.max_elements.filter(|m| *m < self.max_elements) {
             self.max_elements = max;
             self.elements_left = max;
@@ -496,16 +513,6 @@ impl<'a> Builder<'a> {
             }
             _ => {}
         }
-        if !self.in_clip && props.get("filter").is_some() && !self.cycle_cuts().contains(&(node.id(), Slot::Filter)) {
-            let bbox = super::render::object_bbox(&group.children);
-            match self.filters(&props, &scope, bbox) {
-                Some(filters) => group.filters = filters,
-                None => return Ok(()),
-            }
-        }
-        if group.children.is_empty() && group.filters.is_empty() {
-            return Ok(());
-        }
         if tag != Tag::Symbol
             && let Some(ts) = transform_box::transform_in_box(
                 &group,
@@ -517,6 +524,22 @@ impl<'a> Builder<'a> {
             && is_drawable(ts)
         {
             group.transform = ts;
+        }
+        // `x` and `y` of a `use` belong to its own transform, so its clip path, mask and filter move with them
+        if tag == Tag::Use
+            && let [tree::Node::Group(content)] = group.children.as_mut_slice()
+        {
+            group.transform = group.transform.pre_concat(core::mem::take(&mut content.transform));
+        }
+        if !self.in_clip && props.get("filter").is_some() && !self.cycle_cuts().contains(&(node.id(), Slot::Filter)) {
+            let bbox = super::render::object_bbox(&group.children);
+            match self.filters(&props, &scope, bbox) {
+                Some(filters) => group.filters = filters,
+                None => return Ok(()),
+            }
+        }
+        if group.children.is_empty() && group.filters.is_empty() {
+            return Ok(());
         }
         self.effects(node, &mut group, &props, &scope)?;
         out.push(tree::Node::Group(group));
@@ -566,7 +589,7 @@ impl<'a> Builder<'a> {
                     .iter()
                     .filter_map(|n| match n {
                         tree::Node::Path(p) => p.stroke.as_ref().map(|s| s.width / 2.0),
-                        tree::Node::Group(_) => None,
+                        tree::Node::Group(_) | tree::Node::Unpainted(_) => None,
                     })
                     .fold(0.0, f32::max);
                 super::render::object_bbox(&group.children)
@@ -584,7 +607,7 @@ impl<'a> Builder<'a> {
             )));
         };
         let (path, rule) = super::css_shape::parse(value, bbox, scope.units())?;
-        Some(Arc::new(super::viewbox::clip_of_path(Some(path), rule)))
+        Some(Arc::new(super::viewbox::clip_of_path(path, rule)))
     }
 
     fn use_element(&mut self, node: Node<'a, 'a>, scope: &Scope, out: &mut Vec<tree::Node>) -> Result<()> {
@@ -734,6 +757,8 @@ impl<'a> Builder<'a> {
         if markers.is_empty() {
             if fill.is_some() || stroke.is_some() || style.pointer.hit(style.visible, 0.0).needs_geometry() {
                 out.push(node_for(path, fill, stroke));
+            } else {
+                out.extend(path.compute_tight_bounds().map(tree::Node::Unpainted));
             }
             return Ok(());
         }

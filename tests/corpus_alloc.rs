@@ -50,6 +50,15 @@ const LIMITS: Limits = Limits {
     max_bytes: 1 << 24,
 };
 
+type Reader = fn(Decode<'_>);
+const READERS: [(&str, Reader); 5] = [
+    ("run", |decode| drop(decode.run())),
+    ("strict", |decode| drop(decode.strict(true).run())),
+    ("partial", |decode| drop(decode.partial(true).run())),
+    ("frames", |decode| drop(decode.partial(true).frames())),
+    ("float", |decode| drop(decode.run_float())),
+];
+
 #[test]
 fn huge_header_values_do_not_allocate_beyond_the_limits() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
@@ -85,15 +94,17 @@ fn huge_header_values_do_not_allocate_beyond_the_limits() {
                         *slot = b;
                     }
                 }
-                LARGEST.store(0, Ordering::Relaxed);
-                let _ = Decode::new(&data).format(format).limits(LIMITS).run();
-                let largest = LARGEST.load(Ordering::Relaxed);
-                runs += 1;
-                if largest > allowed {
-                    problems.push(format!(
-                        "{path} byte {at} pattern {pattern:02x?}: {} MiB",
-                        largest >> 20
-                    ));
+                for (name, read) in READERS {
+                    LARGEST.store(0, Ordering::Relaxed);
+                    read(Decode::new(&data).format(format).limits(LIMITS));
+                    let largest = LARGEST.load(Ordering::Relaxed);
+                    runs += 1;
+                    if largest > allowed {
+                        problems.push(format!(
+                            "{path} byte {at} pattern {pattern:02x?} {name}: {} MiB",
+                            largest >> 20
+                        ));
+                    }
                 }
             }
         }

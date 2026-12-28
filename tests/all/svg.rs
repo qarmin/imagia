@@ -984,3 +984,33 @@ fn mask_mode_is_css_only_and_takes_the_first_item() {
     assert_pixel(&render(&svg("style=\"mask-mode:alpha, bogus\"")), 5, 5, [0, 0, 0, 0]);
     assert_pixel(&render(&svg("mask-mode=\"alpha\"")), 5, 5, [0, 0, 0, 0]);
 }
+
+#[test]
+fn a_shape_without_paint_counts_for_the_bounding_box() {
+    let filtered = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><filter id="f" x="0" y="0" width="1" height="1"><feFlood flood-color="red"/></filter><rect x="10" y="10" width="20" height="20" fill="none" filter="url(#f)"/></svg>"#,
+    );
+    assert_pixel(&filtered, 20, 20, RED);
+    assert_pixel(&filtered, 5, 20, CLEAR);
+    let clipped = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="0.5" height="1"/></clipPath><g clip-path="url(#c)"><rect width="10" height="40" fill="red"/><rect width="40" height="40" fill="none"/></g></svg>"#,
+    );
+    assert_pixel(&clipped, 8, 20, RED);
+    let tree = Decode::new(br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path id="frame" d="M0 0h24v24H0z" fill="none"/><path d="M4 4h8v8H4z"/></svg>"#)
+        .svg_tree()
+        .unwrap();
+    let drawn = tree.drawing_box().unwrap();
+    assert_eq!((drawn.x, drawn.y, drawn.width, drawn.height), (4.0, 4.0, 8.0, 8.0));
+    assert!(tree.elements().is_empty());
+}
+
+#[test]
+fn effects_of_a_use_move_with_its_position() {
+    let image = render(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><clipPath id="c"><rect width="10" height="10"/></clipPath><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="10" height="10"><rect width="40" height="40" fill="white"/></mask><rect id="r" width="20" height="20" fill="red"/><use href="#r" x="20" y="0" clip-path="url(#c)"/><use href="#r" x="0" y="20" mask="url(#m)"/></svg>"##,
+    );
+    assert_pixel(&image, 25, 5, RED);
+    assert_pixel(&image, 35, 5, CLEAR);
+    assert_pixel(&image, 5, 25, RED);
+    assert_pixel(&image, 5, 35, CLEAR);
+}

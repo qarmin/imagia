@@ -1,7 +1,8 @@
 //! `transform`, `transform-origin`, `viewBox` and `preserveAspectRatio`.
 
 use super::{
-    length::{Length, LengthUnit},
+    super::units::{Axis, Units},
+    length::{Length, LengthUnit, Measure},
     scan::Scanner,
 };
 
@@ -41,7 +42,7 @@ impl TransformMatrix {
     }
 }
 
-fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
+fn transform_item(s: &mut Scanner, units: Units, ts: &mut TransformMatrix) -> Option<()> {
     let name = s.take_while(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
     s.skip_spaces();
     s.expect(b'(')?;
@@ -54,19 +55,46 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
             TransformMatrix::new(v[0], v[1], v[2], v[3], v[4], v[5])
         }
         "translate" => {
-            let x = s.list_px()?;
+            let x = units.next(s, Axis::X)?;
             s.skip_spaces();
-            let y = if s.peek() == Some(b')') { 0.0 } else { s.list_px()? };
+            let y = if s.peek() == Some(b')') {
+                0.0
+            } else {
+                units.next(s, Axis::Y)?
+            };
             TransformMatrix::new(1.0, 0.0, 0.0, 1.0, x, y)
         }
-        "translateX" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, s.list_px()?, 0.0),
-        "translateY" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, 0.0, s.list_px()?),
-        "scaleX" => TransformMatrix::new(s.list_number()?, 0.0, 0.0, 1.0, 0.0, 0.0),
-        "scaleY" => TransformMatrix::new(1.0, 0.0, 0.0, s.list_number()?, 0.0, 0.0),
+        "translate3d" => {
+            let (x, y) = (units.next(s, Axis::X)?, units.next(s, Axis::Y)?);
+            units.next(s, Axis::Diagonal)?;
+            TransformMatrix::new(1.0, 0.0, 0.0, 1.0, x, y)
+        }
+        "translateZ" => {
+            units.next(s, Axis::Diagonal)?;
+            TransformMatrix::IDENTITY
+        }
+        "scale3d" => {
+            let (x, y) = (s.list_number_or_percent()?, s.list_number_or_percent()?);
+            s.list_number_or_percent()?;
+            TransformMatrix::new(x, 0.0, 0.0, y, 0.0, 0.0)
+        }
+        "scaleZ" => {
+            s.list_number_or_percent()?;
+            TransformMatrix::IDENTITY
+        }
+        "rotateZ" => TransformMatrix::rotation(s.list_angle_degrees()?),
+        "translateX" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, units.next(s, Axis::X)?, 0.0),
+        "translateY" => TransformMatrix::new(1.0, 0.0, 0.0, 1.0, 0.0, units.next(s, Axis::Y)?),
+        "scaleX" => TransformMatrix::new(s.list_number_or_percent()?, 0.0, 0.0, 1.0, 0.0, 0.0),
+        "scaleY" => TransformMatrix::new(1.0, 0.0, 0.0, s.list_number_or_percent()?, 0.0, 0.0),
         "scale" => {
-            let x = s.list_number()?;
+            let x = s.list_number_or_percent()?;
             s.skip_spaces();
-            let y = if s.peek() == Some(b')') { x } else { s.list_number()? };
+            let y = if s.peek() == Some(b')') {
+                x
+            } else {
+                s.list_number_or_percent()?
+            };
             TransformMatrix::new(x, 0.0, 0.0, y, 0.0, 0.0)
         }
         "rotate" => {
@@ -103,8 +131,8 @@ fn transform_item(s: &mut Scanner, ts: &mut TransformMatrix) -> Option<()> {
     Some(())
 }
 
-/// `None` when any item of the list is invalid; an empty list is the identity.
-pub(crate) fn parse_transform(text: &str) -> Option<TransformMatrix> {
+/// `None` when any item of the list is invalid; an empty list is the identity. Percentages refer to the viewport of `units`.
+pub(crate) fn parse_transform(text: &str, units: Units) -> Option<TransformMatrix> {
     let mut s = Scanner::new(text);
     let mut ts = TransformMatrix::IDENTITY;
     loop {
@@ -112,7 +140,7 @@ pub(crate) fn parse_transform(text: &str) -> Option<TransformMatrix> {
         if s.at_end() {
             return Some(ts);
         }
-        transform_item(&mut s, &mut ts)?;
+        transform_item(&mut s, units, &mut ts)?;
     }
 }
 
@@ -153,33 +181,39 @@ impl Keyword {
 }
 
 #[derive(Clone, Copy)]
-enum Position {
-    Length(Length),
+enum Position<'a> {
+    Measure(Measure<'a>),
     Keyword(Keyword),
 }
 
-impl Position {
+impl Position<'_> {
     fn horizontal(self) -> bool {
-        matches!(self, Self::Length(_)) || matches!(self, Self::Keyword(k) if k.horizontal())
+        match self {
+            Self::Measure(_) => true,
+            Self::Keyword(k) => k.horizontal(),
+        }
     }
 
     fn vertical(self) -> bool {
-        matches!(self, Self::Length(_)) || matches!(self, Self::Keyword(k) if k.vertical())
+        match self {
+            Self::Measure(_) => true,
+            Self::Keyword(k) => k.vertical(),
+        }
     }
 
     fn is_centre_or_length(self) -> bool {
-        matches!(self, Self::Length(_) | Self::Keyword(Keyword::Center))
+        matches!(self, Self::Measure(_) | Self::Keyword(Keyword::Center))
     }
 
-    fn length(self) -> Length {
+    fn resolve(self, units: Units, axis: Axis) -> Option<f64> {
         match self {
-            Self::Length(l) => l,
-            Self::Keyword(k) => k.length(),
+            Self::Measure(m) => units.measure(m, axis),
+            Self::Keyword(k) => Some(units.resolve(k.length(), axis)),
         }
     }
 }
 
-fn position(s: &mut Scanner) -> Option<Position> {
+fn position<'a>(s: &mut Scanner<'a>) -> Option<Position<'a>> {
     s.skip_spaces();
     for (name, keyword) in KEYWORDS {
         if s.starts_with(name) {
@@ -187,11 +221,11 @@ fn position(s: &mut Scanner) -> Option<Position> {
             return Some(Position::Keyword(keyword));
         }
     }
-    s.length().map(Position::Length)
+    s.measure().map(Position::Measure)
 }
 
-/// The horizontal and vertical offsets of `transform-origin` (the z offset is validated and dropped).
-pub(crate) fn parse_transform_origin(text: &str) -> Option<(Length, Length)> {
+/// The horizontal and vertical offsets of `transform-origin` in user units (the z offset is validated and dropped).
+pub(crate) fn parse_transform_origin(text: &str, units: Units) -> Option<(f64, f64)> {
     let mut s = Scanner::new(text);
     s.skip_spaces();
     if s.at_end() {
@@ -214,13 +248,14 @@ pub(crate) fn parse_transform_origin(text: &str) -> Option<(Length, Length)> {
     if !s.at_end() {
         return None;
     }
-    let centre = Keyword::Center.length();
+    let at = |x: Position, y: Position| Some((x.resolve(units, Axis::X)?, y.resolve(units, Axis::Y)?));
+    let centre = Position::Keyword(Keyword::Center);
     let Some(second) = second else {
-        return Some(if first.horizontal() {
-            (first.length(), centre)
+        return if first.horizontal() {
+            at(first, centre)
         } else {
-            (centre, first.length())
-        });
+            at(centre, first)
+        };
     };
     if third.is_some_and(|z| z.unit == LengthUnit::Percent) {
         return None;
@@ -228,9 +263,9 @@ pub(crate) fn parse_transform_origin(text: &str) -> Option<(Length, Length)> {
     let neutral = first.is_centre_or_length() && second.is_centre_or_length();
     let in_order = first.horizontal() && second.vertical();
     if neutral || in_order {
-        Some((first.length(), second.length()))
+        at(first, second)
     } else if first.vertical() && second.horizontal() {
-        Some((second.length(), first.length()))
+        at(second, first)
     } else {
         None
     }

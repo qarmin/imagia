@@ -80,14 +80,14 @@ fn png(bytes: &[u8]) -> Option<usize> {
             b"fcTL" => frame_control_seen = true,
             b"IDAT" => {
                 return match animation_frames {
-                    None => Some(1),
+                    None | Some(0) => Some(1),
                     Some(n) if frame_control_seen => Some(n),
                     Some(_) => None,
                 };
             }
             _ => {}
         }
-        pos += len.checked_add(PNG_CHUNK_OVERHEAD)?;
+        pos = pos.checked_add(len)?.checked_add(PNG_CHUNK_OVERHEAD)?;
     }
 }
 
@@ -102,11 +102,32 @@ fn webp(bytes: &[u8]) -> Option<usize> {
             b"VP8 " | b"VP8L" => other_images += 1,
             _ => {}
         }
-        pos += RIFF_CHUNK_HEADER_LEN + len + (len & 1);
+        // a length near u32::MAX would wrap back into the file on 32-bit targets
+        pos = pos
+            .saturating_add(len)
+            .saturating_add(RIFF_CHUNK_HEADER_LEN + (len & 1))
+            .min(bytes.len());
     }
     match (frames, other_images) {
         (0, 1) => Some(1),
         (n, 0) if n > 0 => Some(n),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lengths that lead back to the chunk itself when the position wraps at 32 bits.
+    #[test]
+    fn a_chunk_length_near_the_largest_ends_the_walk() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&0u32.wrapping_sub(PNG_CHUNK_OVERHEAD as u32).to_be_bytes());
+        png.extend_from_slice(b"abCd\0\0\0\0");
+        assert_eq!(quick_frame_count(Format::Png, &png), None);
+        let mut webp = b"RIFF\x10\0\0\0WEBPVP8 ".to_vec();
+        webp.extend_from_slice(&0u32.wrapping_sub(RIFF_CHUNK_HEADER_LEN as u32).to_le_bytes());
+        assert_eq!(quick_frame_count(Format::Webp, &webp), Some(1));
     }
 }

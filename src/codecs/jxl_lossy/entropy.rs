@@ -5,11 +5,13 @@ use alloc::collections::BinaryHeap;
 use super::{
     ans_enc::{self, Table},
     bits::BitSink,
+    cluster::{Group, cluster, merged},
 };
+use crate::prelude::*;
 
 const SPLIT: u32 = 4;
 const MSB: u32 = 2;
-const MAX_LEN: u8 = 15;
+pub(super) const MAX_LEN: u8 = 15;
 
 /// Token, number of extra bits and their value for `v` under the hybrid configuration.
 pub(crate) fn hybrid(v: u32) -> (u32, u32, u32) {
@@ -21,6 +23,15 @@ pub(crate) fn hybrid(v: u32) -> (u32, u32, u32) {
     let high = (v >> extra) & ((1 << MSB) - 1);
     let token = (1 << SPLIT) + ((extra - (SPLIT - MSB)) << MSB) + high;
     (token, extra, v & ((1 << extra) - 1))
+}
+
+/// Number of extra bits that follow `token`.
+pub(super) fn extra_bits_of(token: u32) -> u32 {
+    if token < 1 << SPLIT {
+        0
+    } else {
+        (SPLIT - MSB) + ((token - (1 << SPLIT)) >> MSB)
+    }
 }
 
 pub(crate) fn pack_signed(v: i32) -> u32 {
@@ -36,7 +47,7 @@ fn bits_for(x: u32) -> u32 {
 }
 
 /// Huffman code lengths for `counts` (0 for absent symbols), at most `MAX_LEN` bits.
-fn code_lengths(counts: &[u64], max_len: u8) -> Vec<u8> {
+pub(super) fn code_lengths(counts: &[u64], max_len: u8) -> Vec<u8> {
     let used: Vec<usize> = (0..counts.len()).filter(|&i| counts[i] > 0).collect();
     let mut lengths = vec![0u8; counts.len()];
     match used.len() {
@@ -126,59 +137,22 @@ pub(crate) struct Coder {
     tables: Vec<Table>,
 }
 
-fn entropy_bits(counts: &[u64]) -> f64 {
-    let total: u64 = counts.iter().sum();
-    let t = total as f64;
-    counts
-        .iter()
-        .filter(|&&c| c > 0)
-        .map(|&c| -(c as f64) * (c as f64 / t).log2())
-        .sum()
-}
-
-fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
-    let n = a.len().max(b.len());
-    (0..n)
-        .map(|i| a.get(i).copied().unwrap_or(0) + b.get(i).copied().unwrap_or(0))
-        .collect()
-}
-
-/// Approximate size in bits of a cluster: its symbols plus the description of its code.
-fn cluster_cost(counts: &[u64], ans: bool) -> f64 {
-    let symbols = counts.iter().filter(|&&c| c > 0).count();
-    let payload = if symbols <= 1 {
-        0.0
-    } else if ans {
-        entropy_bits(counts)
-    } else {
-        let lengths = code_lengths(counts, MAX_LEN);
-        counts
-            .iter()
-            .zip(&lengths)
-            .map(|(&c, &l)| c as f64 * f64::from(l))
-            .sum()
-    };
-    payload + 14.0 + 4.5 * symbols as f64
-}
-
-const MAX_CLUSTERS: usize = 255;
-
-struct Pair(f64, usize, usize);
-
-impl PartialEq for Pair {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
+/// Adds the (context, value) pairs of `stream` to the histograms of their contexts.
+pub(crate) fn count_tokens(histograms: &mut [Vec<u64>], stream: &[(u32, u32)]) {
+    for &(ctx, value) in stream {
+        let token = hybrid(value).0 as usize;
+        let h = &mut histograms[ctx as usize];
+        if h.len() <= token {
+            h.resize(token + 1, 0);
+        }
+        h[token] += 1;
     }
 }
-impl Eq for Pair {}
-impl PartialOrd for Pair {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for Pair {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        other.0.total_cmp(&self.0)
+
+/// Adds the counts of `other` to `histograms`.
+pub(crate) fn add_histograms(histograms: &mut [Vec<u64>], other: &[Vec<u64>]) {
+    for (h, o) in histograms.iter_mut().zip(other) {
+        *h = merged(h, o);
     }
 }
 
@@ -194,58 +168,19 @@ impl Coder {
     }
 
     fn build_with<'a>(num_contexts: usize, streams: impl IntoIterator<Item = &'a [(u32, u32)]>, ans: bool) -> Self {
-        let mut hist: Vec<Vec<u64>> = vec![Vec::new(); num_contexts];
+        let mut histograms = vec![Vec::new(); num_contexts];
         for stream in streams {
-            for &(ctx, value) in stream {
-                let token = hybrid(value).0 as usize;
-                let h = &mut hist[ctx as usize];
-                if h.len() <= token {
-                    h.resize(token + 1, 0);
-                }
-                h[token] += 1;
-            }
+            count_tokens(&mut histograms, stream);
         }
-        let used: Vec<usize> = (0..num_contexts).filter(|&c| !hist[c].is_empty()).collect();
-        let mut groups: Vec<(Vec<u64>, Vec<usize>)> = used.iter().map(|&c| (hist[c].clone(), vec![c])).collect();
-        if groups.is_empty() {
-            groups.push((vec![1], Vec::new()));
-        }
-        let mut slots: Vec<Option<(Vec<u64>, Vec<usize>)>> = groups.into_iter().map(Some).collect();
-        let mut alive = slots.len();
-        let mut heap = BinaryHeap::new();
-        let delta_of = |slots: &[Option<(Vec<u64>, Vec<usize>)>], i: usize, j: usize| {
-            let (a, b) = (slots[i].as_ref().expect("alive"), slots[j].as_ref().expect("alive"));
-            cluster_cost(&merged(&a.0, &b.0), ans) - cluster_cost(&a.0, ans) - cluster_cost(&b.0, ans)
-        };
-        for i in 0..slots.len() {
-            for j in i + 1..slots.len() {
-                heap.push(Pair(delta_of(&slots, i, j), i, j));
-            }
-        }
-        while alive > 1 {
-            let Some(Pair(delta, i, j)) = heap.pop() else { break };
-            if slots[i].is_none() || slots[j].is_none() {
-                continue;
-            }
-            if delta >= 0.0 && alive <= MAX_CLUSTERS {
-                break;
-            }
-            let (ca, xa) = slots[i].take().expect("alive");
-            let (cb, xb) = slots[j].take().expect("alive");
-            slots.push(Some((merged(&ca, &cb), xa.into_iter().chain(xb).collect())));
-            alive -= 1;
-            let k = slots.len() - 1;
-            for other in 0..k {
-                if slots[other].is_some() {
-                    heap.push(Pair(delta_of(&slots, other, k), other, k));
-                }
-            }
-        }
-        let mut groups: Vec<(Vec<u64>, Vec<usize>)> = slots.into_iter().flatten().collect();
-        groups.sort_by_key(|(_, contexts)| contexts.iter().copied().min());
-        let mut map = vec![0u8; num_contexts];
+        Self::from_histograms(&histograms, ans)
+    }
+
+    /// The code for tokens counted per context by [`count_tokens`].
+    pub(crate) fn from_histograms(hist: &[Vec<u64>], ans: bool) -> Self {
+        let groups = cluster(hist, ans);
+        let mut map = vec![0u8; hist.len()];
         let mut clusters = Vec::new();
-        for (k, (counts, contexts)) in groups.into_iter().enumerate() {
+        for (k, Group { counts, contexts, .. }) in groups.into_iter().enumerate() {
             for c in contexts {
                 map[c] = k as u8;
             }
@@ -373,7 +308,7 @@ pub(crate) fn write_cluster_map(out: &mut BitSink, map: &[u8], clusters: usize) 
     }
     let use_mtf = with_mtf.bit_len() < without.bit_len();
     out.flag(use_mtf);
-    out.append_bits(if use_mtf { with_mtf } else { without });
+    out.append_bits(if use_mtf { &with_mtf } else { &without });
 }
 
 const CL_ORDER: [usize; 18] = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15];

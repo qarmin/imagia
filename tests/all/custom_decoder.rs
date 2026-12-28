@@ -208,6 +208,14 @@ fn info_frame_count_frames_and_float_reach_registered_decoders() {
     assert_eq!(imagia::decode_float(file).unwrap().data(), [123.5]);
     let frames = Decode::new(file).frames().unwrap();
     assert_eq!((frames.len(), frames[0].delay_ms), (3, 40));
+    let iterated: Vec<_> = Decode::new(file).frame_iter().unwrap().map(Result::unwrap).collect();
+    assert_eq!(iterated, frames);
+    let mut buffer = Vec::new();
+    assert_eq!(Decode::new(file).run_into(&mut buffer).unwrap(), info);
+    assert_eq!(buffer, [7; 6]);
+    let rgba = Decode::new(file).run_rgba_into(&mut buffer).unwrap();
+    assert_eq!((rgba.format, rgba.channels), (imagia::Format::Custom, 4));
+    assert_eq!(buffer, [7, 7, 7, 255].repeat(6));
     imagia::unregister_decoder("pages-test");
 }
 

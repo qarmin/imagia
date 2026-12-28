@@ -1,4 +1,7 @@
-use crate::codecs::heif::error::{Error, Result};
+use crate::{
+    codecs::heif::error::{Error, Result},
+    prelude::*,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChromaFormat {

@@ -60,7 +60,7 @@ fn path_points(node: Node, doc: &Document) -> Option<Vec<Point>> {
         (n.len() == 2).then(|| Point::new(n[0] as f32, n[1] as f32))
     };
     if let Some(values) = node.attribute("values") {
-        return values.split(';').map(pair).collect();
+        return super::value::list(values).into_iter().map(pair).collect();
     }
     let to = pair(node.attribute("to").or_else(|| node.attribute("by"))?)?;
     let from = node.attribute("from").and_then(pair).unwrap_or(Point::new(0.0, 0.0));
@@ -68,9 +68,9 @@ fn path_points(node: Node, doc: &Document) -> Option<Vec<Point>> {
 }
 
 fn list(node: Node, name: &str) -> Option<Vec<f64>> {
-    node.attribute(name)?
-        .split(';')
-        .map(|v| v.trim().parse::<f64>().ok())
+    super::value::list(node.attribute(name)?)
+        .into_iter()
+        .map(|v| v.parse::<f64>().ok())
         .collect()
 }
 

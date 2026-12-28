@@ -1,6 +1,8 @@
 //! `@media` and `@supports` blocks of a style sheet: the CSS parser skips them, so the text of the blocks that apply is
 //! handed over as plain rules.
 
+use super::css::Stream;
+
 const MEDIA_RULE: &str = "@media";
 const SUPPORTS_RULE: &str = "@supports";
 const NOT_OPERATOR: &str = "not";
@@ -27,62 +29,73 @@ impl ConditionalRule {
             Self::Supports => supports_matches(condition),
         }
     }
+
+    fn at(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|rule| {
+            text.get(..rule.keyword().len())
+                .is_some_and(|word| word.eq_ignore_ascii_case(rule.keyword()))
+        })
+    }
 }
 
-fn next_rule(css: &str) -> Option<(usize, ConditionalRule)> {
-    ConditionalRule::ALL
-        .into_iter()
-        .filter_map(|rule| css.find(rule.keyword()).map(|at| (at, rule)))
-        .min_by_key(|(at, _)| *at)
+/// Moves to the next conditional rule outside comments and strings.
+fn next_rule(s: &mut Stream) -> Option<ConditionalRule> {
+    while let Ok(byte) = s.curr_byte() {
+        if byte == b'@'
+            && let Some(rule) = ConditionalRule::at(s.slice_tail())
+        {
+            return Some(rule);
+        }
+        s.skip_unit();
+    }
+    None
 }
-const SCREEN_TYPES: [&str; 2] = ["all", "screen"];
-const LIGHT_SCHEME_FEATURE: &str = "prefers-color-scheme:light";
+
+/// Style sheets nest no deeper in practice.
+const MAX_NESTING: u32 = 32;
 
 /// The parts of `css` that apply to a screen, in order: everything outside `@media`, plus the content of the
 /// `@media` blocks whose query matches.
 pub(super) fn applicable(css: &str) -> Vec<&str> {
     let mut parts = Vec::new();
-    let mut plain_from = 0;
-    while let Some((at, rule)) = next_rule(slice(css, plain_from..)) {
-        let start = plain_from + at;
-        let query_from = start + rule.keyword().len();
-        let after = slice(css, query_from..);
-        let Some(open) = after.find('{') else { break };
-        let body_start = query_from + open + 1;
-        let Some(len) = block_len(slice(css, body_start..)) else {
-            break;
-        };
-        parts.push(slice(css, plain_from..start));
-        if rule.applies(slice(after, ..open)) {
-            parts.extend(applicable(slice(css, body_start..body_start + len)));
-        }
-        plain_from = body_start + len + 1;
-    }
-    parts.push(slice(css, plain_from..));
+    collect_applicable(css, 0, &mut parts);
     parts
 }
 
-fn slice<R: core::slice::SliceIndex<str, Output = str>>(text: &str, range: R) -> &str {
-    text.get(range).unwrap_or_default()
+fn collect_applicable<'a>(css: &'a str, nesting: u32, parts: &mut Vec<&'a str>) {
+    let mut s = Stream::from(css);
+    let mut plain_from = 0;
+    while let Some(rule) = next_rule(&mut s) {
+        let start = s.pos();
+        s.advance(rule.keyword().len());
+        let query_from = s.pos();
+        s.skip_to(b"{;");
+        let query = s.slice_range(query_from, s.pos());
+        if s.curr_byte() != Ok(b'{') {
+            continue;
+        }
+        s.advance(1);
+        let body_from = s.pos();
+        s.skip_to(&[]);
+        if s.at_end() {
+            break;
+        }
+        parts.push(s.slice_range(plain_from, start));
+        if nesting < MAX_NESTING && rule.applies(query) {
+            collect_applicable(s.slice_range(body_from, s.pos()), nesting + 1, parts);
+        }
+        s.advance(1);
+        plain_from = s.pos();
+    }
+    parts.push(s.slice_range(plain_from, css.len()));
 }
 
-/// Length of a block body up to its closing brace (`None` when it is not closed).
-fn block_len(body: &str) -> Option<usize> {
-    let mut depth = 1usize;
-    for (i, c) in body.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
+const SCREEN_TYPES: [&str; 2] = ["all", "screen"];
+/// Media features and the value they have here.
+const PREFERENCES: [(&str, &str); 2] = [
+    ("prefers-color-scheme", "light"),
+    ("prefers-reduced-motion", "no-preference"),
+];
 
 /// Declarations and `selector()` tests are taken as supported, only `not` is evaluated: whether a browser knows a
 /// property is not tracked.
@@ -94,30 +107,41 @@ fn supports_matches(condition: &str) -> bool {
     !negated
 }
 
-fn query_matches(query: &str) -> bool {
+pub(super) fn query_matches(query: &str) -> bool {
     let lowered = query.to_ascii_lowercase();
-    lowered.is_empty() || lowered.split(',').any(alternative_matches)
+    lowered.trim().is_empty() || lowered.split(',').any(|q| alternative_matches(q) == Some(true))
 }
 
-fn alternative_matches(alternative: &str) -> bool {
-    let alternative = alternative.trim();
-    let alternative = alternative.strip_prefix("only ").unwrap_or(alternative).trim_start();
-    let mut conditions = alternative.split(" and ").map(str::trim);
-    let Some(first) = conditions.next() else {
-        return true;
+/// `None` when the result hangs on a feature that is not evaluated.
+fn alternative_matches(alternative: &str) -> Option<bool> {
+    let words = alternative.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    let (negated, rest) = match words.strip_prefix(NOT_OPERATOR) {
+        Some(rest) if rest.starts_with([' ', '(']) => (true, rest.trim_start()),
+        _ => (false, words.strip_prefix("only ").unwrap_or(&words)),
     };
-    let first_ok = if first.starts_with('(') {
-        feature_matches(first)
-    } else {
-        SCREEN_TYPES.contains(&first)
-    };
-    first_ok && conditions.all(feature_matches)
+    let mut result = Some(true);
+    for (i, condition) in rest.split(" and ").enumerate() {
+        let holds = if i > 0 || condition.starts_with('(') {
+            feature_matches(condition)
+        } else {
+            Some(SCREEN_TYPES.contains(&condition))
+        };
+        result = match (result, holds) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), Some(true)) => Some(true),
+            _ => None,
+        };
+    }
+    result.map(|matches| matches != negated)
 }
 
-fn feature_matches(feature: &str) -> bool {
+fn feature_matches(feature: &str) -> Option<bool> {
     let compact: String = feature.chars().filter(|c| !c.is_whitespace()).collect();
-    let inner = compact.trim_start_matches('(').trim_end_matches(')');
-    inner == LIGHT_SCHEME_FEATURE
+    let (name, value) = compact.trim_matches(['(', ')']).split_once(':')?;
+    PREFERENCES
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, preferred)| *preferred == value)
 }
 
 #[cfg(test)]

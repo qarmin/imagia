@@ -28,14 +28,14 @@ pub fn harris_corners_parallel(image: &Image, k: f32, radius: usize, threshold: 
         let rows: Vec<f32> = crate::threading::map_parallel(&line_ids, threads, |&y| {
             (0..w)
                 .map(|x| {
-                    let (x0, x1) = (x.saturating_sub(radius), (x + radius + 1).min(w));
+                    let (x0, x1) = (x.saturating_sub(radius), x.saturating_add(radius).min(w - 1) + 1);
                     (x0..x1).map(|sx| f(y * w + sx)).sum::<f32>()
                 })
                 .collect::<Vec<f32>>()
         })
         .concat();
         crate::threading::map_parallel(&line_ids, threads, |&y| {
-            let (y0, y1) = (y.saturating_sub(radius), (y + radius + 1).min(h));
+            let (y0, y1) = (y.saturating_sub(radius), y.saturating_add(radius).min(h - 1) + 1);
             (0..w)
                 .map(|x| (y0..y1).map(|sy| rows[sy * w + x]).sum::<f32>())
                 .collect::<Vec<f32>>()
